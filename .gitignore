@@ -1,0 +1,10 @@
+# 临时验证与打包产物
+work/
+*.zip
+*.log
+
+# 常见系统/编辑器缓存
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/

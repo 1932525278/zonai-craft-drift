@@ -1,0 +1,280 @@
+import * as THREE from '../vendor/three.module.min.js';
+
+export const PARTS = {
+  frame:    { name:'木板车架', desc:'承重拼接', mass:2.2, size:[1,.64,1] },
+  seat:     { name:'操纵杆座椅', desc:'驾驶核心', mass:2.6, size:[.9,1,.96] },
+  wheel:    { name:'大号驱动轮', desc:'独立悬架', mass:2, size:[.78,.86,.94] },
+  thruster: { name:'涡轮推进器', desc:'空格喷射', mass:1.6, size:[.94,.94,.98], thrust:245 },
+  balloon:  { name:'浮力气球', desc:'升空滑翔', mass:.65, size:[1,1.95,1], lift:188 },
+  bumper:   { name:'防撞保险杠', desc:'缓冲保护', mass:1.6, size:[1,.7,.94] },
+  stabilizer:{ name:'左纳乌不倒翁', desc:'陀螺平衡', mass:2, size:[.92,.98,.92] },
+  spring:   { name:'弹射弹簧', desc:'E 键弹射', mass:1.5, size:[.94,.95,.94] }
+};
+export const PITCH=['水平后喷','垂直下喷','斜下 45°','向前倒喷'];
+export const ANGLES=[0,Math.PI/2,Math.PI/4,Math.PI];
+export const Y=new THREE.Vector3(0,1,0);
+export const yaw=p=>-p.rot*Math.PI/2;
+export const thrustOf=p=>p.pitch===1?790:PARTS.thruster.thrust;
+export const exhaust=p=>new THREE.Vector3(0,-Math.sin(ANGLES[p.pitch]),Math.cos(ANGLES[p.pitch])).applyAxisAngle(Y,yaw(p));
+export const inGrid=({x,y,z})=>[x,y,z].every(Number.isInteger)&&Math.abs(x)<=3&&y>=0&&y<=4&&Math.abs(z)<=4;
+export function overlap(a,b){
+  return a.x===b.x&&a.z===b.z&&a.y+(a.type==='balloon'?1:0)>=b.y&&b.y+(b.type==='balloon'?1:0)>=a.y;
+}
+export function validPlan(plan){
+  return Array.isArray(plan)&&plan.length<=315&&plan.every((p,i)=>p&&typeof p.type==='string'&&Object.hasOwn(PARTS,p.type)&&inGrid(p)
+    &&[p.rot,p.pitch].every(v=>Number.isInteger(v)&&v>=0&&v<4)
+    &&!plan.some((q,j)=>j<i&&overlap(q,p)))&&plan.some(p=>p.type==='seat');
+}
+
+// Each static assembly uses one vertex-coloured geometry and one material.
+const primitive=new Map();
+function shape(key,factory){
+  if(!primitive.has(key)){
+    const g=factory();
+    primitive.set(key,g.index?g.toNonIndexed():g);
+  }
+  return primitive.get(key);
+}
+export function batch(){
+  const pos=[],colors=[],normals=[],m=new THREE.Matrix4(),n=new THREE.Matrix3();
+  const v=new THREE.Vector3(),q=new THREE.Quaternion(),e=new THREE.Euler(),s=new THREE.Vector3();
+  function put(g,c,x,y,z,w,h,d,rx=0,ry=0,rz=0){
+    const col=new THREE.Color(c);
+    m.compose(v.set(x,y,z),q.setFromEuler(e.set(rx,ry,rz)),s.set(w,h,d));
+    n.getNormalMatrix(m);
+    const {position,normal}=g.attributes;
+    for(let i=0;i<position.count;i++){
+      v.fromBufferAttribute(position,i).applyMatrix4(m);
+      pos.push(v.x,v.y,v.z);
+      v.fromBufferAttribute(normal,i).applyNormalMatrix(n);
+      normals.push(v.x,v.y,v.z);
+      colors.push(col.r,col.g,col.b);
+    }
+  }
+  return {
+    box:(...a)=>put(shape('box',()=>new THREE.BoxGeometry()),...a),
+    cyl:(c,x,y,z,r,h,t=r,k=12,...rot)=>put(shape('c'+k+'/'+t/r,()=>new THREE.CylinderGeometry(t/r,1,1,k)),c,x,y,z,r,h,r,...rot),
+    ball:(...a)=>put(shape('ball',()=>new THREE.DodecahedronGeometry(1,0)),...a),
+    orb:(...a)=>put(shape('orb',()=>new THREE.SphereGeometry(1,16,10)),...a),
+    mesh(parent,options={}){
+      const geo=new THREE.BufferGeometry();
+      for(const [name,arr] of [['position',pos],['normal',normals],['color',colors]])
+        geo.setAttribute(name,new THREE.Float32BufferAttribute(arr,3));
+      const obj=new THREE.Mesh(geo,new THREE.MeshLambertMaterial({vertexColors:true,...options}));
+      obj.castShadow=obj.receiveShadow=true;
+      parent?.add(obj);
+      return obj;
+    }
+  };
+}
+export function disposeTree(root){
+  const materials=new Set(),geometries=new Set();
+  root.traverse(o=>{
+    if(o.geometry) geometries.add(o.geometry);
+    if(o.material) for(const m of [o.material].flat()) materials.add(m);
+    if(o.isInstancedMesh) o.dispose();
+  });
+  for(const g of geometries) g.dispose();
+  for(const m of materials) {m.map?.dispose();m.dispose();}
+  root.removeFromParent();
+}
+const dark=0x19323b,tire=0x182632,brass=0xec992b,gold=0xffcd56,jade=0x008674,
+  green=0x00bb8b,glow=0x79ffde,ivory=0xfff1c9,red=0xf24921,wood=0xcd6a29,H=Math.PI/2;
+const sub=parent=>{const o=new THREE.Group();parent.add(o);return o;};
+export function makePart(p){
+  const root=new THREE.Group(), b=batch(),{box,cyl}=b;
+  root.position.set(p.x,p.y,p.z);
+  root.rotation.y=yaw(p);
+  const a=root.userData;
+  if(p.type==='frame'){
+    box(dark,0,-.07,0,.986,.47,.97);
+    for(const i of [-1,0,1]){
+      box([0xe2903f,0xf4ac51,0xdc8034][i+1],i*.33,.217,0,.319,.18,.99);
+      box(wood,.33*i,.117,0,.32,.04,.98);
+    }
+    for(const i of [-1,1]){
+      box(wood,0,-.008,.48*i,.96,.27,.04);
+      box(0xae5126,.48*i,-.008,0,.04,.27,.91);
+      box(jade,0,.22,.374*i,1,.186,.105);
+      box(brass,0,-.22,.49*i,1,.063,.02);
+      box(gold,.49*i,-.21,0,.02,.073,1);
+      box(green,.501*i,.01,0,.026,.12,.57);
+      for(const j of [-1,1]){
+        box(jade,.466*i,-.018,j*.375,.096,.484,.109);
+        cyl(gold,.399*i,.32,j*.375,.048,.035,.044,6);
+        cyl(brass,.508*i,0,j*.375,.053,.045,.05,6,0,0,H);
+      }
+    }
+    box(brass,0,.315,0,.32,.025,.32,0,Math.PI/4);
+    box(jade,0,.33,0,.23,.02,.23,0,Math.PI/4);
+    box(glow,0,.343,0,.113,.012,.113,0,Math.PI/4);
+  }else if(p.type==='wheel'){
+    const steer=a.steer=sub(root),roll=a.roll=sub(steer);
+    const w=batch();
+    const axle=(c,x,r,h,k=20)=>w.cyl(c,x,0,0,r,h,r,k,0,0,-H);
+    axle(tire,0,.455,.57);
+    for(let i=0;i<16;i++){
+      const t=i*Math.PI/8;
+      for(const j of [-1,1]) w.box(i%2?0x304353:0x293947,j*.146,.466*Math.cos(t),.466*Math.sin(t),.303,.067,.115,t,j*.21);
+    }
+    for(const j of [-1,1]){
+      axle(tire,.292*j,.425,.053);
+      axle(0x415666,.321*j,.36,.018);
+      axle(dark,.335*j,.332,.022);
+      axle(brass,.347*j,.298,.022);
+      axle(jade,.361*j,.253,.028);
+      for(let i=0;i<8;i++){
+        const t=i*Math.PI/4;
+        w.box(green,j*.38,.183*Math.cos(t),.183*Math.sin(t),.04,.15,.064,t+.23);
+        w.box(gold,j*.367,.276*Math.cos(t),.276*Math.sin(t),.034,.035,.037,t);
+      }
+      axle(dark,.388*j,.154,.055,8);
+      axle(glow,.419*j,.122,.02,8);
+      axle(brass,.437*j,.087,.026,6);
+      axle(gold,.455*j,.061,.022,6);
+    }
+    w.mesh(roll);
+    const j=p.x>0?-1:1;
+    box(dark,j*.478,.028,0,.047,.36,.19);
+    for(let k=0;k<4;k++) cyl(k%2?brass:gold,j*.46,.026+.07*k,0,.065,.039,.065,8);
+    box(jade,j*.354,.354,0,.089,.38,.204);
+    box(dark,j*.408,.25,0,.071,.38,.116);
+    box(brass,j*.36,.419,0,.124,.058,.228);
+    box(jade,0,.54,0,.74,.072,.47);
+    box(green,0,.581,0,.12,.014,.47);
+    for(const i of [-1,1]) box(brass,0,.53,i*.21,.751,.086,.048);
+  }else if(p.type==='seat'){
+    cyl(dark,0,p.y?-.514:-.425,0,.397,p.y ? 0.311 : 0.15,.379,8);
+    cyl(brass,0,-.39,0,.401,.082,.401,8);
+    box(jade,0,-.292,0,.78,.17,.76);
+    box(dark,0,-.113,.32,.75,.45,.168,-.13);
+    box(brass,0,.107,.343,.76,.049,.189);
+    box(green,0,-.04,.42,.53,.125,.039);
+    const rider=a.rider=sub(root),r=batch();
+    rider.position.y=-.245;
+    r.orb(0x156374,0,.133,0,.239,.247,.198);
+    r.cyl(red,0,.292,0,.244,.105,.225,12);
+    r.box(red,.19,.273,.223,.155,.07,.411,-.23,.47);
+    r.orb(0x203742,0,.481,-.02,.324,.278,.311);
+    r.orb(0xffac21,0,.565,-.002,.355,.297,.337);
+    r.orb(ivory,0,.572,-.001,.101,.3,.344);
+    r.orb(0x242b37,0,.478,-.179,.336,.187,.21);
+    r.orb(0x104450,0,.468,-.197,.311,.145,.206);
+    for(const i of [-1,1]){
+      r.orb(glow,.112*i,.453,-.385,.025,.06,.016);
+      r.cyl(brass,.333*i,.47,0,.109,.078,.109,12,0,0,H);
+      r.cyl(jade,.38*i,.47,0,.076,.026,.076,12,0,0,H);
+      r.orb(0x1e6b79,i*.251,.15,-.139,.092,.093,.219,0,-i*.34);
+      r.orb(0x60391e,.292*i,.194,-.307,.105,.108,.099);
+      cyl(brass,i*.29,-.164,-.33,.045,.385,.045,8,.21);
+      cyl(glow,i*.29,.022,-.289,.06,.136,.06,10,.21);
+    }
+    r.box(ivory,0,.565,-.384,.145,.019,.015,0,0,.05);
+    r.mesh(rider);
+  }else if(p.type==='thruster'){
+    const nozzle=a.nozzle=sub(root);
+    nozzle.rotation.x=ANGLES[p.pitch];
+    if(p.pitch===2)nozzle.scale.set(1,.78,.78);
+    const fan=a.fan=sub(nozzle),f=batch();
+    const tube=(c,z,rad,len,top=rad)=>cyl(c,0,0,z,rad,len,top,16,H);
+    tube(dark,0,.324,.86);
+    tube(jade,-.04,.347,.738,.432);
+    tube(brass,-.359,.383,.082);
+    tube(gold,.318,.45,.091);
+    tube(green,.391,.404,.086);
+    tube(tire,.442,.353,.055);
+    tube(glow,.472,.302,.022);
+    tube(dark,.484,.26,.012);
+    for(let i=0;i<8;i++){
+      const t=i*Math.PI/4;
+      box(i%2?green:brass,.389*Math.cos(t),.389*Math.sin(t),-.016,.07,.088,.539,0,.105,t);
+      f.box(0x79c2ad,.154*Math.cos(t),.154*Math.sin(t),.491,.199,.07,.019,.23,0,t+.38);
+    }
+    f.cyl(gold,0,0,.496,.096,.037,.067,10,H);f.mesh(fan);
+    b.mesh(nozzle);
+    const flame=a.flame=new THREE.Mesh(new THREE.ConeGeometry(.29,1.64,9),
+      new THREE.MeshBasicMaterial({color:0x56ffda,transparent:true,opacity : 0.76,depthWrite:false}));
+    flame.rotation.x=H;flame.visible=false;flame.position.z=1.27;nozzle.add(flame);
+    return root;
+  }else if(p.type==='balloon'){
+    cyl(jade,0,p.y?-.453:-.364,0,.264,p.y ? 0.448 : 0.27,.219,10);
+    cyl(gold,0,-.261,0,.273,.086,.273,10);
+    cyl(glow,0,-.141,0,.124,.173,.124,10);
+    for(let i=0;i<4;i++){
+      const t=i*H;
+      cyl(wood,.21*Math.cos(t),.075,.21*Math.sin(t),.019,.696,.019,6);
+    }
+    cyl(brass,0,.319,0,.196,.135,.248);
+    const bag=new THREE.SphereGeometry(.496,24,12).toNonIndexed(), colors=[];
+    const vertex=new THREE.Vector3();
+    for(let i=0;i<bag.attributes.position.count;i+=3){
+      let x=0,z=0;
+      for(let j=0;j<3;j++){
+        vertex.fromBufferAttribute(bag.attributes.position,i+j);x+=vertex.x;z+=vertex.z;
+      }
+      const c=new THREE.Color([red,ivory,green,ivory][Math.floor((Math.atan2(z,x)+Math.PI)*6/Math.PI)%4]);
+      for(let j=0;j<3;j++) colors.push(c.r,c.g,c.b);
+    }
+    bag.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    const bagMesh=new THREE.Mesh(bag,new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true}));
+    a.bag=bagMesh;bagMesh.scale.y=1.19;bagMesh.position.y=.872;bagMesh.castShadow=true;root.add(bagMesh);
+    cyl(gold,0,.88,0,.501,.061,.501,24);
+    cyl(brass,0,1.448,0,.144,.066,.106);
+  }else if(p.type==='stabilizer'){
+    cyl(dark,0,-.385,0,.44,.16,.455);
+    cyl(gold,0,-.278,0,.455,.065,.39);
+    cyl(jade,0,-.061,0,.385,.38,.292);
+    for(let i=0;i<8;i++){
+      const t=i*Math.PI/4;
+      box(i%2?green:brass,.34*Math.sin(t),-.065,.34*Math.cos(t),.085,.312,.042,-.21,t);
+    }
+    cyl(brass,0,.127,0,.32,.064,.352);
+    cyl(glow,0,.245,0,.119,.238,.088);
+    const rotor=a.rotor=sub(root),r=batch();
+    rotor.position.y=.302;
+    for(let i=0;i<16;i++){
+      const t=i*Math.PI/8;
+      r.box(i%4?gold:jade,.342*Math.sin(t),0,.342*Math.cos(t),.135,.082,.092,0,t);
+      if(!(i%4)) r.box(glow,.372*Math.sin(t),.053,.372*Math.cos(t),.083,.099,.182,0,t);
+    }
+    r.ball(glow,0,.039,0,.16,.15,.16);r.mesh(rotor,{emissive:0x14665b});
+    const halo=new THREE.Mesh(new THREE.TorusGeometry(.29,.026,6,32),new THREE.MeshBasicMaterial({color:0x76ffeb}));
+    halo.rotation.x=H;rotor.add(halo);
+  }else if(p.type==='spring'){
+    cyl(dark,0,-.403,0,.47,.134,.46,8);
+    cyl(brass,0,-.32,0,.45,.058,.425,8);
+    const piston=a.piston=sub(root);piston.position.y=-.302;
+    const coil=batch();
+    coil.cyl(jade,0,.292,0,.157,.598,.149,10);
+    for(let j=0;j<2;j++) for(let i=0;i<40;i++){
+      const t=i*Math.PI/8+j*Math.PI;
+      coil.box(j?green:gold,.328*Math.sin(t),.028+i*.014,.328*Math.cos(t),.144,.075,.08,0,t,.106);
+    }
+    coil.cyl(jade,0,.622,0,.454,.119,.456,8);
+    coil.cyl(gold,0,.697,0,.455,.052,.437,8);
+    coil.cyl(dark,0,.734,0,.351,.034,.345,8);
+    for(const j of [-1,1])coil.box(glow,j*.105,.76,0,.291,.018,.079,0,-j*.69);
+    a.coil=coil.mesh(piston);
+  }else{
+    box(dark,0,0,.379,.87,.434,.225);
+    for(const i of [-1,1]){
+      cyl(dark,i*.298,0,.106,.094,.474,.094,10,H);
+      for(let j=0;j<5;j++) cyl(gold,i*.298,0,-.098+j*.086,.159,.045,.159,10,H);
+      box(brass,i*.421,0,-.284,.158,.57,.349);
+      box(ivory,i*.405,.19,-.461,.113,.114,.036);
+    }
+    box(jade,0,0,-.258,.827,.484,.355);
+    box(dark,0,0,-.438,.698,.239,.06);
+    box(glow,0,0,-.476,.634,.078,.022);
+    box(gold,0,0,-.48,.207,.207,.03,0,0,Math.PI/4);
+    box(green,0,0,-.498,.119,.119,.018,0,0,Math.PI/4);
+    box(dark,0,-.264,-.34,.99,.114,.27);
+  }
+  b.mesh(root);
+  return root;
+}
+export function makeCar(plan){
+  const car=new THREE.Group();
+  for(const p of plan) car.add(makePart(p));
+  return car;
+}

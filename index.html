@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="theme-color" content="#30b6ce">
+  <title>左纳乌怪车工坊 V2 · 云端毒图跑酷</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Ccircle cx='25' cy='25' r='25' fill='%23027064'/%3E%3Cpath d='M25 4 42 25 25 46 8 25Z' fill='%23ffcb45'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body data-state="TITLE">
+  <canvas id="stage" aria-label="云端跑酷、海崖公路与载具拼装视图"></canvas>
+  <main id="game">
+    <section id="title">
+      <div class="record glass"><i data-i="cup"></i><span><span id="bestTitle">最快通关</span><b id="best">0 米</b></span></div>
+      <h1 aria-label="左纳乌怪车工坊">
+        <svg viewBox="0 0 860 224" role="img" aria-label="左纳乌怪车工坊">
+          <defs>
+            <linearGradient id="ivory" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".58" stop-color="#fffbe5"/><stop offset="1" stop-color="#ffe39b"/></linearGradient>
+            <linearGradient id="metal" x2="0" y2="1"><stop stop-color="#fff6bc"/><stop offset=".5" stop-color="#ffda57"/><stop offset="1" stop-color="#f89821"/></linearGradient>
+            <g id="wing" stroke="#064e48" stroke-width="6" stroke-linejoin="round" fill="url(#metal)">
+              <path d="M391 47 292 29 311 51 396 64Z"/><path d="M392 61 325 55 344 73 401 76Z"/>
+            </g>
+            <text id="logotype" x="430" y="174" text-anchor="middle" font-size="104" letter-spacing="1" font-weight="1000" transform="skewX(-9) translate(19 0)">左纳乌怪车工坊</text>
+            <path id="star" d="M0 -19 5 -5 17 0 5 5 0 19 -5 5 -17 0 -5 -5Z" fill="#fff5b2" stroke="#ffbf37" stroke-width="2"/>
+          </defs>
+          <use href="#wing"/><use href="#wing" transform="translate(860 0) scale(-1 1)"/>
+          <g stroke="#064e48" stroke-linejoin="round" stroke-width="6">
+            <path fill="url(#metal)" d="M417 7H443L446 17 456 21 466 17 481 34 476 43 480 54 490 58 488 78 471 89H389L372 78 370 58 380 54 384 43 379 34 394 17 404 21 414 17Z"/>
+            <circle cx="430" cy="66" r="39" fill="#00ad85"/><circle cx="430" cy="66" r="28" fill="#065e55" stroke="#9cffe1" stroke-width="3"/>
+            <path d="M430 43 450 65 430 87 410 65Z" fill="url(#metal)" stroke-width="2"/><path d="M430 56 438 65 430 74 422 65Z" fill="#006855" stroke="none"/>
+          </g>
+          <g stroke-linejoin="round" paint-order="stroke fill">
+            <use href="#logotype" y="10" fill="#073e39" stroke="#073e39" stroke-width="24"/>
+            <use href="#logotype" y="6" fill="#058476" stroke="#058476" stroke-width="20"/>
+            <use href="#logotype" fill="#124e43" stroke="#0a493e" stroke-width="19"/>
+            <use href="#logotype" fill="url(#ivory)" stroke="url(#ivory)" stroke-width="3"/>
+          </g>
+          <use href="#star" x="49" y="74"/><use href="#star" x="817" y="152"/>
+          <path fill="#ffdc64" stroke="#095444" stroke-width="4" d="M176 198 399 198 430 191 461 198 684 198 462 207 430 220 398 207Z"/>
+          <path fill="#117260" d="M414 204 430 197 446 204 430 212Z"/>
+        </svg>
+      </h1>
+      <div class="launch"><div class="maps glass" aria-label="地图">
+          <button data-act="map" data-value="parkour"><i data-i="cloud"></i>云端毒图跑酷</button>
+          <button data-act="map" data-value="coast"><i data-i="island"></i>阳光海崖沙盒</button>
+        </div>
+      <div class="choices">
+        <button class="hero primary" data-act="build"><i data-i="tools"></i>进入拼装车库</button>
+        <button class="hero" data-act="quick"><i data-i="flag"></i>越野车直接出发</button>
+      </div>
+      </div>
+    </section>
+    <section id="build" hidden>
+      <header>
+        <button data-act="home" class="circle" title="回到标题页"><i data-i="home"></i></button>
+        
+        <div id="presets"></div>
+        <div class="edits">
+          <button data-act="undo" id="undo" title="撤销上一步"><i data-i="undo"></i><span>撤销</span></button>
+          <button data-act="clear" title="清空并保留核心座椅"><i data-i="trash"></i><span>清空</span></button>
+        </div>
+        <button data-act="go" class="primary"><i data-i="rocket"></i><span id="launchText">从起点发车</span></button>
+        <button data-act="continue" class="primary" hidden>继续当前关卡</button>
+      </header>
+      <div class="setting"><div class="maps glass" aria-label="地图">
+          <button data-act="map" data-value="parkour"><i data-i="cloud"></i>云端毒图跑酷</button>
+          <button data-act="map" data-value="coast"><i data-i="island"></i>阳光海崖沙盒</button>
+        </div><button data-act="durability" class="durability" aria-pressed="true"></button></div>
+      <aside class="panel" id="stats"></aside>
+      <div class="shelf">
+        <div id="tools" class="glass">
+          <button data-act="place"><i data-i="plus"></i>放置</button>
+          <button data-act="delete"><i data-i="trash"></i>删除</button>
+          <span></span>
+          <button data-act="left" title="向左旋转"><i data-i="undo"></i><kbd>Q</kbd></button>
+          <button data-act="right" title="向右旋转"><i data-i="redo"></i><kbd>E</kbd></button>
+          <button data-act="pitch" title="切换到推进器并调整喷射朝向"><i data-i="jet"></i><b id="pitch"></b><kbd>F</kbd></button>
+        </div>
+        <div id="parts"></div>
+      </div>
+      <div class="buildhint glass">单击拼接 · 右键拆除 · 拖动环视 · 滚轮缩放</div>
+    </section>
+    <section id="drive" hidden>
+      <div id="dials" class="glass">
+        <div><b id="speed">0</b> km/h</div>
+        <div class="skyOnly" id="progress"><b id="cp"></b><span id="stageName"></span></div>
+        <div class="skyOnly"><b id="timer"></b>　失误 <b id="faults">0</b></div>
+        <div class="coastOnly">距离 <b id="distance"></b><span id="personal"></span></div>
+        <div class="coastOnly">飞跃 <b id="jump"></b></div>
+        <div class="gold">得分 <b id="score"></b></div>
+      </div>
+      <nav id="actions">
+        <button data-act="build"><i data-i="tools"></i>改车<kbd>B</kbd></button>
+        <button data-act="reset"><i data-i="flip"></i>重生<kbd>R</kbd></button>
+        <button data-act="restart"><i data-i="undo"></i>重开<kbd>T</kbd></button>
+        <button data-act="pause" title="暂停"><i data-i="pause"></i><kbd>P</kbd></button>
+        <button data-act="touch" title="切换触屏按键"><i data-i="game"></i></button>
+      </nav>
+      <div id="fuel" class="glass"><i data-i="bolt"></i><div><span></span></div><b>100%</b><em id="ready">E 弹射</em></div>
+      <button class="valve" data-act="float" hidden></button>
+      <div class="keytip glass">WASD 驾驶　·　空格喷射　·　E 弹射　·　Shift 漂移　·　R 回检查点　·　B 原地改车</div>
+      <div id="touch">
+        <div><button data-act="spring" id="launchSpring">弹射</button><button data-code="KeyA" aria-label="左转">◀</button><button data-code="KeyD" aria-label="右转">▶</button></div>
+        <div><button data-code="ShiftLeft">漂移</button><button data-code="Space">喷射</button>
+        <button data-code="KeyS">倒车</button><button data-code="KeyW">油门</button></div>
+      </div>
+    </section>
+    <div id="utility">
+      <button class="circle" data-act="mute" title="切换声音"></button>
+      <button class="circle" data-act="help" title="玩法说明"><i data-i="help"></i></button>
+    </div>
+    <div id="toast" role="status"></div>
+    <section id="pause" class="overlay" hidden>
+      <div class="panel modal">
+        <h2 id="headline">试驾暂停</h2>
+        <button data-act="durability" class="durability" aria-pressed="true"></button>
+        <div id="results"></div>
+        <button class="primary" data-act="resume"><i data-i="play"></i>继续试驾</button>
+        <div><button data-act="restart">重新发车</button><button data-act="build">回车库改车</button><button data-act="home">标题页</button></div>
+      </div>
+    </section>
+    <section id="help" class="overlay" hidden>
+      <div class="panel modal">
+        <h2>工坊手册</h2>
+        <p><b>拼装</b>　选好零件，点网格或已有零件的任意一面。拖动环视，滚轮或双指缩放。右键拆除，触屏可选删除工具。</p>
+        <p><b>方向</b>　按 1～8 选零件，Q / E 旋转，F 切换喷口。金色箭头指车头，绿色箭头指喷气方向。气球占两格高。</p>
+        <p><b>上路</b>　W / S 前进倒车，A / D 转向，Shift 漂移，空格喷射。E 弹射，G 收放气球。装上不倒翁可平衡车身，保留足够车速才能贴墙和倒挂。</p>
+        <p><b>跑酷</b>　依次穿过七道青金拱门。看准摆锤空隙，沿中心冲入贴墙弯和回环。金桥适合窄车，宽车走两侧。飞天艇按空格前进，落地跑环前先收气球。</p>
+        <p><b>救援</b>　R 回检查点修复，T 从头重跑，B 改车后继续当前关卡，P 或 Esc 暂停。手机可用屏幕按键，横屏视野更宽。</p>
+        <button class="primary" data-act="close">知道了</button>
+      </div>
+    </section>
+  </main>
+  <noscript>请启用浏览器的 JavaScript 功能后重新打开工坊。</noscript>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

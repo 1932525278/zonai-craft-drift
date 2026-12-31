@@ -1,0 +1,167 @@
+import * as THREE from '../vendor/three.module.min.js';
+import { PARTS,PITCH,makePart,disposeTree } from './parts.js';
+import { PRESETS,part } from './presets.js';
+import { measure,GRAVITY } from './physics.js';
+
+import {STAGES} from './track.js';
+export const clockText=seconds=>{
+  const t=Math.floor(seconds*10+.00001);
+  return String(Math.floor(t/600)).padStart(2,'0')+':'+String(Math.floor(t/10)%60).padStart(2,'0')+'.'+t%10;
+};
+const paths={
+  cloud:'M6 19a5 5 0 1 1 1-10 6 6 0 0 1 12 2 4 4 0 0 1-1 8Z',
+  island:'M2 20q4-3 10-2t10 2 M10 18q4-5 2-11M12 7Q7 2 3 8l9-1q-7 0-7 6l7-6q0-6 8-4L12 7q6-3 9 3Z',
+  shield:'M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M8 11l3 3 5-6',
+  crack:'M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M13 3l-4 7 6 1-4 7',
+  cup:'M7 3h10v6a5 5 0 0 1-10 0z M7 5H3q0 7 5 7 M17 5h4q0 7-5 7 M12 14v6 M7 21h10 M10 18h4',
+  tools:'M14 7a5 5 0 0 1 6-5l-3 3 2 2 3-3a5 5 0 0 1-6 6L6 21q-4 2-4-3L14 7Z M8 10 4 6 2 3 4 2l3 2 4 4 M15 13l6 6-2 2-6-6',
+  flag:'M4 22V3 M4 4q4-3 9 0 4 2 8-1v11q-4 3-8 1-5-3-9 0 M5 5h3v4H5z M9 10h3v3H9z M13 6h3v4h-3z M17 10h3v4h-3z',
+  volume:'M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8 M19 5q7 7 0 14',
+  mute:'M3 9h4l5-5v16l-5-5H3z M16 10l5 5 M21 10l-5 5',
+  help:'M7 8a5 5 0 1 1 8 4q-3 1-3 3 M12 20v-.5',
+  trash:'M4 6h16 M9 3h6 M6 6l1 15h10l1-15 M10 10v7 M14 10v7',
+  undo:'M9 5 3 11l6 6 M3 11h11q7 0 7 8',
+  redo:'M15 5l6 6-6 6 M21 11H10q-7 0-7 8',
+  rocket:'M6 14Q10 3 21 3 21 14 10 18Z M8 10H4l-2 5 5-1 M14 16v4l-5 2 1-5 M5 17l-3 4 5-2 M15 8a1 1 0 1 0 .1 0',
+  home:'M2 11 12 3l10 8 M5 9v12h5v-7h4v7h5V9',
+  plus:'M4 12h16 M12 4v16',
+  jet:'M3 8h8v8H3z M14 8l7 4-7 4 M14 12h6',
+  flip:'M4 11a8 8 0 1 1 2 7 M4 4v7h6 M12 15v-6 M9 12l3-3 3 3',
+  pause:'M8 5v14 M16 5v14 M9 5v14 M15 5v14',
+  game:'M7 6h10q4 0 5 12-1 4-6-2H8q-5 6-6 2Q3 6 7 6Z M6 11h4 M8 9v4 M15 12h.2 M18 10h.2',
+  bolt:'M14 2 4 14h7l-1 8 10-13h-7z',
+  play:'M6 3v18l15-9z'
+};
+const icon=name=>'<svg viewBox="0 0 24 24" fill="'+(name==='bolt'?'currentColor':'none')+'" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
+const $=id=>document.getElementById(id);
+function thumbnails(renderer){
+  const scene=new THREE.Scene(),cam=new THREE.OrthographicCamera(-.94,.94,.94,-.94,.02,15);
+  const sun=new THREE.DirectionalLight(0xfff4db,2.1);
+  sun.position.set(4,7,3);scene.add(sun,new THREE.HemisphereLight(0xffffff,0xffe0c2,2));
+  renderer.setSize(148,148,false);
+  for(const [key,spec] of Object.entries(PARTS)){
+    const o=makePart(part(key,0,0,0));
+    if(key==='balloon'){o.scale.setScalar(.8);o.position.y=-.32;}
+    if(key==='seat'||key==='bumper')o.rotation.y=-2.7;
+    cam.position.set(key==='wheel'?5:3,3.4,5);cam.lookAt(0,0,0);scene.add(o);
+    renderer.render(scene,cam);
+    const url=renderer.domElement.toDataURL();
+    const btn=document.createElement('button');btn.dataset.act='part';btn.dataset.value=key;
+    btn.innerHTML='<img alt="" src="'+url+'"><b>'+spec.name+'</b><small>'+spec.desc+'</small><kbd>'+($('parts').childElementCount+1)+'</kbd>';
+    $('parts').append(btn);disposeTree(o);
+  }
+}
+export class UI{
+  constructor(renderer,act,keys){
+    document.querySelectorAll('[data-i]').forEach(el=>el.innerHTML=icon(el.dataset.i));
+    PRESETS.forEach(({name},i)=>{
+      const btn=document.createElement('button');btn.dataset.act='preset';btn.dataset.value=i;
+      btn.dataset.short=['越野车','火箭车','特技摩托','飞天艇'][i];btn.textContent=btn.title=name;$('presets').append(btn);
+    });
+    thumbnails(renderer);
+    const stats=$('stats');
+    const narrow=matchMedia('(max-width: 660px)');
+    stats.classList.toggle('folded',narrow.matches);
+    narrow.addEventListener('change',e=>stats.classList.toggle('folded',e.matches));
+    stats.addEventListener('click',e=>{if(e.target.closest('strong'))stats.classList.toggle('folded');});
+    document.addEventListener('click',e=>{
+      const btn=e.target.closest('button[data-act]');
+      if(btn){btn.blur();act(btn.dataset.act,btn.dataset.value);}
+    });
+    this.touch=matchMedia('(pointer:coarse)').matches||innerWidth<650;
+    document.body.classList.toggle('touch',this.touch);
+    this.taps=new Map();
+    for(const btn of document.querySelectorAll('[data-code]')){
+      btn.addEventListener('pointerdown',e=>{
+        btn.setPointerCapture(e.pointerId);this.taps.set(e.pointerId,btn.dataset.code);
+        keys.add(btn.dataset.code);btn.classList.add('down');
+      });
+      const release=e=>{
+        this.taps.delete(e.pointerId);
+        if(![...this.taps.values()].includes(btn.dataset.code)){keys.delete(btn.dataset.code);btn.classList.remove('down');}
+      };
+      btn.addEventListener('lostpointercapture',release);
+      btn.addEventListener('pointerup',release);btn.addEventListener('pointercancel',release);
+    }
+  }
+  settings(map,fragile,save,run){
+    document.body.dataset.map=map;
+    for(const b of document.querySelectorAll('[data-act=map]'))b.setAttribute('aria-pressed',String(b.dataset.value===map));
+    for(const b of document.querySelectorAll('.durability')){
+      b.setAttribute('aria-pressed',String(fragile));
+      b.innerHTML=icon(fragile?'crack':'shield')+(fragile?'真实易损':'坚固无损');
+      b.title=fragile?'强撞击会震落零件，点击切换为坚固无损':'点击开启撞击解体';
+    }
+    const park=map==='parkour';
+    $('bestTitle').textContent=park?'最快通关':'最远行驶';
+    $('best').textContent=park?(save.bestTime?clockText(save.bestTime):'待挑战'):Math.floor(save.bestDistance)+' 米';
+    const resume=document.querySelector('[data-act=continue]');
+    resume.hidden=!run||run.map!==map||run.finished;
+    resume.textContent=park?'继续当前关卡 · '+(run?.checkpoint||0)+'/7':'继续海崖试驾';
+    document.querySelector('[data-act=go]').classList.toggle('primary',resume.hidden);
+    document.body.classList.toggle('continuing',!resume.hidden);
+  }
+  state(mode,save,run){
+    for(const name of ['title','build','drive','pause']) $(name).hidden=true;
+    const end=mode==='FINISHED';
+    document.querySelector('[data-act=resume]').hidden=end;
+    $(mode==='PAUSED'||end?'pause':mode.toLowerCase()).hidden=false;
+    document.body.dataset.state=mode;
+    this.taps.clear();document.querySelectorAll('.down').forEach(o=>o.classList.remove('down'));
+    $('toast').classList.remove('show');
+    if(mode==='PAUSED'||end){
+      $('headline').textContent=end?(run.record?'云端通关 · 刷新纪录！':'云端挑战完成！'):'试驾暂停';
+      const rows=run.park?[
+        ['检查点',run.checkpoint+' / 7',end?'登顶领奖台':STAGES[run.checkpoint]],
+        ['总用时',clockText(run.time),save.bestTime?'最快 '+clockText(save.bestTime):'首次挑战'],
+        ['失误次数',run.faults,'含手动重生'],['总得分',run.score,'最佳 '+save.parkScore]
+      ]:[['行驶距离',Math.floor(run.distance)+' 米','最佳 '+Math.floor(save.bestDistance)+' 米'],
+        ['最远飞跃',run.jump.toFixed(1)+' 米','最佳 '+save.bestJump.toFixed(1)+' 米'],['本次得分',run.score,'最佳 '+save.bestScore]];
+      $('results').innerHTML=rows.map(([k,v,r])=>'<div>'+k+'<b>'+v+'</b><span>'+r+'</span></div>').join('');
+    }
+  }
+  sound(muted){
+    const btn=document.querySelector('[data-act="mute"]');
+    btn.innerHTML=icon(muted?'mute':'volume');btn.title=muted?'开启声音':'静音';btn.ariaLabel=btn.title;
+  }
+  show(text,ms=1550){
+    const el=$('toast');el.textContent=text;el.classList.add('show');
+    clearTimeout(this.timer);this.timer=setTimeout(()=>el.classList.remove('show'),ms);
+  }
+  updateBuilder(b){
+    const m=measure(b.plan),ratio=m.thrust/(m.mass*GRAVITY),lift=m.lift/(m.mass*GRAVITY);
+    const rows=[['零件',b.plan.length+' 件'],['总重',m.mass.toFixed(1)+' 千克'],['驱动轮',m.wheels+' 个'],
+      ['不倒翁',m.gyros+' 个'],['弹射弹簧',m.springs+' 个'],
+      ['重心高度',m.center.y.toFixed(2)+' 米'],['推力',m.thrust+' 牛'],['推重比',ratio.toFixed(2)],['浮力',lift>1?'可升空':lift>0?'减重 '+Math.round(lift*100)+'%':'无']];
+    const warning=Math.abs(m.moment.y)>55?'喷射偏航':Math.abs(m.net.x)>1?'侧向推力':m.net.y>0?'向上推力':m.net.z>0?'反向推力':'';
+    $('stats').innerHTML='<strong>'+icon('game')+'车辆体检</strong>'+
+      rows.map(([k,val])=>'<div>'+k+'<b>'+val+'</b></div>').join('')+
+      '<small>'+m.balance+(warning?' · '+warning:'')+'</small>';
+    $('pitch').textContent=PITCH[b.pitch];
+    $('undo').disabled=!b.history.length;
+    for(const btn of document.querySelectorAll('#parts button,#presets button,#tools button')){
+      const {act,value}=btn.dataset;
+      const on=act==='part'?value===b.type&&b.tool==='place':act==='preset'?
+        JSON.stringify(b.plan)===JSON.stringify(PRESETS[value].parts):act===b.tool;
+      btn.classList.toggle('active',on);btn.setAttribute('aria-pressed',on);
+    }
+  }
+  drive(body,run,save){
+    if(run.park){
+      $('cp').textContent='CP '+run.checkpoint+' / 7';
+      $('stageName').textContent=STAGES[run.checkpoint]||'已通关';
+      $('timer').textContent=clockText(run.time);$('faults').textContent=run.faults;
+    }
+    const ready=body.springs?(body.cooldown>0?body.cooldown.toFixed(1)+'s':'就绪'):'未装';
+    $('ready').textContent='E 弹射 '+ready;
+    $('ready').classList.toggle('lit',ready==='就绪');
+    $('launchSpring').disabled=ready!=='就绪';
+    const valve=document.querySelector('.valve');
+    valve.hidden=!body.lift;valve.textContent=body.float?'G 收气球':'G 放气球';
+    $('speed').textContent=Math.round(body.speed*3.6);$('distance').textContent=Math.floor(run.distance)+' 米';
+    $('personal').textContent=' / '+Math.floor(save.bestDistance)+' 米';
+    $('jump').textContent=run.jump.toFixed(1)+' 米';$('score').textContent=run.score;
+    $('fuel').querySelector('span').style.transform='scaleX('+body.energy+')';
+    $('fuel').querySelector('b').textContent=body.thrust?Math.round(body.energy*100)+'%':'未安装';
+  }
+}

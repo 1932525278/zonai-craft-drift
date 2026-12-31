@@ -1,0 +1,260 @@
+import * as THREE from '../vendor/three.module.min.js';
+import RAPIER from '../vendor/rapier.mjs';
+import {makeCar,disposeTree,validPlan,PARTS,Y} from './parts.js';
+import {PRESETS,copyPlan} from './presets.js';
+import {Builder} from './builder.js';
+import {makeWorld} from './world.js';
+import {STEP} from './physics.js';
+import {Race} from './race.js';
+import {Particles} from './particles.js';
+import {Sound} from './audio.js';
+import {UI} from './ui.js';
+
+const canvas=document.getElementById('stage'),help=document.getElementById('help');
+const save={bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
+try{
+  for(const key of Object.keys(save)){
+    const value=JSON.parse(localStorage.getItem(key));
+    if(key==='savedBlueprint'?validPlan(value):key==='muted'?typeof value==='boolean':Number.isFinite(value)&&value>=0)save[key]=value;
+  }
+}catch{/* A blocked or corrupt store leaves the in-memory defaults usable. */}
+function store(key,value){
+  save[key]=value;
+  try{localStorage.setItem(key,JSON.stringify(value));}catch{/* Private browsing may block storage. */}
+}
+store('savedBlueprint',save.savedBlueprint);
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(47,innerWidth/innerHeight,.075,510);
+const world=makeWorld(scene),fx=new Particles(scene),audio=new Sound(save.muted);
+const keys=new Set(),ui=new UI(renderer,action,keys);
+const builder=new Builder(scene,camera,canvas,save.savedBlueprint,(b,changed)=>{
+  ui.updateBuilder(b);if(changed)store('savedBlueprint',b.plan);
+},s=>ui.show(s));
+builder.sound=e=>audio.play(e);
+ui.sound(save.muted);
+let mode='TITLE',map='parkour',fragile=true,car,run,clock=0,accumulator=0,showtime=0;
+let pan=0,tilt=0,drag=null,jump=false,pausedDrawn=false,fireworks=0;
+const V=THREE.Vector3,Q=THREE.Quaternion;
+const eye=new V(),look=new V(),orbit=new Q(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const control={throttle:0,turn:0,drift:false,boost:false,spring:false};
+function titleView(){
+  const distance=Math.max(8.06,6.75/camera.aspect);
+  camera.position.set(-distance*Math.sin(1.06),1.28+distance*.15,distance*Math.cos(1.06));
+  camera.fov=45;camera.updateProjectionMatrix();camera.lookAt(0,1.25,0);
+}
+function driveView(dt,snap=false){
+  const body=run.car,{pos,speed,up,forward}=body;
+  if(!drag&&speed>1){pan*=Math.exp(-dt*2.6);tilt*=Math.exp(-dt*2.6);}
+  const aim=body.q.clone().multiply(new Q().setFromAxisAngle(Y,body.seatYaw));
+  const riding=body.contacts&&speed>11;
+  if((!riding&&body.air>.14)||speed<5){
+    if(Math.hypot(forward.x,forward.z)>.16)aim.setFromAxisAngle(Y,Math.atan2(-forward.x,-forward.z));
+    else aim.copy(orbit);
+  }
+  orbit.slerp(aim,snap?1:1-Math.exp(-dt*(riding?14:5)));
+  const view=orbit.clone().multiply(new Q().setFromAxisAngle(Y,pan));
+  const steep=1-THREE.MathUtils.clamp(up.y,0,1);
+  const pull=1+steep*.085+Math.min(.15,body.air*.23);
+  const dist=(9.1+Math.min(speed,70)*.024)*pull*Math.max(1,.85/camera.aspect);
+  const rise=4.28+steep*1.8+tilt+Math.max(0,dist-10)*.43;
+  eye.set(0,rise,dist).applyQuaternion(view);
+  // Retract the boom if a real road face would hide the driver.
+  const len=eye.length(),ray=new RAPIER.Ray(pos,eye.clone().normalize());
+  const obstruction=body.world.castRay(ray,len,true,RAPIER.QueryFilterFlags.ONLY_FIXED);
+  if(obstruction)eye.setLength(Math.max(1.35,obstruction.timeOfImpact-.28));
+  camera.position.copy(eye).add(pos);
+  camera.up.copy(Y).applyQuaternion(view);
+  look.set(0,.51,-2.32).applyQuaternion(view).add(pos);camera.lookAt(look);
+  const fov=56+Math.min(speed*.18,10)+(body.boost?3:0)+(body.padTime>0&&!reduced?7:0);
+  camera.fov=snap?fov:THREE.MathUtils.lerp(camera.fov,fov,1-Math.exp(-dt*6));
+  camera.updateProjectionMatrix();
+}
+function podiumView(){
+  const p=run.car.pos,portrait=camera.aspect<.95;
+  camera.up.copy(Y);camera.fov=49;
+  camera.position.copy(p).add(portrait?new V(9.7,3.3,-5):new V(8,2.7,-4.5));
+  camera.lookAt(p.clone().add(portrait?new V(0,-2.2,0):new V(1.45,.68,2.62)));
+  camera.updateProjectionMatrix();
+}
+function resize(){
+  pausedDrawn=false;
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+  renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/Math.max(1,innerHeight);
+  if(mode==='TITLE')titleView();
+  else if(mode==='BUILD')builder.cameraView();
+  else if(mode==='FINISHED')podiumView();
+  else if(run)driveView(0,true);
+}
+addEventListener('resize',resize);
+function state(next){
+  mode=next;keys.clear();jump=false;drag=null;accumulator=0;audio.drive(null);
+  ui.settings(map,fragile,save,run);ui.state(mode,save,run);
+}
+function clearCar(){
+  if(mode==='BUILD')builder.leave();
+  if(car)disposeTree(car);
+  car=null;fx.clear();camera.up.copy(Y);pan=tilt=0;
+}
+function title(){
+  clearCar();run?.free();run=null;
+  state('TITLE');world.reset();showtime=0;titleView();
+  car=makeCar(PRESETS[0].parts);scene.add(car);car.position.y=.68;
+  for(const p of car.children)if(p.userData.steer)p.userData.steer.position.y=-.166;
+}
+function garage(){
+  clearCar();
+  const plan=run?.car.plan??save.savedBlueprint;
+  if(run?.finished){run.free();run=null;}
+  state('BUILD');builder.enter(plan);
+}
+function launch(plan,continuing=false){
+  clearCar();
+  if(continuing&&run&&run.map===map&&!run.finished){
+    run.rebuild(plan);
+  }else{
+    run?.free();run=new Race(plan,map,fragile);world.reset();
+  }
+  run.car.fragile=fragile;car=makeCar(plan);scene.add(car);
+  state('DRIVE');run.car.sync(car,0);driveView(0,true);ui.drive(run.car,run,save);
+  if(continuing)ui.show('改装完成 · 从检查点继续',1200);
+}
+function action(act,value){
+  if(act==='close'){help.hidden=true;return;}
+  if(!help.hidden)return;
+  if(act==='spring'){jump=true;return;}
+  audio.play('ui');
+  if(act==='help'){help.hidden=false;builder.hide();return;}
+  if(act==='mute'){store('muted',!save.muted);audio.mute(save.muted);ui.sound(save.muted);return;}
+  if(act==='map'||act==='durability'){
+    if(act==='map')map=value;
+    else{fragile=!fragile;if(run)run.car.fragile=fragile;}
+    ui.settings(map,fragile,save,run);return;
+  }
+  if(act==='home')title();
+  else if(act==='build')garage();
+  else if(act==='quick')launch(PRESETS[0].parts);
+  else if(act==='go'||act==='continue')launch(builder.plan,act==='continue');
+  else if(act==='pause')state('PAUSED');
+  else if(act==='resume')state('DRIVE');
+  else if(act==='restart')launch(run.car.plan);
+  else if(act==='reset'){
+    run.reset(true);tilt=pan=0;fx.clear();driveView(0,true);ui.show('已修复 · 返回检查点',970);
+  }else if(act==='float'&&run?.car.lift){
+    run.car.float=!run.car.float;ui.show(run.car.float?'气球充气 · 空格推进':'气球收起 · 准备着陆',980);
+  }else if(act==='touch')document.body.classList.toggle('touch');
+  else if(mode==='BUILD')builder.action(act,value);
+}
+const keyActions={KeyB:'build',KeyR:'reset',KeyT:'restart',KeyP:'pause',Escape:'pause',KeyE:'spring',KeyG:'float'};
+const buildActions={KeyQ:'left',KeyE:'right',KeyF:'pitch',Escape:'home',Delete:'delete'};
+addEventListener('keydown',e=>{
+  if(e.metaKey||e.altKey)return;
+  audio.unlock();
+  if(!help.hidden){if(e.code==='Escape')action('close');return;}
+  if(e.target instanceof HTMLButtonElement&&(e.code==='Space'||e.code==='Enter'))return;
+  if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();
+  if(e.repeat)return;
+  if(mode==='DRIVE'){
+    keys.add(e.code);
+    if(keyActions[e.code])action(keyActions[e.code]);
+  }else if(mode==='PAUSED'||mode==='FINISHED'){
+    if(mode==='PAUSED'&&(e.code==='Escape'||e.code==='KeyP'))action('resume');
+    if(e.code==='KeyB')action('build');
+    if(e.code==='KeyT')action('restart');
+  }else if(mode==='BUILD'){
+    if(e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();action('undo');}
+    else if(e.code==='Enter')action(run?.map===map?'continue':'go');
+    else if(buildActions[e.code])action(buildActions[e.code]);
+    else if(/^Digit[1-8]$/.test(e.code))action('part',Object.keys(PARTS)[Number(e.code.slice(-1))-1]);
+  }else if(e.code==='Enter')action('build');
+});
+addEventListener('keyup',e=>keys.delete(e.code));
+addEventListener('blur',()=>{
+  keys.clear();drag=null;builder.pointers.clear();
+  if(mode==='DRIVE')state('PAUSED');
+});
+addEventListener('pointerdown',()=>audio.unlock(),true);
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+canvas.addEventListener('pointerdown',e=>{
+  if(mode!=='DRIVE')return;
+  drag=e.pointerId;canvas.setPointerCapture(drag);
+});
+canvas.addEventListener('pointermove',e=>{
+  if(e.pointerId!==drag)return;
+  pan-=e.movementX*.007;tilt=THREE.MathUtils.clamp(tilt+e.movementY*.023,-2.2,6);
+});
+canvas.addEventListener('lostpointercapture',e=>{if(e.pointerId===drag)drag=null;});
+
+function event(type,data){
+  const body=run.car;
+  if(type==='impact')return;
+  if(type==='respawn'){pan=tilt=0;driveView(0,true);return;}
+  audio.play(type);
+  if(type==='land'){
+    if(!run.park&&data>save.bestJump)store('bestJump',data);
+    if(data>8)ui.show('飞跃 '+data.toFixed(1)+' 米！',900);
+  }else if(type==='water'){
+    fx.burst('water',body.pos,98);ui.show('扑通！救援小队来了…',1300);
+  }else if(type==='ring'){
+    fx.burst('ring',data,36);ui.show('穿越金环  +200',720);
+  }else if(type==='box'){
+    fx.burst('box',data,13);
+    ui.show((run.combo>1?'连撞木箱 ×'+run.combo:'撞飞木箱')+'  +'+50*Math.min(10,run.combo),920);
+  }else if(type==='gate')ui.show(data+' 米 · 检查点  +300');
+  else if(type==='pad')fx.burst('fire',body.pos,25,body.forward.clone().negate());
+  else if(type==='spring'){fx.burst('break',body.pos,55);ui.show('弹射！',500);}
+  else if(type==='break'){
+    fx.burst('break',data.pos,63);ui.show(PARTS[data.part].name+' 飞脱！按 R 修复',1300);
+  }else if(type==='checkpoint'){
+    fx.burst('ring',body.pos,55);ui.show('检查点 '+data+'/7 已激活！',1200);
+  }else if(type==='fall')ui.show(['云海吸尘器启动！','牛顿表示赞同…','掉进棉花糖里了！'][run.faults%3],1200);
+  else if(type==='finish'){
+    run.record=!save.bestTime||run.time<save.bestTime;
+    if(run.record)store('bestTime',run.time);
+    if(run.score>save.parkScore)store('parkScore',run.score);
+    fireworks=0;
+  }
+}
+function drive(dt){
+  const body=run.car;
+  const key=(a,b)=>Number(keys.has(a)||keys.has(b));
+  control.throttle=key('KeyW','ArrowUp')-key('KeyS','ArrowDown');
+  control.turn=key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');
+  control.boost=keys.has('Space');control.drift=key('ShiftLeft','ShiftRight')>0;
+  accumulator=Math.min(accumulator+dt,STEP*7);
+  while(accumulator>=STEP&&!run.finished){
+    control.spring=jump;jump=false;run.tick(control,event);accumulator-=STEP;
+    if(!run.rescue)world.collect(run,event);
+  }
+  if(!run.park){
+    if(Math.floor(run.distance)>save.bestDistance)store('bestDistance',Math.floor(run.distance));
+    if(run.score>save.bestScore)store('bestScore',run.score);
+  }
+  body.sync(car,dt);fx.trail(body);audio.drive(run.rescue?null:body,control.throttle);
+  driveView(dt);ui.drive(body,run,save);
+  if(run.finished){state('FINISHED');podiumView();}
+}
+let last=performance.now();
+function frame(now){
+  const dt=Math.min(Math.max(0,(now-last)/1000),.05);last=now;
+  if(mode!=='PAUSED'){
+    clock+=dt;
+    if(mode==='DRIVE')drive(dt);
+    if(mode==='TITLE'){
+      if(!reduced)showtime+=dt;
+      car.rotation.y=1.24+showtime*.125;
+      for(const o of car.children){
+        if(o.userData.fan)o.userData.fan.rotation.z=clock*4;
+        if(o.userData.rotor)o.userData.rotor.rotation.y=clock*7;
+      }
+    }
+    if(mode==='FINISHED'&&(fireworks-=dt)<=0){
+      const p=run.car.pos.clone().add(new V(-5-Math.random()*10,Math.random()*5,Math.random()*28-14));
+      fx.burst('celebrate',p,120);fireworks=.22;
+    }
+    world.update(camera,clock,map,mode==='DRIVE'||mode==='FINISHED'?run:null,mode==='TITLE');fx.update(dt);
+  }
+  if(mode!=='PAUSED'||!pausedDrawn)renderer.render(scene,camera);
+  pausedDrawn=mode==='PAUSED';requestAnimationFrame(frame);
+}
+resize();title();requestAnimationFrame(frame);
