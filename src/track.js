@@ -43,7 +43,8 @@ export function section(s){
   else if(s<WALL_END){
     const i=4*(s-WALL),a=Math.floor(i);
     c=path[a].clone().lerp(path[a+1],i-a);
-    bank=1.445*smooth(Math.min(s-WALL,WALL_END-s)/46);
+    const into=Math.min(s-WALL,WALL_END-s);
+    bank=1.4*smooth(into/46)+(PI/2-1.4)*smooth((into-35)/18);
   }else{
     c=path.at(-1).clone();c.y=height(s);
     const angle=clamp((s-LOOP)/RADIUS,0,2*PI);
@@ -66,7 +67,7 @@ export function spawn(cp=0){
 }
 export function at(row,lateral=0,above=0){
   const d=Math.max(Math.min(row.s-WALL,WALL_END-row.s),Math.min(row.s-LOOP,LOOP_END-row.s));
-  const rise=lateral*lateral*smooth(d/16)*(row.s<700 ? 0.028:.022);
+  const rise=lateral*lateral*smooth(d/16)*(row.s<700 ? 0.024:.022);
   return row.c.clone().addScaledVector(row.r,lateral).addScaledVector(row.u,above+rise);
 }
 function strip(a,b,width,step=2,x=0,kind='road'){

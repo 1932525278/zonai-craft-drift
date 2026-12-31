@@ -1,9 +1,10 @@
 import * as THREE from '../vendor/three.module.min.js';
 import RAPIER from '../vendor/rapier.mjs';
-import {makeCar,disposeTree,validPlan,PARTS,Y} from './parts.js';
+import {makeCar,moveWheel,disposeTree,validPlan,PARTS,Y} from './parts.js';
 import {PRESETS,copyPlan} from './presets.js';
 import {Builder} from './builder.js';
 import {makeWorld} from './world.js';
+import {SUSPENSION} from './suspension.js';
 import {STEP} from './physics.js';
 import {Race} from './race.js';
 import {Particles} from './particles.js';
@@ -11,11 +12,12 @@ import {Sound} from './audio.js';
 import {UI} from './ui.js';
 
 const canvas=document.getElementById('stage'),help=document.getElementById('help');
-const save={bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
+const save={suspension:'balanced',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
 try{
   for(const key of Object.keys(save)){
     const value=JSON.parse(localStorage.getItem(key));
-    if(key==='savedBlueprint'?validPlan(value):key==='muted'?typeof value==='boolean':Number.isFinite(value)&&value>=0)save[key]=value;
+    if(key==='suspension'?typeof value==='string'&&Object.hasOwn(SUSPENSION,value):
+      key==='savedBlueprint'?validPlan(value):key==='muted'?typeof value==='boolean':Number.isFinite(value)&&value>=0)save[key]=value;
   }
 }catch{/* A blocked or corrupt store leaves the in-memory defaults usable. */}
 function store(key,value){
@@ -48,6 +50,12 @@ function driveView(dt,snap=false){
   if(!drag&&speed>1){pan*=Math.exp(-dt*2.6);tilt*=Math.exp(-dt*2.6);}
   const aim=body.q.clone().multiply(new Q().setFromAxisAngle(Y,body.seatYaw));
   const riding=body.contacts&&speed>11;
+  // Track the bank of the road while allowing the suspension to move relative
+  // to the chase camera. Retain the seat direction even when driving inverted.
+  if(riding&&body.surface.lengthSq()>.9){
+    const level=new Q().setFromUnitVectors(up,body.surface).multiply(aim);
+    aim.slerp(level,.72);
+  }
   if((!riding&&body.air>.14)||speed<5){
     if(Math.hypot(forward.x,forward.z)>.16)aim.setFromAxisAngle(Y,Math.atan2(-forward.x,-forward.z));
     else aim.copy(orbit);
@@ -100,7 +108,7 @@ function title(){
   clearCar();run?.free();run=null;
   state('TITLE');world.reset();showtime=0;titleView();
   car=makeCar(PRESETS[0].parts);scene.add(car);car.position.y=.68;
-  for(const p of car.children)if(p.userData.steer)p.userData.steer.position.y=-.166;
+  for(const p of car.children)if(p.userData.steer)moveWheel(p.userData,-.166,1,0,0);
 }
 function garage(){
   clearCar();
@@ -113,7 +121,7 @@ function launch(plan,continuing=false){
   if(continuing&&run&&run.map===map&&!run.finished){
     run.rebuild(plan);
   }else{
-    run?.free();run=new Race(plan,map,fragile);world.reset();
+    run?.free();run=new Race(plan,map,fragile,save.suspension);world.reset();
   }
   run.car.fragile=fragile;car=makeCar(plan);scene.add(car);
   state('DRIVE');run.car.sync(car,0);driveView(0,true);ui.drive(run.car,run,save);
@@ -126,6 +134,11 @@ function action(act,value){
   audio.play('ui');
   if(act==='help'){help.hidden=false;builder.hide();return;}
   if(act==='mute'){store('muted',!save.muted);audio.mute(save.muted);ui.sound(save.muted);return;}
+  if(act==='suspension'&&Object.hasOwn(SUSPENSION,value)){
+    store('suspension',value);
+    if(run)run.car.tune=SUSPENSION[value];
+    ui.settings(map,fragile,save,run);return;
+  }
   if(act==='map'||act==='durability'){
     if(act==='map')map=value;
     else{fragile=!fragile;if(run)run.car.fragile=fragile;}
@@ -165,7 +178,7 @@ addEventListener('keydown',e=>{
     if(e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();action('undo');}
     else if(e.code==='Enter')action(run?.map===map?'continue':'go');
     else if(buildActions[e.code])action(buildActions[e.code]);
-    else if(/^Digit[1-8]$/.test(e.code))action('part',Object.keys(PARTS)[Number(e.code.slice(-1))-1]);
+    else if(/^Digit[0-9]$/.test(e.code))action('part',Object.keys(PARTS)[(Number(e.code.slice(-1))+9)%10]);
   }else if(e.code==='Enter')action('build');
 });
 addEventListener('keyup',e=>keys.delete(e.code));
@@ -219,6 +232,7 @@ function drive(dt){
   const body=run.car;
   const key=(a,b)=>Number(keys.has(a)||keys.has(b));
   control.throttle=key('KeyW','ArrowUp')-key('KeyS','ArrowDown');
+  control.pitch=keys.has('ArrowUp')?-1:undefined;
   control.turn=key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');
   control.boost=keys.has('Space');control.drift=key('ShiftLeft','ShiftRight')>0;
   accumulator=Math.min(accumulator+dt,STEP*7);

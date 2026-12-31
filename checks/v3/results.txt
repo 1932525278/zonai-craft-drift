@@ -1,0 +1,91 @@
+node checks/test.mjs
+Rapier 0.21.0 up.y without / with gyro -0 1
+spring m/s, m 16.395 6.232
+spring m/s, m 16.395 6.442
+yaw offset/symmetric rad/s, vertical jet m, four balloons m 0.654 -0 6.382 23.785
+hammer break + restore N·s 627.169
+hammer solid N·s 627.169
+arm break + restore N·s 500.695
+arm solid N·s 500.695
+boulder break + restore N·s 641.907
+boulder solid N·s 641.907
+slow crown drop m 12.543
+respawn 30/120 s, blueprint checks OK
+
+node checks/v3-physics.mjs
+gas balanced deg 6.33 compression m 0.243 0.02 N [ 291.538, 14.292 ]
+brake balanced deg -6.829 compression m 0.265 0.024 N [ 326.018, 18.984 ]
+right balanced deg 10.488 compression m 0.292 0.003 N [ 404.774, 0 ]
+right soft deg 12.685 compression m 0.416 0.023 N [ 358.856, 0 ]
+right stiff deg 5.268 compression m 0.157 0.01 N [ 372.485, 0 ]
+front step m, right/left N [ 0.14, 384.053, 176.663 ] [ 0.14, 421.657, 139.058 ]
+soft peak m 0.647 sag m 0.424 return s 0.217 overshoot m 0.032
+balanced peak m 0.543 sag m 0.394 return s 0.192 overshoot m 0.024
+stiff peak m 0.39 sag m 0.303 return s 0.133 overshoot m 0.06
+tail 1 km/h 174.051 rear m 0.146 0.341 N 179.761 495.804
+tail 0 km/h 174.959 rear m 0.137 0.168 N 163.037 198.777
+tail 1 km/h 173.276 rear m 0.146 0.363 N 179.761 517.435
+tail 1 km/h 173.639 rear m 0.131 0.32 N 184.858 511.368
+takeoff m/s 39.614 glide m 121.959 bare m 48.98 gain % 148.998
+alpha 0 CL 0 CD 0.011
+alpha 8 CL 0.684 CD 0.028
+alpha 18 CL 1.539 CD 0.096
+alpha 22 CL 1.056 CD 0.232
+alpha 25 CL 0.465 CD 0.436
+alpha 30 CL 0.338 CD 0.575
+alpha 40 CL 0.384 CD 0.766
+16 vs 31 deg: lift/weight and drag N [ 3.066, 140.523 ] [ 1.128, 1072.803 ]
+fin 1 slip deg 16.616 2.037
+fin 0 slip deg 16.616 15.473
+left wing only rad/s 3.28
+forward CoL pitch deg 35.988
+control torque spread at 0/20/40 m/s [ 0, 419.032, 1676.129 ]
+{ throttle: -1 } pitch/bank/heading deg [ 25.967, -0, 0 ]
+{ pitch: -1 } pitch/bank/heading deg [ -23.413, 0, 0 ]
+{ turn: -1 } pitch/bank/heading deg [ 3.43, 50.128, -11.461 ]
+{ turn: 1 } pitch/bank/heading deg [ 3.43, -50.128, 11.461 ]
+stall m/s 16.743 min pitch deg -17.736 descent m 4.365
+V3 physics OK
+
+node checks/track.mjs
+全能稳健越野车 7/7; gap m 50.59 bridge deg [ 3.98, 4.69 ] wall contact steps 48 inverted steps 55 crown Y 125.85 final m 45.06
+大回环极速火箭车 7/7; gap m 47.62 bridge deg [ 5.21, 6 ] wall contact steps 48 inverted steps 51 crown Y 125.73 final m 42.58
+不倒窄桥特技摩托 7/7; gap m 47.53 bridge deg [ 2.63, 2.24 ] wall contact steps 43 inverted steps 47 crown Y 125.67 final m 42.33
+左纳乌飞天逃课艇 7/7; gap m 39.32 bridge deg [ 2.99, 2.75 ] wall contact steps 59 inverted steps 52 crown Y 125.63 final m 36.22
+左纳乌滑翔战机车 7/7; gap m 73.95+ bridge deg [ 5.66, 5.78 ] wall contact steps 94 inverted steps 60 crown Y 125.67 final m 61.86+
+Sequential Race 1→2→3→4→5→6→7 40.85s 9758 points, 6 rings, 9 boosts, 0 faults
+Coast 全能稳健越野车 956.04 m, 22 crates, 6 jumps
+Coast 大回环极速火箭车 956.21 m, 30 crates, 6 jumps
+Coast 不倒窄桥特技摩托 956.08 m, 24 crates, 6 jumps
+Coast 左纳乌飞天逃课艇 956.11 m, 32 crates, 6 jumps
+Coast 左纳乌滑翔战机车 956.13 m, 26 crates, 6 jumps
+35000 mixed ticks OK
+
+node checks/v3-races.mjs
+全能稳健越野车 7/7 34.47s wall/inverted steps 50 48 faults 0
+大回环极速火箭车 7/7 37.81s wall/inverted steps 48 49 faults 0
+不倒窄桥特技摩托 7/7 32.25s wall/inverted steps 41 45 faults 0
+左纳乌飞天逃课艇 7/7 42.69s wall/inverted steps 59 39 faults 0
+左纳乌滑翔战机车 7/7 37.04s wall/inverted steps 91 45 faults 0
+soft 5 walls and 5 loops OK
+balanced 5 walls and 5 loops OK
+stiff 5 walls and 5 loops OK
+
+node --expose-internals checks/audit.cjs
+aero.js 358 uses
+arena.js 192 uses
+audio.js 142 uses
+builder.js 302 uses
+coast.js 486 uses
+main.js 645 uses
+particles.js 171 uses
+parts.js 1084 uses
+physics.js 534 uses
+presets.js 66 uses
+race.js 97 uses
+skyway.js 960 uses
+suspension.js 272 uses
+track.js 319 uses
+ui.js 392 uses
+world.js 704 uses
+OK

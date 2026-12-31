@@ -1,0 +1,141 @@
+import {Vector3 as V,MathUtils} from '../vendor/three.module.min.js';
+import {PARTS,Y,yaw} from './parts.js';
+import {GRAVITY} from './arena.js';
+
+const {clamp,smoothstep,DEG2RAD:rad}=MathUtils;
+// Effective air density and exposed fractions suit the lightweight grid parts.
+// Horizontal stabilizer and main foil use the same lift slope.
+const RHO=.4,INCIDENCE=7.6*rad,TRIM=-2.2*rad;
+const chord=p=>new V(0,0,-1).applyAxisAngle(Y,yaw(p));
+const span=p=>new V(1,0,0).applyAxisAngle(Y,yaw(p));
+export function aeroBalance(plan,center){
+  const seat=plan.find(p=>p.type==='seat');
+  const f=chord(seat),r=span(seat),col=new V();
+  const tailless=!plan.some(p=>p.type==='fin');
+  let area=0,wings=0,fins=0;
+  for(const p of plan){
+    const spec=PARTS[p.type];
+    if(!spec.area)continue;
+    const weight=spec.area*Math.abs(chord(p).dot(f));
+    if(p.type==='wing')wings++;else fins++;
+    col.addScaledVector(new V(p.x,p.y+(p.type==='fin' ? .39:0),p.z),weight);
+    if(tailless)col.addScaledVector(chord(p),-.29*weight);
+    area+=weight;
+  }
+  if(!wings&&!fins)return {col:null,wings,fins,aeroAdvice:''};
+  const crossed=area<1e-5;
+  if(crossed){
+    for(const p of plan)if(PARTS[p.type].area)col.add(p);
+    col.divideScalar(wings+fins);
+  }else col.divideScalar(area);
+  const offset=col.clone().sub(center),aft=-offset.dot(f),bias=offset.dot(r);
+  const aeroAdvice=crossed?'翼面横置 · 旋转至朝前':
+    Math.abs(bias)>.32?(bias>0?'右翼升力大 · 起飞左滚':'左翼升力大 · 起飞右滚'):
+    aft<-.05?'升力偏前 · 后移尾翼防失速':!wings?'高速压地 · 加机翼可滑翔':
+    aft>1?'升力偏后 · 前移主翼防栽头':!fins?'缺少尾翼 · 注意侧滑':
+    aft<.06?'配平偏中 · 建议后移尾翼':'气动稳定 · 适合长距滑翔';
+  return {col,wings,fins,aeroAdvice};
+}
+
+// Reusable scratch for the hot loop. Rapier consumes the components immediately.
+const centerOfFoil=new V(),point=new V(),velocity=new V(),force=new V(),fwd=new V(),right=new V();
+export function aeroNode(p){
+  const [x,y,z]=PARTS[p.type].size;
+  const exposure=p.type==='balloon' ? .046:.021;
+  return {chord:chord(p),span:span(p),area:new V(y*z,x*z,x*y).multiplyScalar(exposure),
+    deflection:[0,0],rudder:0};
+}
+
+// Angle is signed, in radians. Smooth separation past 18°, then a stalled
+// flat-plate branch. At ±90° the force is entirely drag.
+export function coefficients(alpha,out={}){
+  const sep=smoothstep(Math.abs(alpha)/rad,18,27);
+  const cl=4.9*clamp(alpha,-.33,.33)*(1-sep)+.39*Math.sin(2*alpha)*sep;
+  out.cl=cl;out.cd=.011+.036*cl*cl+sep*(.27+1.16*Math.sin(alpha)**2);
+  out.separation=sep;
+  return out;
+}
+const curve={};
+function foil(car,n,normal,area,incidence,primary){
+  const v=velocity.copy(car.rb.velocityAtPoint(point));
+  const u=v.dot(fwd),w=v.dot(normal),speed=Math.hypot(u,w);
+  if(speed<1e-5)return;
+  const alpha=Math.atan2(-w,u)+incidence;
+  const {cl,cd,separation}=coefficients(alpha,curve);
+  const q=.5*RHO*speed*speed*area;
+  // Rotate the projected flow by 90° for lift. Drag opposes the flow, even
+  // during reverse flight. The normal and chord components are both applied.
+  const buffet=separation*.035*Math.sin(74*car.arena.time+1.7*n.index);
+  const lift=q*(cl+buffet),drag=q*cd;
+  force.copy(normal).multiplyScalar((lift*u-drag*w)/speed)
+    .addScaledVector(fwd,(-lift*w-drag*u)/speed);
+  car.rb.addForceAtPoint(force,point,true);
+  if(normal===car.up){
+    car.liftRatio+=lift*u/speed;
+    car.aeroDrag+=drag;
+    if(primary){
+      car.aoa+=alpha*area;
+      car.sampleArea+=area;
+      car.stall=Math.max(car.stall,separation);
+    }
+  }
+}
+
+function surfaces(car,n,flight,pitch,roll){
+  const {p,aero:a,world}=n,{area,span:width}=PARTS[p.type];
+  const tail=p.type==='fin',alignment=fwd.dot(car.forward);
+  // A reversed T-tail exposes the other edge and runs more negative trim.
+  // Flip both surface axes to keep rudder response in the pilot's frame.
+  const reversed=tail&&alignment<-.5;
+  if(reversed){fwd.negate();right.negate();}
+  const forward=reversed?-alignment:alignment;
+  const gain=flight*clamp(2304/Math.max(1,car.speed**2),.24,1);
+  const center=centerOfFoil.copy(world).addScaledVector(car.up,tail ? .39:0);
+  for(let i=0;i<2;i++){
+    point.copy(center).addScaledVector(right,(i-.5)*width*.5);
+    const arm=force.copy(point).sub(car.pos).dot(car.right);
+    // The ground setting feathers the main planes and deploys the spoiler.
+    // A tailless wing uses both elevons together at the trailing edge.
+    const mix=tail?(car.wings?0:.8):1;
+    const bank=-roll*clamp(arm*1.7,-1,1)*mix*gain*.064;
+    const elevator=-pitch*gain*(tail ? .245:car.fins?0:.13)*forward;
+    const local=velocity.copy(car.rb.velocityAtPoint(point));
+    const flow=Math.atan2(-local.dot(car.up),Math.max(8,Math.abs(local.dot(fwd))));
+    const target=tail?(reversed?-.155:-.111):-.014;
+    const incidence=(tail?TRIM:INCIDENCE)*forward;
+    const ground=clamp(target-incidence-flow,-.42,.42)*(1-flight);
+    const flap=bank+elevator+ground;
+    a.deflection[i]=(reversed?-1:1)*flap*1.72;
+    if(!tail&&!car.fins)point.addScaledVector(fwd,-.29);
+    foil(car,n,car.up,area*.5,incidence+flap,!tail||!car.wings);
+  }
+  if(tail){
+    point.copy(world);
+    a.rudder=-roll*gain*.075*forward;
+    foil(car,n,right,1.38,a.rudder,false);
+  }
+}
+
+export function aerodynamics(car,input){
+  car.aoa=car.stall=car.liftRatio=car.aeroDrag=car.sampleArea=0;
+  const flight=car.contacts?0:smoothstep(car.air,0,.15);
+  const pitch=input.pitch??(input.throttle<0?1:input.throttle>0?-.19*smoothstep(car.air,.35,.67):0);
+  for(const n of car.nodes){
+    const {aero:a,p,world}=n;
+    fwd.copy(a.chord).applyQuaternion(car.q);
+    right.copy(a.span).applyQuaternion(car.q);
+    point.copy(world);
+    if(n.wheel)point.addScaledVector(car.up,n.travel);
+    if(p.type==='balloon')point.addScaledVector(car.up,.475);
+    const v=velocity.copy(car.rb.velocityAtPoint(point));
+    const projected=a.area.x*Math.abs(v.dot(right))+a.area.y*Math.abs(v.dot(car.up))+a.area.z*Math.abs(v.dot(fwd));
+    force.copy(v).multiplyScalar(-.5*RHO*projected);
+    // An exposed frame floor is a shallow diffuser in ground effect.
+    if(p.type==='frame'&&car.wheels&&car.contacts)
+      force.addScaledVector(car.up,-.012*v.dot(fwd)**2);
+    car.rb.addForceAtPoint(force,point,true);
+    if(PARTS[p.type].area)surfaces(car,n,flight,pitch,car.steer);
+  }
+  car.aoa/=rad*(car.sampleArea||1);
+  car.liftRatio/=car.mass*GRAVITY;
+}

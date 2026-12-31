@@ -37,9 +37,14 @@ export class Builder{
     const lines=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(points),
       new THREE.LineBasicMaterial({color:0xdbfff4,transparent:true,opacity : 0.81}));
     this.root.add(lines);
-    this.dot=new THREE.Mesh(new THREE.SphereGeometry(.069,12,8),
-      new THREE.MeshBasicMaterial({color:0xffba10,transparent:true,depthTest:false}));
-    this.dot.renderOrder=4;this.root.add(this.dot);
+    const marker=color=>{
+      const orb=new THREE.Mesh(new THREE.SphereGeometry(.091,18,12),
+        new THREE.MeshBasicMaterial({color,transparent:true,depthTest:false,depthWrite:false}));
+      const edge=new THREE.Mesh(new THREE.SphereGeometry(.119,18,12),
+        new THREE.MeshBasicMaterial({color:0x073f40,side:THREE.BackSide,transparent:true,depthTest:false,depthWrite:false}));
+      edge.renderOrder=3;orb.renderOrder=4;orb.add(edge);this.root.add(orb);return orb;
+    };
+    this.dot=marker(0xffc329);this.col=marker(0x37fbff);
   }
   enter(plan=this.plan){
     const different=JSON.stringify(this.plan)!==JSON.stringify(plan);
@@ -68,7 +73,9 @@ export class Builder{
       this.map.add(proxy);
     }
     this.map.updateMatrixWorld(true);this.base.updateMatrixWorld(true);
-    const {center}=measure(this.plan);
+    const {center,col}=measure(this.plan);
+    this.col.visible=!!col;
+    if(col){this.col.position.copy(col);this.col.position.y+=.555;}
     this.dot.position.copy(center);this.dot.position.y+=.555;
     const dir=v(0,0,-1).applyAxisAngle(Y,yaw(this.plan.find(p=>p.type==='seat')));
     this.arrow.setDirection(dir);
@@ -96,8 +103,9 @@ export class Builder{
   }
   cameraView(){
     const ratio=this.camera.aspect;
-    const radius=clamp(10/Math.min(1,ratio*1.28),9,20)*this.zoom;
-    const y=ratio<.85?-0.85:innerHeight<530 ? 0.14 : 0.34;
+    const compact=ratio>1&&innerHeight<510&&innerWidth<=760;
+    const radius=compact?14*this.zoom:clamp(10/Math.min(1,ratio*1.28),9,20)*this.zoom;
+    const y=compact?1.05:ratio<.85?clamp((900-innerHeight)*.0036,.22,1.26):innerHeight<530 ? .14 : .34;
     const dist=radius*Math.cos(this.tilt);
     this.camera.position.set(dist*Math.sin(this.angle),y+radius*Math.sin(this.tilt),dist*Math.cos(this.angle));
     this.camera.fov=47;this.camera.updateProjectionMatrix();this.camera.lookAt(0,y,0);

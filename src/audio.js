@@ -14,6 +14,7 @@ export class Sound{
     const d=this.buffer.getChannelData(0);
     for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
     this.gyro=this.voice('sine',117);this.engine=this.voice('triangle',60);this.motor=this.voice('sawtooth',32);
+    this.wind=this.voice('noise',520);this.buffet=this.voice('noise',86);
     this.jet=this.voice('noise',940);this.tire=this.voice('noise',3800);
   }
   mute(value){
@@ -41,6 +42,11 @@ export class Sound{
     this.motor.g.setTargetAtTime(body?.wheels ? 0.034:0,t,.05);
     this.gyro.g.setTargetAtTime(body?.gyros ? 0.048:0,t,.075);
     this.gyro.pitch.setTargetAtTime(body?106+body.speed*.61:106,t,.08);
+    const air=body?Math.min(1,body.air*4)*Math.min(1,body.speed/53):0;
+    const separation=body?.stall||0,angle=Math.min(1,Math.abs(body?.aoa||0)/21);
+    this.wind.pitch.setTargetAtTime(290+1310*air+angle*310,t,.11);
+    this.wind.g.setTargetAtTime(air*(.29+.14*angle),t,.1);
+    this.buffet.g.setTargetAtTime(air*separation*(.83+.35*Math.sin(t*74)),t,.038);
     this.jet.g.setTargetAtTime(body?.boost ? 0.47:0,t,.063);
     this.tire.g.setTargetAtTime(body?.drifting ? 0.17:0,t,.045);
   }

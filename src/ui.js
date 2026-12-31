@@ -1,3 +1,4 @@
+import {SUSPENSION} from './suspension.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { PARTS,PITCH,makePart,disposeTree } from './parts.js';
 import { PRESETS,part } from './presets.js';
@@ -42,25 +43,35 @@ function thumbnails(renderer){
   for(const [key,spec] of Object.entries(PARTS)){
     const o=makePart(part(key,0,0,0));
     if(key==='balloon'){o.scale.setScalar(.8);o.position.y=-.32;}
+    if(key==='wing'){o.scale.setScalar(.73);o.position.y=.075;}
+    if(key==='fin')o.scale.setScalar(.88);
     if(key==='seat'||key==='bumper')o.rotation.y=-2.7;
     cam.position.set(key==='wheel'?5:3,3.4,5);cam.lookAt(0,0,0);scene.add(o);
     renderer.render(scene,cam);
     const url=renderer.domElement.toDataURL();
     const btn=document.createElement('button');btn.dataset.act='part';btn.dataset.value=key;
-    btn.innerHTML='<img alt="" src="'+url+'"><b>'+spec.name+'</b><small>'+spec.desc+'</small><kbd>'+($('parts').childElementCount+1)+'</kbd>';
+    btn.innerHTML='<img alt="" src="'+url+'"><b>'+spec.name+'</b><small>'+spec.desc+'</small><kbd>'+(($('parts').childElementCount+1)%10)+'</kbd>';
     $('parts').append(btn);disposeTree(o);
   }
 }
 export class UI{
   constructor(renderer,act,keys){
     document.querySelectorAll('[data-i]').forEach(el=>el.innerHTML=icon(el.dataset.i));
+    for(const box of document.querySelectorAll('.tuning')){
+      box.innerHTML='<span>悬挂调校</span>'+Object.entries(SUSPENSION).map(([key,t])=>
+        '<button data-act="suspension" data-value="'+key+'">'+t.name+'</button>').join('');
+    }
+    this.bars=[...document.querySelectorAll('#travel i')];
+    this.corners=[0,0,0,0];
+    this.gas=document.querySelector('[data-code=KeyW]');
+    this.brake=document.querySelector('[data-code=KeyS]');
     PRESETS.forEach(({name},i)=>{
       const btn=document.createElement('button');btn.dataset.act='preset';btn.dataset.value=i;
-      btn.dataset.short=['越野车','火箭车','特技摩托','飞天艇'][i];btn.textContent=btn.title=name;$('presets').append(btn);
+      btn.dataset.short=['越野车','火箭车','特技摩托','飞天艇','滑翔战机'][i];btn.textContent=btn.title=name;$('presets').append(btn);
     });
     thumbnails(renderer);
     const stats=$('stats');
-    const narrow=matchMedia('(max-width: 660px)');
+    const narrow=matchMedia('(max-width: 760px), (max-height: 560px)');
     stats.classList.toggle('folded',narrow.matches);
     narrow.addEventListener('change',e=>stats.classList.toggle('folded',e.matches));
     stats.addEventListener('click',e=>{if(e.target.closest('strong'))stats.classList.toggle('folded');});
@@ -73,12 +84,15 @@ export class UI{
     this.taps=new Map();
     for(const btn of document.querySelectorAll('[data-code]')){
       btn.addEventListener('pointerdown',e=>{
-        btn.setPointerCapture(e.pointerId);this.taps.set(e.pointerId,btn.dataset.code);
-        keys.add(btn.dataset.code);btn.classList.add('down');
+        const code=btn===this.gas&&this.flying?'ArrowUp':btn.dataset.code;
+        btn.setPointerCapture(e.pointerId);this.taps.set(e.pointerId,code);
+        keys.add(code);btn.classList.add('down');
       });
       const release=e=>{
+        const code=this.taps.get(e.pointerId);
+        if(!code)return;
         this.taps.delete(e.pointerId);
-        if(![...this.taps.values()].includes(btn.dataset.code)){keys.delete(btn.dataset.code);btn.classList.remove('down');}
+        if(![...this.taps.values()].includes(code)){keys.delete(code);btn.classList.remove('down');}
       };
       btn.addEventListener('lostpointercapture',release);
       btn.addEventListener('pointerup',release);btn.addEventListener('pointercancel',release);
@@ -86,6 +100,8 @@ export class UI{
   }
   settings(map,fragile,save,run){
     document.body.dataset.map=map;
+    for(const b of document.querySelectorAll('[data-act=suspension]'))
+      b.setAttribute('aria-pressed',String(b.dataset.value===save.suspension));
     for(const b of document.querySelectorAll('[data-act=map]'))b.setAttribute('aria-pressed',String(b.dataset.value===map));
     for(const b of document.querySelectorAll('.durability')){
       b.setAttribute('aria-pressed',String(fragile));
@@ -137,16 +153,56 @@ export class UI{
     $('stats').innerHTML='<strong>'+icon('game')+'车辆体检</strong>'+
       rows.map(([k,val])=>'<div>'+k+'<b>'+val+'</b></div>').join('')+
       '<small>'+m.balance+(warning?' · '+warning:'')+'</small>';
+    if(m.col){
+      $('stats').insertAdjacentHTML('beforeend','<div class="centers"><b>质心</b><b>气动中心</b></div><small class="diagnosis">'+m.aeroAdvice+'</small>');
+    }
     $('pitch').textContent=PITCH[b.pitch];
     $('undo').disabled=!b.history.length;
     for(const btn of document.querySelectorAll('#parts button,#presets button,#tools button')){
       const {act,value}=btn.dataset;
       const on=act==='part'?value===b.type&&b.tool==='place':act==='preset'?
         JSON.stringify(b.plan)===JSON.stringify(PRESETS[value].parts):act===b.tool;
+      const selected=on&&!btn.classList.contains('active')&&act==='part';
       btn.classList.toggle('active',on);btn.setAttribute('aria-pressed',on);
+      if(selected)btn.scrollIntoView({block:'nearest',inline:'nearest'});
     }
   }
+  instruments(body){
+    const flying=!!body.col&&body.air>.09;
+    const stall=body.stall>.2;
+    const flight=$('flight');
+    flight.hidden=!flying;
+    if(flying){
+      const angle=Math.round(body.aoa);
+      flight.classList.toggle('stall',stall);
+      flight.textContent=stall?'失速！↑ 压头增速 · '+angle+'°':
+        '滑翔中 · 攻角 '+(angle>0?'+':'')+angle+'° · 升重比 '+body.liftRatio.toFixed(2);
+    }
+    if(this.flying!==flying){
+      this.flying=flying;
+      this.gas.textContent=flying?'压头':'油门';this.brake.textContent=flying?'抬头':'倒车';
+      document.querySelector('.keytip').textContent=flying?
+        'S / ↓ 抬头　·　↑ 压头增速　·　A / D 滚转　·　松开 W 滑翔':
+        'WASD 驾驶　·　空格喷射　·　E 弹射　·　Shift 漂移　·　R 回检查点　·　B 原地改车';
+    }
+    $('travel').hidden=!body.wheels;
+    this.corners.fill(0);
+    for(const n of body.tires){
+      const row=n.front?0:2;
+      const r=n.compression/body.tune.stroke;
+      for(let j=0;j<2;j++){
+        if(n.lateral*(j?1:-1)<0)continue;
+        this.corners[row+j]=Math.max(r,this.corners[row+j]);
+      }
+    }
+    this.bars.forEach((bar,i)=>{
+      const value=this.corners[i];
+      bar.style.setProperty('--stroke',value.toFixed(3));
+      bar.classList.toggle('bottom',value>.78);
+    });
+  }
   drive(body,run,save){
+    this.instruments(body);
     if(run.park){
       $('cp').textContent='CP '+run.checkpoint+' / 7';
       $('stageName').textContent=STAGES[run.checkpoint]||'已通关';

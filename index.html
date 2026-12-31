@@ -8,7 +8,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="左纳乌怪车">
-  <title>左纳乌怪车工坊 V2 · 云端毒图跑酷</title>
+  <title>左纳乌怪车工坊 V3 · 悬架与滑翔</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Ccircle cx='25' cy='25' r='25' fill='%23027064'/%3E%3Cpath d='M25 4 42 25 25 46 8 25Z' fill='%23ffcb45'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -70,7 +70,9 @@
       <div class="setting"><div class="maps glass" aria-label="地图">
           <button data-act="map" data-value="parkour"><i data-i="cloud"></i>云端毒图跑酷</button>
           <button data-act="map" data-value="coast"><i data-i="island"></i>阳光海崖沙盒</button>
-        </div><button data-act="durability" class="durability" aria-pressed="true"></button></div>
+        </div><button data-act="durability" class="durability" aria-pressed="true"></button>
+        <div class="tuning" role="group" aria-label="悬挂调校"></div>
+      </div>
       <aside class="panel" id="stats"></aside>
       <div class="shelf">
         <div id="tools" class="glass">
@@ -87,7 +89,9 @@
     </section>
     <section id="drive" hidden>
       <div id="dials" class="glass">
-        <div><b id="speed">0</b> km/h</div>
+        <div class="speedRow"><span><b id="speed">0</b> km/h</span>
+          <span id="travel" role="img" title="悬架压缩 · 上排前轮，下排后轮" aria-label="悬架压缩，上排前轮，下排后轮"><i></i><i></i><i></i><i></i></span>
+        </div>
         <div class="skyOnly" id="progress"><b id="cp"></b><span id="stageName"></span></div>
         <div class="skyOnly"><b id="timer"></b>　失误 <b id="faults">0</b></div>
         <div class="coastOnly">距离 <b id="distance"></b><span id="personal"></span></div>
@@ -101,6 +105,7 @@
         <button data-act="pause" title="暂停"><i data-i="pause"></i><kbd>P</kbd></button>
         <button data-act="touch" title="切换触屏按键"><i data-i="game"></i></button>
       </nav>
+      <div id="flight" class="glass" hidden></div>
       <div id="fuel" class="glass"><i data-i="bolt"></i><div><span></span></div><b>100%</b><em id="ready">E 弹射</em></div>
       <button class="valve" data-act="float" hidden></button>
       <div class="keytip glass">WASD 驾驶　·　空格喷射　·　E 弹射　·　Shift 漂移　·　R 回检查点　·　B 原地改车</div>
@@ -119,6 +124,7 @@
       <div class="panel modal">
         <h2 id="headline">试驾暂停</h2>
         <button data-act="durability" class="durability" aria-pressed="true"></button>
+        <div class="tuning" role="group" aria-label="悬挂调校"></div>
         <div id="results"></div>
         <button class="primary" data-act="resume"><i data-i="play"></i>继续试驾</button>
         <div><button data-act="restart">重新发车</button><button data-act="build">回车库改车</button><button data-act="home">标题页</button></div>
@@ -128,8 +134,9 @@
       <div class="panel modal">
         <h2>工坊手册</h2>
         <p><b>拼装</b>　选好零件，点网格或已有零件的任意一面。拖动环视，滚轮或双指缩放。右键拆除，触屏可选删除工具。</p>
-        <p><b>方向</b>　按 1～8 选零件，Q / E 旋转，F 切换喷口。金色箭头指车头，绿色箭头指喷气方向。气球占两格高。</p>
+        <p><b>方向</b>　按 1～9、0 选零件，Q / E 旋转，F 切换喷口。金色箭头指车头，绿色箭头指喷气方向。气球占两格高。金球标质心，青球标气动中心，建议青球略靠后。</p>
         <p><b>上路</b>　W / S 前进倒车，A / D 转向，Shift 漂移，空格喷射。E 弹射，G 收放气球。装上不倒翁可平衡车身，保留足够车速才能贴墙和倒挂。</p>
+        <p><b>滑翔</b>　装 9 号滑翔翼和 0 号尾翼。离地松开油门滑翔，S / ↓ 抬头，↑ 压头增速，W 离地 0.35 秒后轻压头。A / D 倾斜转弯。失速时先压头恢复空速，再轻拉抬头。</p>
         <p><b>跑酷</b>　依次穿过七道青金拱门。看准摆锤空隙，沿中心冲入贴墙弯和回环。金桥适合窄车，宽车走两侧。飞天艇按空格前进，落地跑环前先收气球。</p>
         <p><b>救援</b>　R 回检查点修复，T 从头重跑，B 改车后继续当前关卡，P 或 Esc 暂停。手机可用屏幕按键，横屏视野更宽。</p>
         <button class="primary" data-act="close">知道了</button>

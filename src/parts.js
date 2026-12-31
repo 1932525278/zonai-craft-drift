@@ -8,7 +8,9 @@ export const PARTS = {
   balloon:  { name:'浮力气球', desc:'升空滑翔', mass:.65, size:[1,1.95,1], lift:188 },
   bumper:   { name:'防撞保险杠', desc:'缓冲保护', mass:1.6, size:[1,.7,.94] },
   stabilizer:{ name:'左纳乌不倒翁', desc:'陀螺平衡', mass:2, size:[.92,.98,.92] },
-  spring:   { name:'弹射弹簧', desc:'E 键弹射', mass:1.5, size:[.94,.95,.94] }
+  spring:   { name:'弹射弹簧', desc:'E 键弹射', mass:1.5, size:[.94,.95,.94] },
+  wing:     { name:'左纳乌滑翔翼', desc:'升力与滚转', mass:1.2, size:[.98,.24,.86], area:2.4, span:2.4 },
+  fin:      { name:'气动尾翼', desc:'压地与配平', mass:1, size:[.86,.96,.82], area:1.04, span:1.72 }
 };
 export const PITCH=['水平后喷','垂直下喷','斜下 45°','向前倒喷'];
 export const ANGLES=[0,Math.PI/2,Math.PI/4,Math.PI];
@@ -52,6 +54,16 @@ export function batch(){
     }
   }
   return {
+    quad(c,a,b,d,e){
+      const col=new THREE.Color(c);
+      for(const [p,q,r] of [[a,b,d],[a,d,e]]){
+        if(p===r)continue;
+        const normal=new THREE.Triangle(...[p,q,r].map(t=>new THREE.Vector3(...t))).getNormal(new THREE.Vector3());
+        for(const point of [p,q,r]){
+          pos.push(...point);normals.push(normal.x,normal.y,normal.z);colors.push(col.r,col.g,col.b);
+        }
+      }
+    },
     box:(...a)=>put(shape('box',()=>new THREE.BoxGeometry()),...a),
     cyl:(c,x,y,z,r,h,t=r,k=12,...rot)=>put(shape('c'+k+'/'+t/r,()=>new THREE.CylinderGeometry(t/r,1,1,k)),c,x,y,z,r,h,r,...rot),
     ball:(...a)=>put(shape('ball',()=>new THREE.DodecahedronGeometry(1,0)),...a),
@@ -81,6 +93,144 @@ export function disposeTree(root){
 const dark=0x19323b,tire=0x182632,brass=0xec992b,gold=0xffcd56,jade=0x008674,
   green=0x00bb8b,glow=0x79ffde,ivory=0xfff1c9,red=0xf24921,wood=0xcd6a29,H=Math.PI/2;
 const sub=parent=>{const o=new THREE.Group();parent.add(o);return o;};
+// The fork stays fixed to the chassis. A pair of pivoted links and the
+// concentric shock meet on the sliding upright, outside the steering envelope.
+function wheelRig(p,root,b){
+  const a=root.userData,j=p.x<0?-1:1,x=j*.57,shockX=j*.729;
+  a.outward=j;
+  b.box(dark,-j*.47,.29,0,.078,.64,.19);
+  b.box(brass,-j*.47,.11,0,.1,.082,.24);
+  b.box(jade,j*.055,.611,0,1.09,.083,.43);
+  b.box(green,j*.04,.658,0,.19,.017,.43);
+  b.box(dark,x,.59,0,.118,.106,.84);
+  const hub=a.hub=sub(root),h=batch();
+  hub.position.x=x;
+  h.cyl(dark,0,0,0,.154,.078,.154,10,0,0,H);
+  h.cyl(brass,j*.05,0,0,.118,.038,.118,10,0,0,H);
+  h.cyl(jade,j*.076,0,0,.087,.034,.087,8,0,0,H);
+  h.cyl(glow,j*.097,0,0,.052,.01,.052,6,0,0,H);
+  const shaft=batch();
+  shaft.cyl(0xe8f6e3,0,.5,0,.029,1,.029,10);
+  a.rod=shaft.mesh(hub);a.rod.position.set(shockX-x,.1,0);
+  h.box(dark,j*.108,.065,0,.174,.076,.103);
+  h.cyl(gold,shockX-x,.109,0,.103,.047,.103,12);
+  h.mesh(hub);
+  b.box(jade,j*.64,.58,0,.284,.105,.159);
+  b.cyl(dark,shockX,.409,0,.052,.318,.052,12);
+  b.cyl(brass,shockX,.516,0,.106,.062,.106,12);
+  b.cyl(green,shockX,.266,0,.062,.042,.062,12);
+  const link=batch();
+  link.cyl(brass,0,.5,0,.047,1,.047,10);
+  a.axle=link.mesh(root);
+  a.arms=[];
+  for(const side of [-1,1]){
+    b.box(gold,j*.037,.614,side*.20,1.075,.096,.048);
+    b.box(jade,x,.395,side*.379,.094,.426,.081);
+    b.cyl(brass,x,.22,side*.379,.078,.135,.078,8,0,0,H);
+    b.cyl(glow,x+j*.076,.22,side*.379,.032,.028,.032,6,0,0,H);
+    const arm=batch();
+    arm.cyl(dark,0,.5,0,.044,1,.044,8);
+    arm.cyl(green,0,.292,0,.056,.527,.049,8);
+    arm.cyl(gold,0,.559,0,.055,.083,.055,8);
+    const bar=arm.mesh(root);
+    bar.position.set(x,.22,side*.379);
+    a.arms.push(bar);
+  }
+  const turns=[];
+  for(let i=0;i<=72;i++){
+    const t=i*Math.PI/6;
+    turns.push(new THREE.Vector3(.083*Math.sin(t),i/72,.083*Math.cos(t)));
+  }
+  const coil=a.shock=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(turns),84,.018,6),
+    new THREE.MeshStandardMaterial({color:0xffb52c,roughness:.31,metalness:.36}));
+  coil.position.x=shockX;root.add(coil);
+  moveWheel(a,0,0,0,0);
+}
+const shaft=new THREE.Vector3();
+export function moveWheel(a,travel,load,steer,spin){
+  a.steer.position.y=a.hub.position.y=travel;
+  a.steer.rotation.y=steer;a.roll.rotation.x=spin;
+  // Track the turned hub cap with a telescoping ball joint.
+  a.axle.position.copy(a.hub.position);
+  shaft.set(.442*Math.cos(steer)-.57,0,-.442*Math.sin(steer)).multiplyScalar(a.outward);
+  a.axle.scale.y=shaft.length();a.axle.quaternion.setFromUnitVectors(Y,shaft.normalize());
+  for(const arm of a.arms){
+    shaft.copy(a.hub.position).sub(arm.position);
+    arm.scale.y=shaft.length();arm.quaternion.setFromUnitVectors(Y,shaft.normalize());
+  }
+  a.rod.scale.y=.26-travel;
+  a.shock.position.y=travel+.126;
+  a.shock.scale.y=.378-travel;
+  const k=THREE.MathUtils.clamp((load-.85)*.23,0,.95);
+  a.shock.material.emissive.setRGB(k*k,.56*k,.18*k*(1-k));
+}
+
+// Build an aerofoil as a closed, cambered section. The gold leading edge and
+// jade upper skin share vertices along the span; the hinge line stays straight.
+function blade(b,width,y,z,depth){
+  const stations=[[-1,.73],[-.87,.83],[-.34,1],[.34,1],[.87,.83],[1,.73]];
+  const profile=[[0,0],[.09,.059],[.38,.078],[1,.018],[1,-.029],[.22,-.047]];
+  for(let j=1;j<stations.length;j++){
+    const ring=([u,t])=>profile.map(([l,h])=>[u*width,y+h*t,z-(1-l)*depth*t]);
+    const left=ring(stations[j-1]),right=ring(stations[j]);
+    for(let i=0;i<profile.length;i++){
+      const k=(i+1)%profile.length;
+      const c=i===0?gold:i===1?green:i===2?jade:dark;
+      b.quad(c,left[i],left[k],right[k],right[i]);
+    }
+    for(let k=1;k<profile.length-1;k++){
+      if(j===1)b.quad(brass,left[0],left[k+1],left[k],left[0]);
+      if(j===stations.length-1)b.quad(brass,right[0],right[k],right[k+1],right[0]);
+    }
+  }
+}
+function airframe(p,root,b){
+  const tail=p.type==='fin',a=root.userData;
+  const half=PARTS[p.type].span/2,y=tail ? .39:0,z=tail ? .175:.242;
+  blade(b,half,y,z,tail ? .55:.775);
+  a.flaps=[];
+  for(const j of [-1,1]){
+    const tip=j*half;
+    b.box(brass,tip,y+.062,z-.184,.049,.205,.401,-.18);
+    b.box(glow,tip,y+.164,z-.133,.054,.025,.231,-.18);
+    b.cyl(gold,tip*.55,y,z,.037,.82*half,.037,8,0,0,H);
+    b.box(gold,tip*.35,y+.078,z-.281,.045,.018,.39,0,-j*.43);
+    b.box(glow,tip*.76,y+.073,z-.218,half*.36,.021,.038);
+    const pivot=sub(root),flap=batch();
+    pivot.position.set(tip*.51,y,z);a.flaps.push(pivot);
+    flap.box(dark,0,-.006,.112,half*.92,.066,.222);
+    flap.box(green,0,.024,.109,half*.89,.028,.186);
+    flap.box(gold,0,.009,.214,half*.91,.049,.035);
+    for(let i=0;i<3;i++)flap.box(glow,j*(.09*i-.088),.042,.1,.028,.01,.128,0,j*.44);
+    flap.mesh(pivot);
+  }
+  if(tail){
+    b.box(dark,0,-.41,-.077,.437,.14,.847);
+    b.box(jade,0,-.01,-.059,.142,.82,.487,.13);
+    b.box(brass,0,-.018,-.303,.164,.835,.061,.13);
+    b.box(glow,0,.01,-.205,.155,.574,.041,.13);
+    const pivot=a.rudder=sub(root),rudder=batch();
+    pivot.position.set(0,-.016,.213);
+    rudder.box(green,0,0,.109,.114,.671,.216);
+    rudder.box(gold,0,0,.212,.126,.683,.048);
+    rudder.box(dark,0,0,.05,.13,.063,.15);
+    rudder.mesh(pivot);
+  }else{
+    b.box(dark,0,-.078,-.09,.315,.181,.727);
+    b.box(gold,0,.084,-.13,.231,.024,.231,0,Math.PI/4);
+    b.box(dark,0,.102,-.13,.178,.023,.178,0,Math.PI/4);
+    b.box(glow,0,.122,-.13,.095,.017,.095,0,Math.PI/4);
+    for(const j of [-1,1]){
+      const towardCenter=j*(p.x*Math.cos(yaw(p))-p.z*Math.sin(yaw(p)))<0;
+      if(towardCenter&&p.y){
+        b.box(jade,j*.44,-.376,0,1.17,.113,.23,0,0,-j*.58);
+        b.box(brass,j*.87,-.642,0,.285,.13,.251);
+      }
+      for(let i=0;i<3;i++)b.box(glow,j*(.47+.129*i),.073,-.091,.055,.018,.125,0,-j*.57);
+    }
+  }
+}
+
 export function makePart(p){
   const root=new THREE.Group(), b=batch(),{box,cyl}=b;
   root.position.set(p.x,p.y,p.z);
@@ -134,15 +284,9 @@ export function makePart(p){
       axle(gold,.455*j,.061,.022,6);
     }
     w.mesh(roll);
-    const j=p.x>0?-1:1;
-    box(dark,j*.478,.028,0,.047,.36,.19);
-    for(let k=0;k<4;k++) cyl(k%2?brass:gold,j*.46,.026+.07*k,0,.065,.039,.065,8);
-    box(jade,j*.354,.354,0,.089,.38,.204);
-    box(dark,j*.408,.25,0,.071,.38,.116);
-    box(brass,j*.36,.419,0,.124,.058,.228);
-    box(jade,0,.54,0,.74,.072,.47);
-    box(green,0,.581,0,.12,.014,.47);
-    for(const i of [-1,1]) box(brass,0,.53,i*.21,.751,.086,.048);
+    wheelRig(p,root,b);
+  }else if(p.type==='wing'||p.type==='fin'){
+    airframe(p,root,b);
   }else if(p.type==='seat'){
     cyl(dark,0,p.y?-.514:-.425,0,.397,p.y ? 0.311 : 0.15,.379,8);
     cyl(brass,0,-.39,0,.401,.082,.401,8);

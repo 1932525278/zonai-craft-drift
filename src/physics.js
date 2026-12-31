@@ -1,14 +1,15 @@
 import * as THREE from '../vendor/three.module.min.js';
 import RAPIER from '../vendor/rapier.mjs';
-import { PARTS,exhaust,yaw,Y,thrustOf } from './parts.js';
+import { PARTS,moveWheel,exhaust,yaw,Y,thrustOf } from './parts.js';
 import { Arena,GRAVITY,STEP } from './arena.js';
+import { SUSPENSION,axles,suspension } from './suspension.js';
+import { aeroBalance,aeroNode,aerodynamics } from './aero.js';
 import { pads } from './track.js';
 import { sampleWorldHeight } from './coast.js';
 export {GRAVITY,STEP};
 const V=THREE.Vector3, Q=THREE.Quaternion, R=RAPIER, clamp=THREE.MathUtils.clamp;
 const socket=p=>new V(p.x,p.y+(p.type==='balloon' ? 0.475:0),p.z);
 const location=p=>new V(p.x,p.y,p.z);
-const REST=.82, SPRING_K=720, DAMP=39;
 const empty=()=>{};
 
 // Blueprint preview uses exactly the centres and masses supplied to Rapier.
@@ -34,7 +35,7 @@ export function measure(plan){
   const balance=!wheels?'无轮 · 靠喷射移动':!gyros&&high?'易侧翻 · 建议装不倒翁':
     Math.abs(offset.x)>.35?'重心偏'+(offset.x>0?'右':'左'):Math.abs(offset.z)>.56?'重心偏'+(offset.z>0?'后':'前'):
     gyros?'陀螺平衡已启用':'重心平衡';
-  return {mass,center,wheels,lift,thrust,bumpers,gyros,springs,balance,net,moment};
+  return {...aeroBalance(plan,center),mass,center,wheels,lift,thrust,bumpers,gyros,springs,balance,net,moment};
 }
 function cuboid(p){
   const {size,mass}=PARTS[p.type];
@@ -45,11 +46,12 @@ function node(p,index,vehicle){
   const base=location(p),col=vehicle.world.createCollider(cuboid(p)
     .setTranslation(...socket(p).toArray()).setRotation(new Q().setFromAxisAngle(Y,yaw(p)))
     .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(5),vehicle.rb);
-  return {p,index,col,base,wheel:p.type==='wheel',nozzle:p.type==='thruster'?exhaust(p):null,
+  return {p,index,col,base,aero:aeroNode(p),wheel:p.type==='wheel',nozzle:p.type==='thruster'?exhaust(p):null,
     world:new V(),normal:new V(),point:new V(),contact:false,spin:0,travel:0,steer:0};
 }
 export class Vehicle{
-  constructor(plan,arena=new Arena(),cp=0){
+  constructor(plan,arena=new Arena(),cp=0,tune='balanced'){
+    this.tune=typeof tune==='string'?SUSPENSION[tune]||SUSPENSION.balanced:tune;
     this.arena=arena;this.world=arena.world;this.plan=plan;
     this.pos=new V();this.origin=new V();this.vel=new V();this.omega=new V();this.q=new Q();
     this.up=new V();this.right=new V();this.forward=new V();
@@ -69,17 +71,18 @@ export class Vehicle{
   reset(cp=0){
     const {pos,angle}=this.arena.start(cp);
     this.dispose();this.cp=cp;this.baseHeight=pos.y;
-    const clearance=Math.max(...this.plan.map(p=>(p.type==='wheel'?REST:.52)-p.y));
+    const clearance=Math.max(...this.plan.map(p=>(p.type==='wheel'?this.tune.rest:.52)-p.y));
     this.q.setFromAxisAngle(Y,angle-this.seatYaw);
     this.rb=this.world.createRigidBody(R.RigidBodyDesc.dynamic().setCcdEnabled(true)
       .setTranslation(pos.x,pos.y+clearance+.025,pos.z).setRotation(this.q)
-      .setCanSleep(false).setAngularDamping(.36).setLinearDamping(.036));
+      .setCanSleep(false).setAngularDamping(.36).setLinearDamping(.018));
     this.nodes=this.plan.map((p,i)=>node(p,i,this));
     this.recalculate();
     this.target.copy(Y);this.lastTarget.copy(Y);
     this.steer=0;this.energy=1;this.cooling=false;this.cooldown=0;this.springHeld=false;
     this.grounded=this.boost=this.drifting=false;this.air=0;this.jumpStart=null;
     this.padTime=0;this.lastPad=null;this.breakDelay=0;this.contacts=0;this.lean=0;
+    this.aoa=this.stall=this.liftRatio=this.aeroDrag=0;
     this.read();
   }
   recalculate(){
@@ -88,6 +91,7 @@ export class Vehicle{
     this.mass=this.rb.mass();this.center.copy(this.rb.localCom());
     this.inertia=new V().copy(this.rb.principalInertia());
     this.axes=new Q().copy(this.rb.principalInertiaLocalFrame());
+    axles(this);
     this.byHandle=new Map();
     for(const n of this.nodes){
       n.front=n.base.clone().sub(this.center).dot(this.localFront)>.05;
@@ -104,49 +108,12 @@ export class Vehicle{
     this.down.copy(this.up).negate();
     for(const n of this.nodes)n.world.copy(n.base).applyQuaternion(q).add(this.origin);
   }
-  // Spring/damper, tire axes and slip are evaluated at each actual contact,
-  // relative to the moving surface. A hinged deck gets the opposite load.
-  tire(n,throttle){
-    const {ray,world,rb,down,up,forward}=this;
-    ray.origin.copy(n.world).addScaledVector(up,.21);ray.dir.copy(down);
-    const hit=world.castRayAndGetNormal(ray,REST+.21,true,R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,undefined,rb);
-    n.contact=false;n.travel=.5-REST;
-    n.steer=n.front?-this.steer*clamp(10/(this.speed+4),.205,.53):0;
-    if(!hit||n.normal.copy(hit.normal).dot(up)<.28){n.spin-=throttle*STEP*8;return;}
-    const dist=hit.timeOfImpact-.21,normal=n.normal;
-    n.travel=clamp(.5-dist,-.32,.12);
-    const point=n.point.copy(n.world).addScaledVector(down,dist);
-    const other=hit.collider.parent();
-    const rel=new V().copy(rb.velocityAtPoint(point));
-    if(other)rel.sub(other.velocityAtPoint(point));
-    const load=clamp((REST-dist)*SPRING_K-rel.dot(normal)*DAMP,0,625);
-    n.contact=true;this.contacts++;this.surface.add(normal);
-    const tangent=forward.clone().applyAxisAngle(up,n.steer).projectOnPlane(normal).normalize();
-    const side=new V().crossVectors(tangent,normal);
-    const speed=rel.dot(tangent),slip=rel.dot(side);
-    n.spin-=speed*STEP*2;
-    const friction=this.grip*(this.drifting?(n.front ? 0.9:.085):1);
-    const drive=clamp(8.5*this.wheels/this.mass,.3,1.16);
-    const max=throttle<0?14:38;
-    let motor=throttle*(speed*throttle<0?28:17*drive*clamp(1-(speed/max)**2,0,1));
-    if(!throttle&&!this.boost)motor=-speed*.46;
-    const longitudinal=clamp(motor,-load*1.5,load*1.5)*this.grip;
-    const lateral=clamp(-slip*(n.front?10:32)*friction,-load*1.87*friction,load*1.87*friction);
-    const force=normal.clone().multiplyScalar(load).addScaledVector(tangent,longitudinal)
-      .addScaledVector(side,lateral).multiplyScalar(this.mass/this.wheels);
-    rb.addForceAtPoint(force,point,true);
-    if(other?.isDynamic()){
-      if(this.arena.types.get(hit.collider.handle)?.kind==='bridge')other.addForceAtPoint(force.negate(),point,true);
-      else other.applyImpulseAtPoint(force.multiplyScalar(-STEP),point,true);
-    }
-  }
   stabilize(){
     if(!this.gyros)return;
     const {target,lastTarget,up,omega}=this;
     lastTarget.copy(target);
     if(this.contacts)target.lerp(this.surface,.38).normalize();
-    else if(this.air>.07)target.lerp(Y,.085).normalize();
+    else if(this.air>.07&&(!this.col||this.speed<14))target.lerp(Y,.085).normalize();
     const error=new V().crossVectors(up,target),length=error.length();
     if(length>1e-6)error.multiplyScalar(Math.atan2(length,up.dot(target))/length);
     else if(up.dot(target)<0)error.copy(this.forward).multiplyScalar(Math.PI);
@@ -155,7 +122,13 @@ export class Vehicle{
     const derivative=new V().crossVectors(lastTarget,target).multiplyScalar(1/STEP)
       .sub(omega).projectOnPlane(target);
     const response=Math.min(2.2,Math.sqrt(this.gyros));
-    const accel=error.multiplyScalar(345*response).addScaledVector(derivative,31*Math.sqrt(response));
+    const {smoothstep}=THREE.MathUtils;
+    const flying=this.col?smoothstep(this.air,.12,.28)*smoothstep(this.speed,9,14):0;
+    const catchRoll=this.narrow?1:smoothstep(error.length(),.16,.36);
+    const follow=this.contacts?smoothstep(1-lastTarget.dot(target),.000002,.000065):0;
+    const rescue=Math.max(follow,catchRoll,this.col?0:smoothstep(this.air,.04,.18));
+    const accel=error.multiplyScalar((8+337*rescue)*response)
+      .addScaledVector(derivative,(3+28*rescue)*Math.sqrt(response)).multiplyScalar(1-flying);
     const frame=this.q.clone().multiply(this.axes);
     accel.clampLength(0,185*response).applyQuaternion(frame.clone().invert()).multiply(this.inertia).applyQuaternion(frame);
     this.rb.addTorque(accel,true);
@@ -176,12 +149,9 @@ export class Vehicle{
       const surface=sampleWorldHeight(pos.x,pos.z).surface;
       this.grip=surface==='sand' ? 0.56:surface==='grass' ? 0.76:1;
     }
-    const airspeed=vel.dot(forward);
-    // Ordinary quadratic drag and local downforce only. No track magnet.
-    rb.addForce(vel.clone().multiplyScalar(-.0019*this.speed*this.mass),true);
-    if(this.wheels)rb.addForce(this.down.clone().multiplyScalar(.0024*airspeed**2*this.mass),true);
+    suspension(this,throttle);
+    aerodynamics(this,input);
     for(const n of this.nodes){
-      if(n.wheel)this.tire(n,throttle);
       if(n.nozzle&&this.boost){
         const axis=n.nozzle.clone().applyQuaternion(this.q);
         const tip=n.world.clone().addScaledVector(axis,n.p.pitch===2 ? 0.38:.49);
@@ -193,7 +163,6 @@ export class Vehicle{
         rb.addForceAtPoint(new V(-v.x*.43,lift-v.y*5.25,-v.z*.43),top,true);
       }
     }
-    if(this.contacts)this.surface.normalize();
     if(this.lift&&this.float&&!this.contacts){
       const yawForce=-this.steer*(this.boost?7:3)-this.omega.dot(up)*2.4;
       rb.addTorque(up.clone().multiplyScalar(yawForce*this.mass),true);
@@ -248,7 +217,7 @@ export class Vehicle{
   }
   impacts(emit,incoming){
     const {arena,byHandle}=this;
-    let support=false,peak=0,hit=null;
+    let support=false,peak=0,hit=null,slam=0;
     arena.queue.drainContactForceEvents(e=>{
       const a=e.collider1(),b=e.collider2(),n=byHandle.get(a)||byHandle.get(b);
       if(!n)return;
@@ -258,7 +227,11 @@ export class Vehicle{
       if(!other||kind==='bridge')support=true;
       if(kind==='box'&&!other.hit){
         other.hit=true;emit('box',new V().copy(other.rb.translation()));
-        if(this.bumpers)other.rb.applyImpulse(this.forward.clone().multiplyScalar(6).addScaledVector(Y,5),true);
+        const offset=new V().copy(other.rb.translation()).sub(this.pos).dot(this.right);
+        const impulse=this.forward.clone().multiplyScalar(this.bumpers?6:2)
+          .addScaledVector(Y,this.bumpers?5:2).addScaledVector(this.right,offset<0?-3:3);
+        other.rb.applyImpulse(impulse,true);
+        this.rb.applyImpulse(impulse.negate(),true);
       }
       if(impulse>1&&other)emit('impact',{kind,impulse,index:n.index});
       const protection=this.nodes.some(k=>k.p.type==='bumper'&&k.base.distanceToSquared(n.base)<=2.1);
@@ -266,10 +239,11 @@ export class Vehicle{
       // CCD can concentrate a full landing into a single substep. Require
       // severe closing speed as well as stress for road and deck impacts.
       if(!dangerous&&(kind==='box'||Math.abs(incoming.dot(e.maxForceDirection()))<26))return;
+      if(!dangerous)slam+=impulse;
       const stress=impulse/(this.mass*(dangerous?3.75:13.5)*(protection?1.85:1));
       if(stress>peak){peak=stress;hit=n;}
     });
-    if(hit&&this.fragile&&this.breakDelay<=0&&peak>1)this.breakPart(hit,emit);
+    if(hit&&this.fragile&&this.breakDelay<=0&&(peak>1||slam>this.mass*24))this.breakPart(hit,emit);
     return support;
   }
   breakPart(hit,emit){
@@ -294,7 +268,11 @@ export class Vehicle{
       const o=car.children[n.index],a=o.userData;
       o.position.copy(n.base);o.rotation.set(0,yaw(n.p),0);
       if(n.wheel){
-        a.steer.position.y=n.travel;a.steer.rotation.y=n.steer;a.roll.rotation.x=n.spin;
+        moveWheel(a,n.travel,n.loadRatio,n.steer,n.spin);
+      }
+      if(a.flaps){
+        for(let i=0;i<2;i++)a.flaps[i].rotation.x=n.aero.deflection[i];
+        if(a.rudder)a.rudder.rotation.y=-n.aero.rudder;
       }
       if(a.rider){a.rider.rotation.z=-this.steer*.215;a.rider.rotation.x=-this.lean;}
       if(a.bag)a.bag.material.color.setHex(this.float?0xffffff:0x738a98);

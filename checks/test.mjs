@@ -10,7 +10,7 @@ import {gates,section,LOOP,RADIUS} from '../src/track.js';
 const [suv,rocket,moto,boat]=PRESETS.map(p=>p.parts);
 assert.equal(R.version(),'0.21.0');
 assert.equal(STEP,1/120);assert.equal(GRAVITY,21.5);
-assert.deepEqual(Object.values(PARTS).map(p=>p.mass),[2.2,2.6,2,1.6,.65,1.6,2,1.5]);
+assert.deepEqual(Object.values(PARTS).map(p=>p.mass),[2.2,2.6,2,1.6,.65,1.6,2,1.5,1.2,1]);
 const near=(a,b,tol=.0001)=>assert.ok(Math.abs(a-b)<tol,a+' vs '+b);
 const fixed=x=>+x.toFixed(3);
 const valid=c=>{

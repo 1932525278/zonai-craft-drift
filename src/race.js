@@ -4,19 +4,19 @@ import {gates,passed,section,COINS,at} from './track.js';
 import {GATES,SEA,roadX,sampleWorldHeight} from './world.js';
 
 export class Race{
-  constructor(plan,map,fragile=true){
+  constructor(plan,map,fragile=true,tune='balanced'){
     this.map=map;this.park=map==='parkour';
     this.arena=new Arena(map);
-    this.car=new Vehicle(plan,this.arena);this.car.fragile=fragile;
+    this.car=new Vehicle(plan,this.arena,0,tune);this.car.fragile=fragile;
     this.time=this.checkpoint=this.faults=this.rescue=this.score=this.distance=this.jump=this.combo=this.comboEnd=0;
     this.finished=false;this.record=false;this.collected=new Set();
     this.coins=COINS.map(s=>at(section(s),0,1.7));
   }
   free(){this.arena.free();}
   rebuild(plan){
-    const {fragile}=this.car;
+    const {fragile,tune}=this.car;
     this.car.dispose();
-    this.car=new Vehicle(plan,this.arena,this.checkpoint);
+    this.car=new Vehicle(plan,this.arena,this.checkpoint,tune);
     this.car.fragile=fragile;this.rescue=0;
   }
   reset(manual=false){

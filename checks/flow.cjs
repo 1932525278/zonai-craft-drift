@@ -9,8 +9,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  page.on('pageerror',e=>errors.push(e.stack));
  page.on('response',r=>req.push([r.status(),r.url()]));
  const url=process.argv[2]||'http://127.0.0.1:8088/';
- require('node:fs').mkdirSync('checks/screens',{recursive:true});
- const shot=async n=>{await page.waitForTimeout(170);await page.screenshot({path:'checks/screens/'+n+'.jpg',quality:92})};
+ require('node:fs').mkdirSync('work/v3/controls',{recursive:true});
+ const shot=async n=>{await page.waitForTimeout(170);await page.screenshot({path:'work/v3/controls/'+n+'.jpg',quality:92})};
  const click=act=>page.locator('[data-act="'+act+'"]:visible').first().click();
  const press=k=>page.keyboard.press(k);
  const plan=()=>page.evaluate(()=>JSON.parse(localStorage.savedBlueprint));
@@ -31,7 +31,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await page.mouse.move(683,380);await page.mouse.down({button:'right'});await page.mouse.move(430,310,{steps:8});await page.mouse.up({button:'right'});
  await page.mouse.wheel(0,80);await page.reload();await click('build');assert.ok(await page.evaluate(()=>JSON.parse(localStorage.muted)));
  await page.click('#build [data-act=map][data-value=coast]');
- for(let i=0;i<4;i++){
+ for(let i=0;i<5;i++){
    await page.click('[data-act=preset][data-value="'+i+'"]');
    await shot('p'+i);
    await click('go');if(i===3)await press('g');await page.keyboard.down('w');

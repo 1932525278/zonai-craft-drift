@@ -1,7 +1,7 @@
 // Real Edge, real-time keyboard/touch events. The game is never instrumented.
 const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs');
 const url=process.argv[2]||'http://127.0.0.1:8088/';
-const out=process.argv[3]||'checks/screens';
+const out=process.argv[3]||'work/v3/browser';
 fs.mkdirSync(out,{recursive:true});
 (async()=>{
  const browser=await chromium.launch({channel:'msedge',headless:true});
@@ -29,11 +29,11 @@ fs.mkdirSync(out,{recursive:true});
    await page.goto(url);await page.waitForSelector('body[data-map=parkour]');await page.waitForTimeout(350);
    await shot('title');await click('help');await click('close');await click('mute');await click('mute');
    await click('map','coast');await click('map','parkour');await click('build');await mode('BUILD');
-   await shot('garage');assert.equal(await page.locator('#parts button').count(),8);
+   await shot('garage');assert.equal(await page.locator('#parts button').count(),10);
    await click('durability');assert.equal(await page.innerText('#build .durability'),'坚固无损');
    await click('clear');assert.equal(await count(),1);
    await page.mouse.click(720,450,{button:'right'});assert.equal(await count(),1);
-   for(const [k,part] of [['7','stabilizer'],['8','spring']]){
+   for(const [k,part] of [['7','stabilizer'],['8','spring'],['9','wing'],['0','fin']]){
      await press(k);await page.mouse.move(720,450);await page.mouse.click(720,450);
      assert.equal(await count(),2);assert.equal(await page.evaluate(()=>JSON.parse(localStorage.savedBlueprint).at(-1).type),part);
      await press('Control+z');assert.equal(await count(),1);
@@ -56,7 +56,7 @@ fs.mkdirSync(out,{recursive:true});
        await click('preset',route[i]);await shot('cp'+i+'-workshop');
        await click('continue');await cp(i);
      }
-     if(route[i]===3)await page.waitForTimeout(1320);
+     if(route[i]===3)await page.waitForTimeout(1360);
      const gas=route[i]===3?'Space':'w';
      await page.keyboard.down(gas);
      const delay=[3240,2030,2750,3310,2000,3980,2600][i];
@@ -64,6 +64,7 @@ fs.mkdirSync(out,{recursive:true});
      await cp(i+1);await page.keyboard.up(gas);
      console.log('CP',i+1,await page.textContent('#timer'),'faults',await page.textContent('#faults'));
    }
+   assert.equal(await page.textContent('#faults'),'0');
    await mode('FINISHED');assert.ok(await page.isHidden('[data-act=resume]'));await page.waitForTimeout(620);await shot('finish');
    assert.ok(await page.evaluate(()=>Number(localStorage.bestTime)>0));
    assert.match(await page.innerText('#headline'),/纪录/);

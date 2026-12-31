@@ -17,11 +17,11 @@ const {chromium}=require('playwright');
    return [gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL),72000/(ts.at(-1)-ts[0]),window.measure()];
  });
  console.log(await fps());
- await page.click('[data-act=build]');console.log(await fps());
+ await page.click('[data-act=build]');await page.click('[data-act=preset][data-value="4"]');console.log(await fps());
  for(let i=0;i<10;i++){
-   await page.click('[data-act=preset][data-value="1"]');await page.click('[data-act=preset][data-value="0"]');
+   await page.click('[data-act=preset][data-value="1"]');await page.click('[data-act=preset][data-value="4"]');
  }
  console.log(await fps());
- await page.click('[data-act=go]');await page.keyboard.down('w');console.log(await fps());
+ await page.click('[data-act=go]');await page.keyboard.down('w');console.log(await fps());await page.waitForSelector('#flight:visible');console.log(await fps());
  }finally{await browser.close()}
 })()

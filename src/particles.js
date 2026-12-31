@@ -1,3 +1,4 @@
+import {PARTS,Y} from './parts.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 const schemes={
@@ -13,9 +14,38 @@ export class Particles{
       new THREE.MeshBasicMaterial({vertexColors:false,transparent:true,opacity : 0.81,depthWrite:false}),this.pool.length);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.count=0;this.mesh.frustumCulled=false;
-    scene.add(this.mesh);
+    this.vapor=new THREE.InstancedMesh(new THREE.CylinderGeometry(.94,1,1,6,1,true),
+      new THREE.MeshBasicMaterial({color:0xfaffff,transparent:true,opacity:.48,depthWrite:false}),240);
+    this.vapor.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.vapor.frustumCulled=false;this.vapor.count=0;
+    this.lines=Array.from({length:240},()=>({life:0,center:new THREE.Vector3(),q:new THREE.Quaternion()}));
+    this.tip=new THREE.Vector3();this.head=0;
+    scene.add(this.mesh,this.vapor);
   }
-  clear(){this.pool.forEach(a=>a.life=0);this.mesh.count=0;}
+  clear(){
+    this.pool.forEach(a=>a.life=0);this.lines.forEach(l=>l.life=0);
+    this.mesh.count=this.vapor.count=0;
+  }
+  condensation(body,n){
+    const hot=body.air>.06&&(body.speed>28||body.speed>16&&Math.abs(body.aoa)>12);
+    const a=n.aero;
+    if(!hot){a.tips=null;return;}
+    const fresh=!a.tips;
+    a.tips??=[new THREE.Vector3(),new THREE.Vector3()];
+    for(let i=0;i<2;i++){
+      const prev=a.tips[i],tip=this.tip.copy(a.span).multiplyScalar((i-.5)*PARTS.wing.span)
+        .addScaledVector(a.chord,-.17).applyQuaternion(body.q).add(n.world);
+      const length=tip.distanceTo(prev);
+      if(!fresh&&length>.015&&length<9){
+        const l=this.lines[this.head++%this.lines.length];
+        l.life=.47;l.length=length+.023;
+        l.center.lerpVectors(prev,tip,.5);
+        l.q.setFromUnitVectors(Y,this.dir.subVectors(tip,prev).normalize());
+        l.radius=.022+Math.min(.036,Math.abs(body.aoa)*.0018);
+      }
+      prev.copy(tip);
+    }
+  }
   burst(kind,p,count,dir){
     const r=Math.random;
     for(let i=0;i<count;i++){
@@ -31,14 +61,23 @@ export class Particles{
   }
   trail(body){
     for(const n of body.nodes){
+      if(n.p.type==='wing')this.condensation(body,n);
       if(n.nozzle&&body.boost) this.burst('fire',n.world,3,this.dir.copy(n.nozzle).applyQuaternion(body.q));
       if(n.contact&&body.drifting&&!n.front)
-        this.burst('smoke',this.dir.copy(n.world).addScaledVector(body.up,-.48),2);
+        this.burst('smoke',n.point,2);
     }
   }
   update(dt){
     let i=0;
     const o=this.dummy;
+    for(const line of this.lines){
+      if((line.life-=dt)<=0)continue;
+      const r=line.radius*Math.sqrt(line.life/.47);
+      o.position.copy(line.center);o.quaternion.copy(line.q);o.scale.set(r,line.length,r);
+      o.updateMatrix();this.vapor.setMatrixAt(i++,o.matrix);
+    }
+    this.vapor.count=i;if(i)this.vapor.instanceMatrix.needsUpdate=true;
+    i=0;
     for(const a of this.pool){
       if((a.life-=dt)<=0) continue;
       const smoke=a.kind==='smoke',s=a.size*(smoke?1.65-a.life/a.max:a.life/a.max);

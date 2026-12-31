@@ -28,7 +28,7 @@ export class Arena{
       this.mesh(course());
       for(const p of cratePositions()){
         const rb=w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...p.toArray()).setCcdEnabled(true).setSleeping(true));
-        const col=w.createCollider(R.ColliderDesc.cuboid(.615,.615,.615).setMass(.86).setFriction(.67).setRestitution(.22),rb);
+        const col=w.createCollider(R.ColliderDesc.cuboid(.615,.615,.615).setMass(.86).setFriction(.37).setRestitution(.32),rb);
         const item={rb,kind:'box',hit:false};
         this.crates.push(item);this.types.set(col.handle,item);
       }
