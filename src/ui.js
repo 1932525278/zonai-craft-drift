@@ -31,7 +31,9 @@ const paths={
   pause:'M8 5v14 M16 5v14 M9 5v14 M15 5v14',
   game:'M7 6h10q4 0 5 12-1 4-6-2H8q-5 6-6 2Q3 6 7 6Z M6 11h4 M8 9v4 M15 12h.2 M18 10h.2',
   bolt:'M14 2 4 14h7l-1 8 10-13h-7z',
-  play:'M6 3v18l15-9z'
+  play:'M6 3v18l15-9z',
+  expand:'M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5',
+  compress:'M9 4v5H4 M15 4v5h5 M9 20v-5H4 M15 20v-5h5'
 };
 const icon=name=>'<svg viewBox="0 0 24 24" fill="'+(name==='bolt'?'currentColor':'none')+'" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
 const $=id=>document.getElementById(id);
@@ -63,8 +65,9 @@ export class UI{
     }
     this.bars=[...document.querySelectorAll('#travel i')];
     this.corners=[0,0,0,0];
-    this.gas=document.querySelector('[data-code=KeyW]');
-    this.brake=document.querySelector('[data-code=KeyS]');
+    this.stick={x:0,y:0,id:null};
+    this.stickEl=$('stick');
+    this.knobEl=$('stickKnob');
     PRESETS.forEach(({name},i)=>{
       const btn=document.createElement('button');btn.dataset.act='preset';btn.dataset.value=i;
       btn.dataset.short=['越野车','火箭车','特技摩托','飞天艇','滑翔战机'][i];btn.textContent=btn.title=name;$('presets').append(btn);
@@ -79,24 +82,74 @@ export class UI{
       const btn=e.target.closest('button[data-act]');
       if(btn){btn.blur();act(btn.dataset.act,btn.dataset.value);}
     });
-    this.touch=matchMedia('(pointer:coarse)').matches||innerWidth<650;
+    this.touch=matchMedia('(pointer:coarse)').matches||matchMedia('(hover:none)').matches||innerWidth<650;
     document.body.classList.toggle('touch',this.touch);
     this.taps=new Map();
     for(const btn of document.querySelectorAll('[data-code]')){
       btn.addEventListener('pointerdown',e=>{
-        const code=btn===this.gas&&this.flying?'ArrowUp':btn.dataset.code;
-        btn.setPointerCapture(e.pointerId);this.taps.set(e.pointerId,code);
+        e.stopPropagation();
+        const code=btn.dataset.code;
+        btn.setPointerCapture(e.pointerId);this.taps.set(e.pointerId,{code,btn});
         keys.add(code);btn.classList.add('down');
       });
       const release=e=>{
-        const code=this.taps.get(e.pointerId);
-        if(!code)return;
+        const rec=this.taps.get(e.pointerId);
+        if(!rec)return;
         this.taps.delete(e.pointerId);
-        if(![...this.taps.values()].includes(code)){keys.delete(code);btn.classList.remove('down');}
+        if(![...this.taps.values()].some(r=>r.code===rec.code))keys.delete(rec.code);
+        if(![...this.taps.values()].some(r=>r.btn===rec.btn))rec.btn.classList.remove('down');
       };
       btn.addEventListener('lostpointercapture',release);
       btn.addEventListener('pointerup',release);btn.addEventListener('pointercancel',release);
     }
+    if(this.stickEl){
+      const updateStick=e=>{
+        const rect=this.stickEl.getBoundingClientRect();
+        const cx=rect.left+rect.width/2,cy=rect.top+rect.height/2;
+        const maxR=rect.width*.36||46;
+        let dx=e.clientX-cx,dy=e.clientY-cy;
+        const dist=Math.hypot(dx,dy);
+        if(dist>maxR){dx=dx*maxR/dist;dy=dy*maxR/dist;}
+        const nx=dx/maxR,ny=-dy/maxR;
+        const dead=(v,d)=>Math.abs(v)<d?0:Math.sign(v)*(Math.abs(v)-d)/(1-d);
+        this.stick.x=dead(nx,.14);
+        this.stick.y=dead(ny,.18);
+        this.knobEl.style.transform='translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px)';
+      };
+      this.stickEl.addEventListener('pointerdown',e=>{
+        e.preventDefault();e.stopPropagation();
+        this.stick.id=e.pointerId;
+        this.stickEl.setPointerCapture(e.pointerId);
+        this.stickEl.classList.add('active');
+        updateStick(e);
+      });
+      this.stickEl.addEventListener('pointermove',e=>{
+        if(e.pointerId!==this.stick.id)return;
+        e.preventDefault();e.stopPropagation();
+        updateStick(e);
+      });
+      const endStick=e=>{
+        if(e.pointerId!==this.stick.id)return;
+        this.resetStick();
+      };
+      this.stickEl.addEventListener('pointerup',endStick);
+      this.stickEl.addEventListener('pointercancel',endStick);
+      this.stickEl.addEventListener('lostpointercapture',endStick);
+    }
+  }
+  resetStick(){
+    this.stick.x=0;this.stick.y=0;this.stick.id=null;
+    if(this.stickEl)this.stickEl.classList.remove('active');
+    if(this.knobEl)this.knobEl.style.transform='';
+  }
+  setTouchMode(mode){
+    const m=mode==='pad'?'pad':'stick';
+    document.body.dataset.touchMode=m;
+    this.resetStick();
+    const btn=$('touchModeBtn');
+    if(btn)btn.textContent=m==='stick'?'切按键':'切摇杆';
+    for(const b of document.querySelectorAll('.controlMode [data-act=touchMode]'))
+      b.setAttribute('aria-pressed',String(b.dataset.value===m));
   }
   settings(map,fragile,save,run){
     document.body.dataset.map=map;
@@ -123,7 +176,7 @@ export class UI{
     document.querySelector('[data-act=resume]').hidden=end;
     $(mode==='PAUSED'||end?'pause':mode.toLowerCase()).hidden=false;
     document.body.dataset.state=mode;
-    this.taps.clear();document.querySelectorAll('.down').forEach(o=>o.classList.remove('down'));
+    this.taps.clear();this.resetStick();document.querySelectorAll('.down').forEach(o=>o.classList.remove('down'));
     $('toast').classList.remove('show');
     if(mode==='PAUSED'||end){
       $('headline').textContent=end?(run.record?'云端通关 · 刷新纪录！':'云端挑战完成！'):'试驾暂停';
@@ -139,6 +192,13 @@ export class UI{
   sound(muted){
     const btn=document.querySelector('[data-act="mute"]');
     btn.innerHTML=icon(muted?'mute':'volume');btn.title=muted?'开启声音':'静音';btn.ariaLabel=btn.title;
+  }
+  fullscreen(on){
+    for(const btn of document.querySelectorAll('[data-act="fullscreen"]')){
+      const isTitle=btn.classList.contains('titleFs');
+      btn.innerHTML=icon(on?'compress':'expand')+(isTitle?(on?'退出全屏':'全屏游玩'):'');
+      btn.title=on?'退出全屏':'全屏显示';btn.ariaLabel=btn.title;
+    }
   }
   show(text,ms=1550){
     const el=$('toast');el.textContent=text;el.classList.add('show');
@@ -180,7 +240,6 @@ export class UI{
     }
     if(this.flying!==flying){
       this.flying=flying;
-      this.gas.textContent=flying?'压头':'油门';this.brake.textContent=flying?'抬头':'倒车';
       document.querySelector('.keytip').textContent=flying?
         'S / ↓ 抬头　·　↑ 压头增速　·　A / D 滚转　·　松开 W 滑翔':
         'WASD 驾驶　·　空格喷射　·　E 弹射　·　Shift 漂移　·　R 回检查点　·　B 原地改车';

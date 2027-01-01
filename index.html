@@ -8,6 +8,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="左纳乌怪车">
+  <link rel="manifest" href="./manifest.webmanifest">
   <title>左纳乌怪车工坊 V3 · 悬架与滑翔</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Ccircle cx='25' cy='25' r='25' fill='%23027064'/%3E%3Cpath d='M25 4 42 25 25 46 8 25Z' fill='%23ffcb45'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
@@ -53,6 +54,7 @@
         <button class="hero primary" data-act="build"><i data-i="tools"></i>进入拼装车库</button>
         <button class="hero" data-act="quick"><i data-i="flag"></i>越野车直接出发</button>
       </div>
+      <button class="titleFs glass" data-act="fullscreen"><i data-i="expand"></i>全屏游玩</button>
       </div>
     </section>
     <section id="build" hidden>
@@ -104,15 +106,38 @@
         <button data-act="restart"><i data-i="undo"></i>重开<kbd>T</kbd></button>
         <button data-act="pause" title="暂停"><i data-i="pause"></i><kbd>P</kbd></button>
         <button data-act="touch" title="切换触屏按键"><i data-i="game"></i></button>
+        <button data-act="fullscreen" class="fsBtn" title="全屏显示" aria-label="全屏显示"><i data-i="expand"></i></button>
       </nav>
       <div id="flight" class="glass" hidden></div>
       <div id="fuel" class="glass"><i data-i="bolt"></i><div><span></span></div><b>100%</b><em id="ready">E 弹射</em></div>
       <button class="valve" data-act="float" hidden></button>
       <div class="keytip glass">WASD 驾驶　·　空格喷射　·　E 弹射　·　Shift 漂移　·　R 回检查点　·　B 原地改车</div>
       <div id="touch">
-        <div><button data-act="spring" id="launchSpring">弹射</button><button data-code="KeyA" aria-label="左转">◀</button><button data-code="KeyD" aria-label="右转">▶</button></div>
-        <div><button data-code="ShiftLeft">漂移</button><button data-code="Space">喷射</button>
-        <button data-code="KeyS">倒车</button><button data-code="KeyW">油门</button></div>
+        <div class="touch-left">
+          <div class="touch-top-row">
+            <button data-act="spring" id="launchSpring">弹射</button>
+            <button data-act="touchMode" id="touchModeBtn" title="切换手机操控方式">切按键</button>
+          </div>
+          <div id="stick" class="stick" aria-label="方向与俯仰虚拟摇杆">
+            <span class="s-up">▲抬头</span>
+            <span class="s-down">▼压头</span>
+            <span class="s-left">◀</span>
+            <span class="s-right">▶</span>
+            <div class="knob" id="stickKnob"></div>
+          </div>
+          <div id="dpad" class="dpad" aria-label="方向与俯仰独立按键">
+            <button class="dp-up" data-code="PitchUp" aria-label="抬头">▲<small>抬头</small></button>
+            <button class="dp-left" data-code="KeyA" aria-label="左转">◀</button>
+            <button class="dp-right" data-code="KeyD" aria-label="右转">▶</button>
+            <button class="dp-down" data-code="PitchDown" aria-label="压头">▼<small>压头</small></button>
+          </div>
+        </div>
+        <div class="touch-right">
+          <button data-code="ShiftLeft">漂移</button>
+          <button data-code="Space">喷射</button>
+          <button data-code="KeyS">倒车</button>
+          <button data-code="KeyW">油门</button>
+        </div>
       </div>
     </section>
     <div id="utility">
@@ -125,6 +150,11 @@
         <h2 id="headline">试驾暂停</h2>
         <button data-act="durability" class="durability" aria-pressed="true"></button>
         <div class="tuning" role="group" aria-label="悬挂调校"></div>
+        <div class="controlMode glass" role="group" aria-label="触屏操控">
+          <span>触屏操控</span>
+          <button data-act="touchMode" data-value="stick">虚拟摇杆</button>
+          <button data-act="touchMode" data-value="pad">独立按键</button>
+        </div>
         <div id="results"></div>
         <button class="primary" data-act="resume"><i data-i="play"></i>继续试驾</button>
         <div><button data-act="restart">重新发车</button><button data-act="build">回车库改车</button><button data-act="home">标题页</button></div>
@@ -138,8 +168,17 @@
         <p><b>上路</b>　W / S 前进倒车，A / D 转向，Shift 漂移，空格喷射。E 弹射，G 收放气球。装上不倒翁可平衡车身，保留足够车速才能贴墙和倒挂。</p>
         <p><b>滑翔</b>　装 9 号滑翔翼和 0 号尾翼。离地松开油门滑翔，S / ↓ 抬头，↑ 压头增速，W 离地 0.35 秒后轻压头。A / D 倾斜转弯。失速时先压头恢复空速，再轻拉抬头。</p>
         <p><b>跑酷</b>　依次穿过七道青金拱门。看准摆锤空隙，沿中心冲入贴墙弯和回环。金桥适合窄车，宽车走两侧。飞天艇按空格前进，落地跑环前先收气球。</p>
-        <p><b>救援</b>　R 回检查点修复，T 从头重跑，B 改车后继续当前关卡，P 或 Esc 暂停。手机可用屏幕按键，横屏视野更宽。</p>
+        <p><b>救援</b>　R 回检查点修复，T 从头重跑，B 改车后继续当前关卡，P 或 Esc 暂停。手机端支持「左手全向摇杆（上下控制抬头/压头）」与「独立十字俯仰按键」一键切换，横屏视野更宽。</p>
         <button class="primary" data-act="close">知道了</button>
+      </div>
+    </section>
+    <section id="fsTip" class="overlay" hidden>
+      <div class="panel modal">
+        <h2>iPhone 全屏隐藏抬头</h2>
+        <p>苹果 iOS Safari 限制网页直接调用全屏，按以下任一方法即可去掉浏览器抬头：</p>
+        <p><b>方法 1（立刻收起）</b>：点击 Safari 地址栏左侧菜单（或 <b>AA</b>）→ 点 <b>「隐藏工具栏」</b>，横屏后视野立刻拉满。</p>
+        <p><b>方法 2（永久无抬头全屏，最推荐）</b>：点击底部 <b>「分享 ⬆️」</b> → <b>「添加到主屏幕」</b>，以后从 iPhone 桌面图标打开就是 100% 无地址栏全屏 App！</p>
+        <button class="primary" data-act="closeFs">知道了</button>
       </div>
     </section>
   </main>

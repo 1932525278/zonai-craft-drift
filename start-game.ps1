@@ -1,12 +1,12 @@
 ﻿[CmdletBinding()]
 param([ValidateRange(1,65535)][int]$Port = 8088, [switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
-$mime = @{'.html'='text/html; charset=utf-8'; '.css'='text/css; charset=utf-8'; '.js'='text/javascript; charset=utf-8'; '.mjs'='text/javascript; charset=utf-8'}
+$mime = @{'.html'='text/html; charset=utf-8'; '.css'='text/css; charset=utf-8'; '.js'='text/javascript; charset=utf-8'; '.mjs'='text/javascript; charset=utf-8'; '.webmanifest'='application/manifest+json; charset=utf-8'}
 $root = [IO.Path]::GetFullPath($PSScriptRoot)
 function Get-GameFile([string]$path) {
     $path = [Uri]::UnescapeDataString($path)
     if ($path -eq '/') { $path = '/index.html' }
-    if ($path -cnotmatch '^/(index\.html|styles\.css|vendor/[a-zA-Z0-9._-]+\.(js|mjs)|src/[a-zA-Z0-9._-]+\.js)\z') { return }
+    if ($path -cnotmatch '^/(index\.html|styles\.css|manifest\.webmanifest|vendor/[a-zA-Z0-9._-]+\.(js|mjs)|src/[a-zA-Z0-9._-]+\.js)\z') { return }
     $file = Join-Path $root $path.Substring(1)
     if ([IO.File]::Exists($file)) { return $file }
 }

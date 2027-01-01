@@ -11,12 +11,13 @@ import {Particles} from './particles.js';
 import {Sound} from './audio.js';
 import {UI} from './ui.js';
 
-const canvas=document.getElementById('stage'),help=document.getElementById('help');
-const save={suspension:'balanced',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
+const canvas=document.getElementById('stage'),help=document.getElementById('help'),fsTip=document.getElementById('fsTip');
+const save={suspension:'balanced',touchMode:'stick',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
 try{
   for(const key of Object.keys(save)){
     const value=JSON.parse(localStorage.getItem(key));
     if(key==='suspension'?typeof value==='string'&&Object.hasOwn(SUSPENSION,value):
+      key==='touchMode'?(value==='stick'||value==='pad'):
       key==='savedBlueprint'?validPlan(value):key==='muted'?typeof value==='boolean':Number.isFinite(value)&&value>=0)save[key]=value;
   }
 }catch{/* A blocked or corrupt store leaves the in-memory defaults usable. */}
@@ -35,6 +36,7 @@ const builder=new Builder(scene,camera,canvas,save.savedBlueprint,(b,changed)=>{
 },s=>ui.show(s));
 builder.sound=e=>audio.play(e);
 ui.sound(save.muted);
+ui.setTouchMode(save.touchMode);
 let mode='TITLE',map='parkour',fragile=true,car,run,clock=0,accumulator=0,showtime=0;
 let pan=0,tilt=0,drag=null,jump=false,pausedDrawn=false,fireworks=0;
 const V=THREE.Vector3,Q=THREE.Quaternion;
@@ -87,8 +89,9 @@ function podiumView(){
 }
 function resize(){
   pausedDrawn=false;
+  const w=Math.round(window.visualViewport?.width||innerWidth),h=Math.round(window.visualViewport?.height||innerHeight);
   renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
-  renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/Math.max(1,innerHeight);
+  renderer.setSize(w,h,false);camera.aspect=w/Math.max(1,h);
   if(mode==='TITLE')titleView();
   else if(mode==='BUILD')builder.cameraView();
   else if(mode==='FINISHED')podiumView();
@@ -127,10 +130,37 @@ function launch(plan,continuing=false){
   state('DRIVE');run.car.sync(car,0);driveView(0,true);ui.drive(run.car,run,save);
   if(continuing)ui.show('改装完成 · 从检查点继续',1200);
 }
+function isFullscreen(){return !!(document.fullscreenElement||document.webkitFullscreenElement);}
+async function toggleFullscreen(){
+  try{
+    if(isFullscreen()){
+      const exit=document.exitFullscreen||document.webkitExitFullscreen;
+      if(exit)await exit.call(document);
+      ui.fullscreen(isFullscreen());resize();return;
+    }
+    const el=document.documentElement;
+    const req=el.requestFullscreen||el.webkitRequestFullscreen;
+    const enabled=document.fullscreenEnabled!==false&&document.webkitFullscreenEnabled!==false;
+    if(req&&enabled){
+      await req.call(el);
+      ui.fullscreen(isFullscreen());resize();return;
+    }
+  }catch{/* iOS Safari or permission restriction falls back to guided fullscreen tips. */}
+  window.scrollTo(0,1);
+  if(window.navigator.standalone||matchMedia('(display-mode: fullscreen),(display-mode: standalone)').matches){
+    ui.show('当前已是主屏幕全屏模式！',1200);return;
+  }
+  fsTip.hidden=false;
+}
+addEventListener('fullscreenchange',()=>{ui.fullscreen(isFullscreen());resize();});
+addEventListener('webkitfullscreenchange',()=>{ui.fullscreen(isFullscreen());resize();});
+if(window.visualViewport)visualViewport.addEventListener('resize',resize);
 function action(act,value){
   if(act==='close'){help.hidden=true;return;}
-  if(!help.hidden)return;
+  if(act==='closeFs'){fsTip.hidden=true;return;}
+  if(!help.hidden||!fsTip.hidden)return;
   if(act==='spring'){jump=true;return;}
+  if(act==='fullscreen'){audio.play('ui');toggleFullscreen();return;}
   audio.play('ui');
   if(act==='help'){help.hidden=false;builder.hide();return;}
   if(act==='mute'){store('muted',!save.muted);audio.mute(save.muted);ui.sound(save.muted);return;}
@@ -156,6 +186,11 @@ function action(act,value){
   }else if(act==='float'&&run?.car.lift){
     run.car.float=!run.car.float;ui.show(run.car.float?'气球充气 · 空格推进':'气球收起 · 准备着陆',980);
   }else if(act==='touch')document.body.classList.toggle('touch');
+  else if(act==='touchMode'){
+    const next=value==='stick'||value==='pad'?value:(save.touchMode==='stick'?'pad':'stick');
+    store('touchMode',next);ui.setTouchMode(next);
+    ui.show(next==='stick'?'已切换：左手虚拟摇杆（上下控俯仰）':'已切换：独立十字俯仰按键',1250);
+  }
   else if(mode==='BUILD')builder.action(act,value);
 }
 const keyActions={KeyB:'build',KeyR:'reset',KeyT:'restart',KeyP:'pause',Escape:'pause',KeyE:'spring',KeyG:'float'};
@@ -164,6 +199,7 @@ addEventListener('keydown',e=>{
   if(e.metaKey||e.altKey)return;
   audio.unlock();
   if(!help.hidden){if(e.code==='Escape')action('close');return;}
+  if(!fsTip.hidden){if(e.code==='Escape')action('closeFs');return;}
   if(e.target instanceof HTMLButtonElement&&(e.code==='Space'||e.code==='Enter'))return;
   if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();
   if(e.repeat)return;
@@ -232,8 +268,13 @@ function drive(dt){
   const body=run.car;
   const key=(a,b)=>Number(keys.has(a)||keys.has(b));
   control.throttle=key('KeyW','ArrowUp')-key('KeyS','ArrowDown');
-  control.pitch=keys.has('ArrowUp')?-1:undefined;
-  control.turn=key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');
+  const keyTurn=key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');
+  control.turn=THREE.MathUtils.clamp(keyTurn+ui.stick.x,-1,1);
+  const explicitPitch=Number(keys.has('PitchUp'))-Number(keys.has('PitchDown'))+ui.stick.y;
+  if(Math.abs(explicitPitch)>.01)control.pitch=THREE.MathUtils.clamp(explicitPitch,-1,1);
+  else if(keys.has('ArrowUp'))control.pitch=-1;
+  else if(keys.has('ArrowDown'))control.pitch=1;
+  else control.pitch=undefined;
   control.boost=keys.has('Space');control.drift=key('ShiftLeft','ShiftRight')>0;
   accumulator=Math.min(accumulator+dt,STEP*7);
   while(accumulator>=STEP&&!run.finished){

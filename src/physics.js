@@ -168,6 +168,11 @@ export class Vehicle{
       rb.addTorque(up.clone().multiplyScalar(yawForce*this.mass),true);
     }
     this.stabilize();
+    if(!this.contacts&&this.air>.08&&!this.col&&Number.isFinite(input.pitch)&&Math.abs(input.pitch)>.01){
+      const pitchRate=this.omega.dot(this.right);
+      const airPitch=THREE.MathUtils.clamp(input.pitch*10.5-pitchRate*2.4,-14,14);
+      rb.addTorque(this.right.clone().multiplyScalar(airPitch*this.mass),true);
+    }
     if(input.spring&&!this.springHeld&&this.springs&&!this.cooldown){
       for(const n of this.nodes)if(n.p.type==='spring'){
         const power=(this.contacts||this.grounded?16.4:5.2)*Math.min(45,this.mass)/Math.sqrt(this.springs);
