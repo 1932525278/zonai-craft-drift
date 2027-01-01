@@ -91,6 +91,7 @@ function apply(car,n,throttle){
   force.copy(normal).multiplyScalar(load).addScaledVector(tangent,longitudinal)
     .addScaledVector(side,lateral).multiplyScalar(sprung);
   rb.addForceAtPoint(force,point,true);
+  if(!n.front)car.rearDrive+=longitudinal*(sprung/mass);
   if(car.moto&&car.narrow&&car.gyros){
     // A single contact line has no anti-roll bar. Feed the measured contact
     // moment to the balance motor so tyre scrub cannot overpower the lean
@@ -105,7 +106,7 @@ function apply(car,n,throttle){
 }
 
 export function suspension(car,throttle){
-  car.rollTorque=0;
+  car.rollTorque=0;car.rearDrive=0;
   for(const n of car.tires)sample(car,n,throttle);
   // Both ends of a bar use this step's measurements. No fictitious net lift.
   for(const [a,b] of car.pairs){

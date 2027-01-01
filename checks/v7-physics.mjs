@@ -56,17 +56,82 @@ for(const turn of [-1,1]){
   assert.ok(turn*lean>=12&&turn*lean<=31&&turn*c.forward.x>.1&&c.contacts>0);
   a.free();
 }
-for(const pitch of [-1,1]){
+// With no angle servo, forward weight transfer should bring a wheelie
+// down under power, without requiring a full-throttle stoppie.
+{
   const a=bench(),c=new Vehicle(bike,a);
   for(let i=0;i<125;i++)c.step({throttle:1});
-  let front=0,rear=0,peak=0;
-  for(let i=0;i<66;i++){
-    c.step({throttle:1,pitch});
-    front+=Number(c.tires[0].contact);rear+=Number(c.tires[1].contact);
-    peak=Math.max(peak,pitch*deg(c.forward.y));
+  for(let i=0;i<66;i++)c.step({throttle:1,pitch:1});
+  const raised=deg(c.forward.y);
+  assert.ok(raised>10&&!c.tires[0].contact&&c.tires[1].normalLoad>0);
+  for(let i=0;i<66;i++)c.step({throttle:1,pitch:-1});
+  console.log('rolling pull / push deg',raised,deg(c.forward.y));
+  assert.ok(raised-deg(c.forward.y)>5&&c.tires.every(n=>n.normalLoad>0));
+  a.free();
+}
+for(const plan of [bike,bike.filter(p=>p.type!=='thruster')]){
+  const a=bench(),c=new Vehicle(plan,a);
+  const step=(throttle,pitch)=>{
+    c.step({throttle,pitch},t=>assert.ok(t!=='invalid'&&t!=='break'));
+    return Math.atan2(c.forward.y,c.up.y)*180/Math.PI;
+  };
+  const stats={thrusters:plan.filter(p=>p.type==='thruster').length};
+  let idle=0;
+  for(let i=0;i<2/STEP;i++){
+    idle=Math.max(idle,Math.abs(step(0,1)));
+    assert.ok(c.tires[0].contact&&c.tires[0].normalLoad>0);
   }
-  console.log('pitch',pitch,'peak deg',pitch*peak,'front/rear contact ticks',front,rear);
-  assert.ok(peak>5&&(pitch===1?front<rear:front>rear));
+  assert.ok(idle<4);
+  stats.idlePeak=round(idle);
+  c.reset();
+  for(let i=0;i<2/STEP;i++)step(0,0);
+  const rear=c.tires.find(n=>!n.front),rest=rear.compression;
+  let peak=0,squat=0;
+  for(let i=0;i<4/STEP;i++){
+    peak=Math.max(peak,Math.abs(step(1,0)));
+    squat=Math.max(squat,rear.compression-rest);
+    assert.ok(c.tires.every(n=>n.contact));
+  }
+  assert.ok(peak<5&&squat>.02);
+  Object.assign(stats,{neutralPeak:round(peak),extraRearCompressionM:round(squat)});
+  // Replay identical starts. Keep pulling even during the 100 ms brake tap.
+  for(const action of ['hold','coast','tap']){
+    c.reset();
+    const front=c.tires.find(n=>n.front),back=c.tires.find(n=>!n.front);
+    let tick=0,angle=0;
+    while(angle<15&&tick<1.5/STEP){
+      const previous=angle;
+      angle=step(1,1);tick++;
+      assert.ok(angle>=previous&&angle-previous<1);
+      if(!front.contact)stats.liftTick??=tick;
+      assert.ok(back.normalLoad>0);
+    }
+    assert.ok(!front.contact&&angle>=15&&angle<16);
+    if(action==='hold'){
+      Object.assign(stats,{pullTick:tick,angle:round(angle),kmh:round(c.speed*3.6)});
+      let top=angle,at=tick;
+      for(;tick<2/STEP;){
+        const d=step(1,1);tick++;
+        assert.ok(!front.contact&&back.normalLoad>0);
+        if(tick===1/STEP)stats.oneSecond=round(d);
+        if(d>top){top=d;at=tick;}
+      }
+      assert.ok(stats.oneSecond>=10&&stats.oneSecond<=24&&top>angle+2);
+      Object.assign(stats,{holdPeak:round(top),peakTick:at});
+    }else{
+      let elapsed=0;
+      do{
+        const braking=action==='tap'&&elapsed<Math.round(.1/STEP);
+        step(braking?-1:0,1);elapsed++;
+        if(braking)assert.ok(c.rearDrive<0);
+      }while(!front.normalLoad&&elapsed<=1/STEP);
+      assert.ok(elapsed*STEP<=(action==='tap'?.4:1));
+      stats[action+'Ticks']=elapsed;
+      for(let i=0;i<12;i++){step(0,1);assert.ok(front.normalLoad>0);}
+    }
+  }
+  assert.ok(stats.tapTicks<stats.coastTicks);
+  console.log('wheelie',JSON.stringify(stats));
   a.free();
 }
 for(const [i,type] of rewards.entries()){

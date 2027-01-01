@@ -76,7 +76,9 @@ export class Vehicle{
   reset(cp=0){
     const {pos,angle,bank}=this.arena.start(cp);
     this.dispose();this.cp=cp;this.s=this.arena.map==='parkour'?CHECKS[cp]:this.arena.map==='trials'?trials.CHECKS[cp]:cp;this.baseHeight=pos.y;
-    const clearance=Math.max(...this.plan.map(p=>(isWheel(p)?this.tune.rest+(p.type==='moto_wheel'?.09:0):.52)-p.y));
+    // Preload narrow tyres at spawn so their suspension rays start on the road.
+    const sag=Math.min(.13,GRAVITY/this.tune.k);
+    const clearance=Math.max(...this.plan.map(p=>(isWheel(p)?this.tune.rest+(p.type==='moto_wheel'?.09-.025-sag:0):.52)-p.y));
     this.q.setFromAxisAngle(Y,angle-this.seatYaw);
     if(bank){
       // A restart on the mountain section must follow the bank, even when
@@ -124,29 +126,67 @@ export class Vehicle{
     this.down.copy(this.up).negate();
     for(const n of this.nodes)n.world.copy(n.base).applyQuaternion(q).add(this.origin);
   }
-  stabilize(pitch=0){
+  stabilize(pitch=0,throttle=0,boost=false){
     if(!this.gyros&&!this.moto)return;
     const {target,lastTarget,up,omega}=this;
     lastTarget.copy(target);
     if(this.moto){
       const bank=this.narrow?1:.36;
       this.leanAngle+=(this.steer*bank*.454*clamp((this.speed-2)/19,0,1)-this.leanAngle)*.062;
-      this.weightShift+=(pitch-this.weightShift)*.085;
+      const prevShift=this.weightShift;
+      this.weightShift+=(pitch-this.weightShift)*(1-Math.exp(-STEP*7.5));
+      // True Newtonian motorcycle pitch: NO pitch servo holding a fake angle.
+      // Pitch is driven solely by gravity, suspension, rear-tire drive reaction
+      // torque, real rear-brake pitch-down, and realistic human body weight shift.
+      const fAxis=this.contacts?this.forward.clone().projectOnPlane(this.surface).normalize():this.forward.clone();
+      const rAxis=this.contacts?fAxis.clone().cross(this.surface).normalize():this.right.clone();
+      const pitchRate=omega.dot(rAxis);
+      const load=this.weightShift;
+      if(this.contacts){
+        const tug=Math.max(0,pitch-prevShift)*clamp(this.rearDrive/10+this.speed/18,0,1);
+        let pitchTorque=load*(load>0?.17:.24)*this.mass*GRAVITY;
+        if(this.rearDrive>0){
+          const gear=clamp(1.15-this.speed/44,.32,1.15);
+          // Tyre forces already transfer load under neutral acceleration.
+          // Only leaning back and the brief pull add leverage.
+          const pull=clamp(.25+.13*this.speed,.25,3);
+          pitchTorque+=this.rearDrive*this.mass*gear*(.64*Math.max(0,load)+pull*tug);
+        }else if(this.rearDrive<0){
+          pitchTorque+=this.rearDrive*this.mass*.68;
+        }
+        if(boost&&this.rearDrive>=0&&load>0){
+          pitchTorque+=load*.28*this.mass*GRAVITY;
+        }
+        pitchTorque-=pitchRate*14*this.mass;
+        this.rb.addTorque(rAxis.multiplyScalar(pitchTorque),true);
+      }else if(this.air>.06&&!this.col){
+        // Mid-air: subtle rear-wheel inertia (rev=nose up, brake=nose down) + rider tuck.
+        const airTorque=(throttle*2.1+load*3.6-pitchRate*8)*this.mass;
+        this.rb.addTorque(rAxis.multiplyScalar(airTorque),true);
+      }
+      // Stabilizer on a motorcycle controls ROLL (lateral balance & cornering lean) ONLY.
+      const refUp=this.contacts?this.surface.clone():(this.air>.07&&(!this.col||this.speed<14)?Y.clone():up.clone());
+      const desiredUp=refUp.applyAxisAngle(fAxis,this.contacts?this.leanAngle:0);
+      const curProj=up.clone().projectOnPlane(fAxis);
+      const desProj=desiredUp.clone().projectOnPlane(fAxis);
+      if(curProj.lengthSq()>1e-5&&desProj.lengthSq()>1e-5){
+        curProj.normalize();desProj.normalize();
+        const rollErr=Math.atan2(curProj.clone().cross(desProj).dot(fAxis),curProj.dot(desProj));
+        const rollRate=omega.dot(fAxis);
+        const response=Math.min(2.2,Math.sqrt(this.gyros||.42));
+        const {smoothstep}=THREE.MathUtils;
+        const flying=this.col?smoothstep(this.air,.12,.28)*smoothstep(this.speed,9,14):0;
+        const catchRoll=this.narrow?1:smoothstep(Math.abs(rollErr),.16,.36);
+        const rescue=Math.max(catchRoll,this.col?0:smoothstep(this.air,.04,.18));
+        const rollAccel=clamp((8+337*rescue)*response*rollErr-(3+28*rescue)*Math.sqrt(response)*rollRate,-185*response,185*response)*(1-flying);
+        const frame=this.q.clone().multiply(this.axes);
+        const rollVec=fAxis.clone().multiplyScalar(rollAccel).applyQuaternion(frame.clone().invert()).multiply(this.inertia).applyQuaternion(frame);
+        this.rb.addTorque(rollVec,true);
+      }
+      target.copy(desiredUp);
+      return;
     }
-    if(this.contacts){
-      if(this.moto){
-        // Lean into the tyre's steering direction. Rotate the support normal
-        // about the road tangent, so the same controller works inverted.
-        const f=this.forward.clone().projectOnPlane(this.surface).normalize();
-        const r=f.clone().cross(this.surface);
-        const load=this.weightShift;
-        const aim=this.surface.clone().applyAxisAngle(f,this.leanAngle)
-          .applyAxisAngle(r,load*(load>0?.38:.19));
-        target.lerp(aim,.32).normalize();
-        // A rider hanging off the seat applies a moment through the footrests.
-        this.rb.addTorque(r.multiplyScalar(load*this.mass*GRAVITY*.61),true);
-      }else target.lerp(this.surface,.38).normalize();
-    }
+    if(this.contacts)target.lerp(this.surface,.38).normalize();
     else if(this.air>.07&&(!this.col||this.speed<14))target.lerp(Y,.085).normalize();
     const error=new V().crossVectors(up,target),length=error.length();
     if(length>1e-6)error.multiplyScalar(Math.atan2(length,up.dot(target))/length);
@@ -232,8 +272,8 @@ export class Vehicle{
       const yawForce=-this.steer*(this.boost?7:3)-this.omega.dot(up)*2.4;
       rb.addTorque(up.clone().multiplyScalar(yawForce*this.mass),true);
     }
-    this.stabilize(input.pitch);
-    if(!this.contacts&&this.air>.08&&!this.col&&Number.isFinite(input.pitch)&&Math.abs(input.pitch)>.01){
+    this.stabilize(input.pitch,throttle,this.boost);
+    if(!this.contacts&&this.air>.08&&!this.col&&!this.moto&&Number.isFinite(input.pitch)&&Math.abs(input.pitch)>.01){
       const pitchRate=this.omega.dot(this.right);
       const airPitch=THREE.MathUtils.clamp(input.pitch*10.5-pitchRate*2.4,-14,14);
       rb.addTorque(this.right.clone().multiplyScalar(airPitch*this.mass),true);
@@ -241,7 +281,10 @@ export class Vehicle{
     if(input.spring&&!this.springHeld&&this.springs&&!this.cooldown){
       for(const n of this.nodes)if(n.p.type==='spring'){
         const power=(this.contacts||this.grounded?16.4:5.2)*Math.min(45,this.mass)/Math.sqrt(this.springs);
-        rb.applyImpulseAtPoint(up.clone().multiplyScalar(power),n.world,true);
+        // Distribute a grounded bike's spring launch through the chassis.
+        // The front socket alone would apply a large backflip impulse.
+        if(this.moto&&this.narrow&&this.contacts&&up.y>.7)rb.applyImpulse(Y.clone().multiplyScalar(power),true);
+        else rb.applyImpulseAtPoint(up.clone().multiplyScalar(power),n.world,true);
       }
       this.cooldown=1.8;emit('spring');
     }

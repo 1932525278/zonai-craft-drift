@@ -65,10 +65,11 @@ export class Gyro{
   update(dt){
     if(!this.enabled)return;
     if(this.zero&&this.zero.angle!==this.angle()){this.reset();return;}
-    const axis=d=>Math.sign(d)*Math.min(1,Math.max(0,Math.abs(d)-4)/[32,22,14][this.level]);
+    const rollAxis=d=>Math.sign(d)*Math.min(1,Math.max(0,Math.abs(d)-4)/[32,22,14][this.level]);
+    const pitchAxis=d=>Math.sign(d)*Math.min(1,Math.max(0,Math.abs(d)-8)/[26,18,13][this.level]);
     const k=1-Math.exp(-dt*13);
-    this.turn+=(axis(this.rollDeg)-this.turn)*k;
-    this.pitch+=(axis(this.pitchDeg)-this.pitch)*k;
+    this.turn+=(rollAxis(this.rollDeg)-this.turn)*k;
+    this.pitch+=(pitchAxis(this.pitchDeg)-this.pitch)*k;
     if(Math.abs(this.turn)<.001)this.turn=0;
     if(Math.abs(this.pitch)<.001)this.pitch=0;
   }
