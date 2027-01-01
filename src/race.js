@@ -1,20 +1,22 @@
 import {Arena,STEP} from './arena.js';
 import {fleet,COAST_FINISH} from './ai.js';
 import {PRESETS} from './presets.js';
-import {modelNames} from './randomizer.js';
+import * as trials from './trials.js';
+import {modelNames,generator} from './randomizer.js';
 import {Vehicle,simulate} from './physics.js';
 import {gates,passed,section,AIR_RING,COINS,coinHeight,at,TOTAL,LENGTH,CHECKS} from './track.js';
 import {GATES,SEA,roadX,sampleWorldHeight} from './world.js';
 
 const modelName=plan=>modelNames.get(plan)??PRESETS.find(p=>JSON.stringify(p.parts)===JSON.stringify(plan))?.name??'自制怪车';
 export class Race{
-  constructor(plan,map,fragile=true,tune='balanced',opponents=true,seed=Math.floor(Math.random()*2**32),start=0){
+  constructor(plan,map,fragile=true,tune='balanced',opponents=map!=='trials',seed=Math.floor(Math.random()*2**32),start=0){
     this.map=map;this.park=map==='parkour';
-    this.arena=new Arena(map);
+    this.trials=map==='trials';this.arena=new Arena(map);this.arena.random=generator(seed^7345);
+    this.total=this.trials?trials.TOTAL:TOTAL;
     this.car=new Vehicle(plan,this.arena,start,tune);this.car.fragile=fragile;
     this.time=this.checkpoint=this.faults=this.rescue=this.score=this.distance=this.jump=this.combo=this.comboEnd=0;
     this.checkpoint=start;this.practice=start>0;this.seed=seed;this.coastGates=GATES;
-    this.length=this.park?LENGTH:COAST_FINISH;
+    this.length=this.park?LENGTH:this.trials?trials.LENGTH:COAST_FINISH;
     this.player={name:'我',model:modelName(plan),id:-1,s:this.car.s};
     this.bots=[];this.setAI(opponents);
     this.finished=false;this.record=false;this.collected=new Set();
@@ -74,6 +76,8 @@ export class Race{
     const car=this.car,drivers=[];
     for(const bot of this.bots)bot.before(this,drivers);
     if(!this.rescue)drivers.push({car,input,emit:(t,d)=>{
+      if(t==='item'&&d==='coins')this.score+=500;
+      if(t==='smash')this.score+=150;
       if(t==='land'){
         this.jump=Math.max(this.jump,d);
         this.score+=Math.round(d*5);
@@ -93,17 +97,24 @@ export class Race{
   }
   updatePlayer(emit){
     const {car}=this,p=car.pos;
-    if(this.park){
-      const next=gates[this.checkpoint+1];
-      if(passed(next,p)){
+    if(this.park||this.trials){
+      const next=(this.trials?trials.gates:gates)[this.checkpoint+1];
+      if(this.trials?trials.passed(this.checkpoint,car):passed(next,p)){
         car.cp=++this.checkpoint;car.baseHeight=next.c.y;
         this.score+=500;
         emit('checkpoint',this.checkpoint);
-        if(this.checkpoint===TOTAL){
+        if(this.checkpoint===this.total){
           this.player.time=this.time;
           this.finished=true;this.score+=Math.max(0,Math.round(18000-28*this.time-125*this.faults));
           emit('finish');return;
         }
+      }
+      if(this.trials){
+        if(car.lift)car.baseHeight=trials.section(car.s).c.y;
+        if(trials.fallen(this.checkpoint,car)){
+          car.rb.setEnabled(false);this.faults++;this.rescue=Math.round(.25/STEP);emit('fall');
+        }
+        return;
       }
       const road=section(car.s);
       if(car.lift)car.baseHeight=road.c.y;

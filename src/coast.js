@@ -46,6 +46,7 @@ export function sampleWorldHeight(x,z,out={normal:new THREE.Vector3()}){
   return out;
 }
 
+import {finish} from './finish.js';
 export function course(scene){
   const pos=[],colors=[],collision=[],indices=[];
   function solid(a,b,d,e){
@@ -103,7 +104,10 @@ export function course(scene){
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
   geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.computeVertexNormals();
-  const road=new THREE.Mesh(geo,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
+  const uv=[];
+  for(let k=0;k<pos.length;k+=3)uv.push(pos[k]/4,pos[k+2]/4);
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  const road=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.73,...finish('asphalt')}));
   road.receiveShadow=true;scene.add(road);
 }
 export function cratePositions(){

@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import {batch,makeCar,disposeTree,PARTS} from './parts.js';
 
+import {tower,islands} from './tower.js';
 import {skyway,showroom} from './skyway.js';
 import {course,SEA,rows,rowIndex,roadX,roadYaw,sampleWorldHeight,cratePositions,max} from './coast.js';
 export {RAMPS,roadX,roadYaw,sampleWorldHeight,SEA} from './coast.js';
@@ -12,10 +13,10 @@ function texture(w,h,draw){
   return map;
 }
 function platform(scene){
-  const map=texture(1536,1536,c=>{
+  const map=texture(2048,2048,c=>{
     c.translate(768,768);
     const circle=(r,w,color)=>{c.strokeStyle=color;c.lineWidth=w;c.beginPath();c.arc(0,0,r,0,TAU);c.stroke();};
-    c.fillStyle='#ffe2a8';c.fillRect(-768,-768,1536,1536);
+    c.fillStyle='#ffe2a8';c.fillRect(-768,-768,2048,2048);
     for(let i=0;i<48;i++){
       c.rotate(TAU/48);c.fillStyle=['#f2ce90','#f5d79c','#ffe4ac','#f9d596'][i%4];
       c.beginPath();c.moveTo(0,0);c.arc(0,0,769,0,TAU/48);c.fill();
@@ -50,31 +51,43 @@ function skySea(scene){
       vec3 col=mix(vec3(.93,1.,.98),vec3(.24,.79,1.),smoothstep(-.07,.2,d.y));
       col=mix(col,vec3(.075,.46,.93),smoothstep(.14,.62,d.y));
       float sun=max(0.,dot(d,normalize(vec3(.7,.28,-.6))));
-      gl_FragColor=vec4(col+vec3(1.,.88,.46)*pow(sun,85.)*.45,1.);
+      gl_FragColor=vec4(col+vec3(1.,.88,.46)*(pow(sun,18.)*.16+pow(sun,170.)*.8+smoothstep(.998,.999,sun)*2.),1.);
     }`
   }));
   sky.renderOrder=-10;scene.add(sky);
   const time={value:0};
-  const sea=new THREE.Mesh(new THREE.PlaneGeometry(1800,2400), new THREE.ShaderMaterial({
-    uniforms:{time},vertexShader:`varying vec3 p;
-    void main(){p=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader:`varying vec3 p;uniform float time;
-    float hash(vec2 v){return fract(sin(dot(v,vec2(43.23,78.48)))*23942.28);}
-    void main(){
-      float dist=length(cameraPosition-p);
-      vec2 w=p.xz;w.x+=.35*sin(time*1.5+w.y);
-      float wave=sin(w.x*.43+w.y*.8+time)+sin(w.y*1.52-time*.95+w.x*.29);
-      vec3 c=mix(vec3(.08,.86,.79),vec3(.04,.6,.86),smoothstep(35.,138.,dist));
-      c+=.032*floor(wave*1.6);
-      vec2 uv=w*vec2(.31,1.68);float r=hash(floor(uv));
-      vec2 q=fract(uv)-.5;
-      float g=sin(time*2.+r*55.+wave);
-      c+=vec3(.7,1.,1.)*smoothstep(.78,1.,g)*(1.-smoothstep(.03,.124,dot(q,q)))*step(.51,r);
-      gl_FragColor=vec4(mix(c,vec3(.86,.98,1.),smoothstep(105.,300.,dist)),1.);
-    }`
-  }));
+  // Procedural wind ripples perturb the real PMREM reflections. Keep the
+  // stylised bands and flecks of light of the original coastal playground.
+  const water=new THREE.MeshStandardMaterial({color:0x13cacc,roughness:.27,metalness:.26});
+  water.onBeforeCompile=shader=>{
+    shader.uniforms.waterClock=time;
+    shader.vertexShader='varying vec3 seaPos;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nseaPos=(modelMatrix*vec4(position,1.)).xyz;');
+    shader.fragmentShader='varying vec3 seaPos; uniform float waterClock;\n'+shader.fragmentShader
+      .replace('#include <color_fragment>',`
+        vec2 w=seaPos.xz;
+        float rangeM=distance(cameraPosition,seaPos);
+        w.x+=.35*sin(waterClock*1.5+w.y);
+        vec2 phase=vec2(w.x*.43+w.y*.8+waterClock,w.y*1.52-waterClock*.95+w.x*.29);
+        float wave=sin(phase.x)+sin(phase.y);
+        float coast=smoothstep(22.,155.,rangeM);
+        diffuseColor.rgb=mix(vec3(.008,.54,.45),vec3(.003,.18,.42),coast)*(1.+.053*floor(wave*1.6));
+        vec2 cell=w*vec2(.31,1.68);
+        float seed=fract(sin(dot(floor(cell),vec2(43.23,78.48)))*23942.28);
+        float speck=smoothstep(.72,1.,sin(waterClock*2.+seed*55.+wave))*(1.-smoothstep(.03,.13,length(fract(cell)-.5)));
+        totalEmissiveRadiance+=vec3(.6,1.,1.)*speck*step(.55,seed);
+      `)
+      .replace('#include <normal_fragment_maps>',`
+        vec2 slope=.11*cos(phase)*(1.-.79*coast);
+        normal=normalize(mat3(viewMatrix)*vec3(slope.x,1.,slope.y));
+      `);
+  };
+  const sea=new THREE.Mesh(new THREE.PlaneGeometry(3300,3300),water);
   sea.position.set(0,SEA,-500); sea.rotation.x=-PI/2;scene.add(sea);
-  return (camera,t)=>{time.value=t;sky.position.copy(camera.position);};
+  return (camera,t)=>{
+    time.value=t;sky.position.copy(camera.position);
+    sea.position.set(camera.position.x,SEA,camera.position.z);
+  };
 }
 function scenery(scene){
   let seed=34898;
@@ -281,11 +294,15 @@ function props(scene){
 }
 export function makeWorld(scene){
   const mist=new THREE.Fog(0xc1eeff,55,232),horizon=new THREE.Fog(0xc8f4ff,260,1210);
+  const mountain=new THREE.Group();scene.add(mountain);
+  let ascent;
   const coast=new THREE.Group(),park=new THREE.Group(),display=new THREE.Group();
   scene.add(coast,park,display);
-  scene.add(new THREE.HemisphereLight(0xe1f5ff,0xffddba,1.72));
-  const sun=new THREE.DirectionalLight(0xfff1d6,2.04);
-  sun.castShadow=true;sun.shadow.mapSize.set(1536,1536);
+  scene.add(new THREE.HemisphereLight(0xc6e9ff,0xffd39c,1.48));
+  const rim=new THREE.DirectionalLight(0xffbf81,1.6);
+  rim.position.set(-7,4,-10);scene.add(rim);
+  const sun=new THREE.DirectionalLight(0xffedcd,2.42);
+  sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
   Object.assign(sun.shadow.camera,{left:-18,right:18,bottom:-18,top:18,near : 0.5,far:90});
   sun.shadow.normalBias=.022;sun.shadow.bias=-.00028;sun.shadow.radius=2;
   scene.add(sun,sun.target);
@@ -294,15 +311,26 @@ export function makeWorld(scene){
   const objects=props(coast),sync=skyway(park);
   // The festival flags frame either showroom.
   scene.add(view.decor);
-  return {reset(){objects.rings.forEach(r=>r.visible=true);},
+  islands(display,new THREE.Vector3(0,6,0),125);
+  return {sun,quality(high){
+      const n=high?2048:1024;
+      if(sun.shadow.mapSize.x!==n){
+        sun.shadow.map?.dispose();sun.shadow.map=null;sun.shadow.mapSize.set(n,n);
+      }
+      scene.environmentIntensity=high?.72:.39;
+    },reset(){objects.rings.forEach(r=>r.visible=true);},
     update(camera,t,map,run,title){
-      const sky=map==='parkour',driving=!!run;
+      const sky=map!=='coast',driving=!!run;
+      mountain.visible=driving&&map==='trials';
       scene.fog=sky?horizon:mist;
-      coast.visible=!sky;park.visible=sky&&driving;display.visible=sky&&!driving;
+      coast.visible=!sky;park.visible=map==='parkour'&&driving;display.visible=sky&&!driving;
       view.decor.visible=title;pad.visible=!driving;
       atmosphere(camera,t);
       if(run)sun.target.position.copy(run.car.pos);else sun.target.position.set(0,0,0);
       sun.position.copy(sun.target.position).add(new THREE.Vector3(17,29,14));
+      if(mountain.visible){
+        ascent??=tower(mountain);ascent(run,camera);return;
+      }
       if(sky){if(driving)sync(run,t,camera);return;}
       view.update(camera,t);
       for(const r of objects.rings)r.rotation.y=t*1.34+r.position.z*.012;
@@ -314,7 +342,7 @@ export function makeWorld(scene){
       });
     },
     collect(run,onHit){
-      if(run.park)return;
+      if(run.park||run.trials)return;
       for(const r of objects.rings)if(r.visible&&run.car.pos.distanceToSquared(r.position)<6.76){
         r.visible=false;run.score+=200;onHit('ring',r.position);
       }
@@ -325,7 +353,7 @@ export function makeWorld(scene){
 // The near model shares the driver's rig. At racing distances a single
 // vertex-colour mesh preserves the silhouette of this particular blueprint.
 function silhouette(plan){
-  const b=batch(),colors={frame:0xd8903b,wheel:0x1c343a,wing:0xfff2d0,fin:0xe67030,
+  const b=batch(),colors={frame:0xd8903b,moto_wheel:0x142c38,wheel:0x1c343a,wing:0xfff2d0,fin:0xe67030,
     seat:0x27d9b1,thruster:0x10645b,balloon:0xff8045,bumper:0x158d88,spring:0xe18d27,stabilizer:0x17c788};
   for(const p of plan){
     const size=PARTS[p.type].size;
@@ -366,6 +394,9 @@ export class RivalsView{
       if(rig.visible){
         car.sync(rig,dt);
         if(bot.time==null&&dt)fx.trail(car);
+        if(bot.pickup&&bot.pickup!==item.pickup&&run.time-bot.pickup.time<.15){
+          item.pickup=bot.pickup;fx.burst(item.pickup.kind,car.pos,22);
+        }
       }else{
         low.position.copy(pos);low.quaternion.copy(bot.q);
       }

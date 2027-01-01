@@ -1,6 +1,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import RAPIER from '../vendor/rapier.mjs';
-import { PARTS,moveWheel,exhaust,yaw,Y,thrustOf } from './parts.js';
+import {CAR,interact} from './interactions.js';
+import * as trials from './trials.js';
+import { PARTS,isWheel,moveWheel,exhaust,yaw,Y,thrustOf } from './parts.js';
 import { Arena,GRAVITY,STEP } from './arena.js';
 import { SUSPENSION,axles,suspension } from './suspension.js';
 import { aeroBalance,aeroNode,aerodynamics } from './aero.js';
@@ -20,7 +22,7 @@ export function measure(plan){
   for(const p of plan){
     const spec=PARTS[p.type];
     mass+=spec.mass;center.addScaledVector(socket(p),spec.mass);
-    if(p.type==='wheel'){wheels++;axle.add(location(p));tires.push(p.x);}
+    if(isWheel(p)){wheels++;axle.add(location(p));tires.push(p.x);}
     if(p.type==='bumper')bumpers++;
     if(p.type==='stabilizer')gyros++;
     if(p.type==='spring')springs++;
@@ -40,13 +42,13 @@ export function measure(plan){
 function cuboid(p){
   const {size,mass}=PARTS[p.type];
   return R.ColliderDesc.cuboid(...size.map(x=>x/2)).setMass(mass)
-    .setFriction(p.type==='wheel' ? 0.09:.55).setRestitution(p.type==='bumper' ? 0.28:.035);
+    .setFriction(isWheel(p) ? 0.09:.55).setRestitution(p.type==='bumper' ? 0.28:.035);
 }
 function node(p,index,vehicle){
   const base=location(p),col=vehicle.world.createCollider(cuboid(p)
     .setTranslation(...socket(p).toArray()).setRotation(new Q().setFromAxisAngle(Y,yaw(p)))
-    .setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(5),vehicle.rb);
-  return {p,index,col,base,aero:aeroNode(p),wheel:p.type==='wheel',nozzle:p.type==='thruster'?exhaust(p):null,
+    .setCollisionGroups(CAR).setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(5),vehicle.rb);
+  return {p,index,col,base,aero:aeroNode(p),wheel:isWheel(p),moto:p.type==='moto_wheel',nozzle:p.type==='thruster'?exhaust(p):null,
     world:new V(),normal:new V(),point:new V(),contact:false,spin:0,travel:0,steer:0};
 }
 export class Vehicle{
@@ -73,8 +75,8 @@ export class Vehicle{
   }
   reset(cp=0){
     const {pos,angle,bank}=this.arena.start(cp);
-    this.dispose();this.cp=cp;this.s=this.arena.map==='parkour'?CHECKS[cp]:cp;this.baseHeight=pos.y;
-    const clearance=Math.max(...this.plan.map(p=>(p.type==='wheel'?this.tune.rest:.52)-p.y));
+    this.dispose();this.cp=cp;this.s=this.arena.map==='parkour'?CHECKS[cp]:this.arena.map==='trials'?trials.CHECKS[cp]:cp;this.baseHeight=pos.y;
+    const clearance=Math.max(...this.plan.map(p=>(isWheel(p)?this.tune.rest+(p.type==='moto_wheel'?.09:0):.52)-p.y));
     this.q.setFromAxisAngle(Y,angle-this.seatYaw);
     if(bank){
       // A restart on the mountain section must follow the bank, even when
@@ -91,9 +93,10 @@ export class Vehicle{
     // A buoyant design needs tyre contact to engage the bank's run-up pads.
     if(this.lift>this.mass*GRAVITY&&this.arena.map==='parkour'&&[...LOOPS,...WALLS].some(l=>l.s>this.s&&l.s-this.s<165))this.float=false;
     this.target.copy(Y).applyQuaternion(this.q);this.lastTarget.copy(this.target);
+    this.wind=new V();this.powers={};this.shield=false;this.repel=new WeakMap();
     this.steer=0;this.energy=1;this.cooling=false;this.cooldown=0;this.springHeld=false;
     this.grounded=this.boost=this.drifting=false;this.air=0;this.jumpStart=null;
-    this.padTime=0;this.lastPad=null;this.breakDelay=0;this.contacts=0;this.lean=0;
+    this.padTime=0;this.lastPad=null;this.breakDelay=0;this.contacts=0;this.lean=0;this.leanAngle=this.weightShift=0;
     this.aoa=this.stall=this.liftRatio=this.aeroDrag=0;
     this.read();
   }
@@ -121,11 +124,29 @@ export class Vehicle{
     this.down.copy(this.up).negate();
     for(const n of this.nodes)n.world.copy(n.base).applyQuaternion(q).add(this.origin);
   }
-  stabilize(){
-    if(!this.gyros)return;
+  stabilize(pitch=0){
+    if(!this.gyros&&!this.moto)return;
     const {target,lastTarget,up,omega}=this;
     lastTarget.copy(target);
-    if(this.contacts)target.lerp(this.surface,.38).normalize();
+    if(this.moto){
+      const bank=this.narrow?1:.36;
+      this.leanAngle+=(this.steer*bank*.454*clamp((this.speed-2)/19,0,1)-this.leanAngle)*.062;
+      this.weightShift+=(pitch-this.weightShift)*.085;
+    }
+    if(this.contacts){
+      if(this.moto){
+        // Lean into the tyre's steering direction. Rotate the support normal
+        // about the road tangent, so the same controller works inverted.
+        const f=this.forward.clone().projectOnPlane(this.surface).normalize();
+        const r=f.clone().cross(this.surface);
+        const load=this.weightShift;
+        const aim=this.surface.clone().applyAxisAngle(f,this.leanAngle)
+          .applyAxisAngle(r,load*(load>0?.38:.19));
+        target.lerp(aim,.32).normalize();
+        // A rider hanging off the seat applies a moment through the footrests.
+        this.rb.addTorque(r.multiplyScalar(load*this.mass*GRAVITY*.61),true);
+      }else target.lerp(this.surface,.38).normalize();
+    }
     else if(this.air>.07&&(!this.col||this.speed<14))target.lerp(Y,.085).normalize();
     const error=new V().crossVectors(up,target),length=error.length();
     if(length>1e-6)error.multiplyScalar(Math.atan2(length,up.dot(target))/length);
@@ -134,7 +155,7 @@ export class Vehicle{
     // forward pitch through the loop. Yaw is left to tires / air rudder.
     const derivative=new V().crossVectors(lastTarget,target).multiplyScalar(1/STEP)
       .sub(omega).projectOnPlane(target);
-    const response=Math.min(2.2,Math.sqrt(this.gyros));
+    const response=Math.min(2.2,Math.sqrt(this.gyros||.42));
     const {smoothstep}=THREE.MathUtils;
     const flying=this.col?smoothstep(this.air,.12,.28)*smoothstep(this.speed,9,14):0;
     const catchRoll=this.narrow?1:smoothstep(error.length(),.16,.36);
@@ -175,8 +196,9 @@ export class Vehicle{
     rb.resetForces(false);rb.resetTorques(false);
     this.cooldown=Math.max(0,this.cooldown-STEP);this.breakDelay-=STEP;this.padTime-=STEP;
     this.steer+=(turn-this.steer)*(1-Math.exp(-STEP*10));
+    interact(this,emit);
     this.boost=!!(input.boost&&this.thrust&&!this.cooling&&this.energy>0);
-    this.energy=clamp(this.energy+STEP*(this.boost?-.196:.32*(input.recharge??1)),0,1);
+    this.energy=this.powers.energy>arena.time?1:clamp(this.energy+STEP*(this.boost?-.196:.32*(input.recharge??1)),0,1);
     if(!this.energy)this.cooling=true;
     if(this.energy>.24||!input.boost)this.cooling=false;
     this.drifting=!!(input.drift&&this.grounded&&this.speed>4&&this.wheels);
@@ -210,7 +232,7 @@ export class Vehicle{
       const yawForce=-this.steer*(this.boost?7:3)-this.omega.dot(up)*2.4;
       rb.addTorque(up.clone().multiplyScalar(yawForce*this.mass),true);
     }
-    this.stabilize();
+    this.stabilize(input.pitch);
     if(!this.contacts&&this.air>.08&&!this.col&&Number.isFinite(input.pitch)&&Math.abs(input.pitch)>.01){
       const pitchRate=this.omega.dot(this.right);
       const airPitch=THREE.MathUtils.clamp(input.pitch*10.5-pitchRate*2.4,-14,14);
@@ -253,9 +275,9 @@ export class Vehicle{
   finishStep(emit=empty){
     const {vel,forward,pos,oldSpeed}=this;
     this.read();
-    this.s=this.arena.map==='parkour'?progress(pos,this.s):-pos.z;
+    this.s=this.arena.map==='parkour'?progress(pos,this.s):this.arena.map==='trials'?trials.progress(pos,this.s):-pos.z;
     this.lean+=.09*(clamp((vel.dot(forward)-oldSpeed)*.49,-.23,.23)-this.lean);
-    if(this.hit&&this.fragile&&this.breakDelay<=0&&(this.stress>1||this.slam>this.mass*24))this.breakPart(this.hit,emit);
+    if(this.hit&&!this.shield&&this.fragile&&this.breakDelay<=0&&(this.stress>1||this.slam>this.mass*24))this.breakPart(this.hit,emit);
     const landed=!!this.contacts||this.support;
     if(!landed){
       if(this.grounded)this.jumpStart=pos.clone();
@@ -280,6 +302,7 @@ export class Vehicle{
     const impulse=e.totalForceMagnitude()*STEP;
     const kind=other?.kind??'ground';
     if(!other||kind==='bridge')this.support=true;
+    if(this.shield)return;
     if(kind==='box'&&!other.hit){
       other.hit=true;emit('box',new V().copy(other.rb.translation()));
       const offset=new V().copy(other.rb.translation()).sub(this.pos).dot(this.right);
@@ -317,6 +340,23 @@ export class Vehicle{
   }
   sync(car,dt){
     car.quaternion.copy(this.q);car.position.copy(this.origin);
+    if(this.shield&&!car.userData.shell){
+      const shell=car.userData.shell=new THREE.Mesh(new THREE.IcosahedronGeometry(1,2),
+        new THREE.MeshStandardMaterial({color:0x32ffca,emissive:0x12b8cf,roughness:.14,metalness:.54,
+          flatShading:true,transparent:true,opacity:.22,depthWrite:false}));
+      const radius=Math.max(...this.nodes.map(n=>n.base.distanceTo(this.center)))+.91;
+      shell.scale.setScalar(radius);shell.position.copy(this.center);
+      for(const j of [-1,1]){
+        const band=new THREE.Mesh(new THREE.TorusGeometry(1,.012,6,56),
+          new THREE.MeshBasicMaterial({color:j===1?0xffce43:0x88ffff}));
+        band.rotation.x=1.35+j*.31;shell.add(band);
+      }
+      car.add(shell);
+    }
+    if(car.userData.shell){
+      car.userData.shell.visible=this.shield;
+      car.userData.shell.rotation.y+=dt*2;
+    }
     for(const n of this.nodes){
       const o=car.children[n.index],a=o.userData;
       o.position.copy(n.base);o.rotation.set(0,yaw(n.p),0);
@@ -327,7 +367,7 @@ export class Vehicle{
         for(let i=0;i<2;i++)a.flaps[i].rotation.x=n.aero.deflection[i];
         if(a.rudder)a.rudder.rotation.y=-n.aero.rudder;
       }
-      if(a.rider){a.rider.rotation.z=-this.steer*.215;a.rider.rotation.x=-this.lean;}
+      if(a.rider){a.rider.rotation.z=-this.steer*.215;a.rider.rotation.x=-this.lean+this.weightShift*.42;a.rider.position.z=this.weightShift*.18;}
       if(a.bag){
         a.bag.material.color.setHex(this.float?0xffffff:0x738a98);
         a.bag.scale.y=this.float?1.19:.62;

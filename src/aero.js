@@ -58,6 +58,7 @@ export function coefficients(alpha,out={}){
 const curve={};
 function foil(car,n,normal,area,incidence,primary){
   const v=velocity.copy(car.rb.velocityAtPoint(point));
+  if(car.wind)v.sub(car.wind);
   const u=v.dot(fwd),w=v.dot(normal),speed=Math.hypot(u,w);
   if(speed<1e-5)return;
   const alpha=Math.atan2(-w,u)+incidence;
@@ -100,6 +101,7 @@ function surfaces(car,n,flight,pitch,roll){
     const bank=-roll*clamp(arm*1.7,-1,1)*mix*gain*.064;
     const elevator=-pitch*gain*(tail ? .245:car.fins?0:.13)*forward;
     const local=velocity.copy(car.rb.velocityAtPoint(point));
+    if(car.wind)local.sub(car.wind);
     const flow=Math.atan2(-local.dot(car.up),Math.max(8,Math.abs(local.dot(fwd))));
     const target=tail?(reversed?-.155:-.111):-.014;
     const incidence=(tail?TRIM:INCIDENCE)*forward;
@@ -128,9 +130,18 @@ export function aerodynamics(car,input){
     if(n.wheel)point.addScaledVector(car.up,n.travel);
     if(p.type==='balloon')point.addScaledVector(car.up,.475);
     const v=velocity.copy(car.rb.velocityAtPoint(point));
+    if(car.wind)v.sub(car.wind);
     const projected=a.area.x*Math.abs(v.dot(right))+a.area.y*Math.abs(v.dot(car.up))+a.area.z*Math.abs(v.dot(fwd));
     const exposed=p.type==='balloon'&&!car.float ? .52 : 1;
     force.copy(v).multiplyScalar(-.5*RHO*projected*exposed);
+    // The turbine jet hits the unshielded side area, including the exposed
+    // wing edges and inflated envelope. Apply pressure at each part's centre.
+    if(car.wind?.lengthSq()){
+      const lateral=car.wind.dot(right),[x,y,z]=PARTS[p.type].size;
+      const area=y*z*.32+(PARTS[p.type].area||0)*.36+(p.type==='balloon'&&car.float?1.35:0);
+      force.addScaledVector(right,.5*RHO*area*lateral*Math.abs(lateral)*exposed)
+        .addScaledVector(car.up,.5*RHO*Math.abs(lateral)*car.wind.dot(car.up)*(x*z+(PARTS[p.type].area||0)));
+    }
     // An exposed frame floor is a shallow diffuser in ground effect.
     if(p.type==='frame'&&car.wheels&&car.contacts)
       force.addScaledVector(car.up,-.012*v.dot(fwd)**2);

@@ -1,3 +1,6 @@
+import {sensitivities} from './gyro.js';
+import * as trials from './trials.js';
+import {labels} from './interactions.js';
 import {SUSPENSION} from './suspension.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { PARTS,PITCH,makePart,disposeTree } from './parts.js';
@@ -10,6 +13,7 @@ export const clockText=seconds=>{
   return String(Math.floor(t/600)).padStart(2,'0')+':'+String(Math.floor(t/10)%60).padStart(2,'0')+'.'+t%10;
 };
 const paths={
+  summit:'M2 20 9 7l3 5 3-7 7 15z M6 13l3 2 2-2m2-2 3 1 2-1',
   cloud:'M6 19a5 5 0 1 1 1-10 6 6 0 0 1 12 2 4 4 0 0 1-1 8Z',
   island:'M2 20q4-3 10-2t10 2 M10 18q4-5 2-11M12 7Q7 2 3 8l9-1q-7 0-7 6l7-6q0-6 8-4L12 7q6-3 9 3Z',
   shield:'M12 2 3 5v6q0 7 9 11 9-4 9-11V5z M8 11l3 3 5-6',
@@ -48,11 +52,11 @@ function thumbnails(renderer){
     if(key==='wing'){o.scale.setScalar(.73);o.position.y=.075;}
     if(key==='fin')o.scale.setScalar(.88);
     if(key==='seat'||key==='bumper')o.rotation.y=-2.7;
-    cam.position.set(key==='wheel'?5:3,3.4,5);cam.lookAt(0,0,0);scene.add(o);
+    cam.position.set(key==='moto_wheel'?8:key==='wheel'?5:3,3.4,5);cam.lookAt(0,0,0);scene.add(o);
     renderer.render(scene,cam);
     const url=renderer.domElement.toDataURL();
     const btn=document.createElement('button');btn.dataset.act='part';btn.dataset.value=key;
-    btn.innerHTML='<img alt="" src="'+url+'"><b>'+spec.name+'</b><small>'+spec.desc+'</small><kbd>'+(($('parts').childElementCount+1)%10)+'</kbd>';
+    btn.innerHTML='<img alt="" src="'+url+'"><b>'+spec.name+'</b><small>'+spec.desc+'</small><kbd>'+(key==='moto_wheel'?'−':($('parts').childElementCount+1)%10)+'</kbd>';
     $('parts').append(btn);disposeTree(o);
   }
 }
@@ -70,9 +74,9 @@ export class UI{
     this.knobEl=$('stickKnob');
     PRESETS.forEach(({name},i)=>{
       const btn=document.createElement('button');btn.dataset.act='preset';btn.dataset.value=i;
-      btn.dataset.short=['越野车','火箭车','特技摩托','飞天艇','滑翔战机'][i];btn.textContent=btn.title=name;$('presets').append(btn);
+      btn.dataset.short=['越野车','火箭车','特技摩托','飞天艇','战机','攀登摩托'][i];btn.textContent=btn.title=name;$('presets').append(btn);
     });
-    CHECKS.slice(0,-1).forEach((s,i)=>$('segment').add(new Option('CP '+i+' · '+STAGES[i],i)));
+    this.stageMap=null;
     thumbnails(renderer);
     const stats=$('stats');
     const narrow=matchMedia('(max-width: 760px), (max-height: 560px)');
@@ -152,7 +156,27 @@ export class UI{
     for(const b of document.querySelectorAll('.controlMode [data-act=touchMode]'))
       b.setAttribute('aria-pressed',String(b.dataset.value===m));
   }
+  gyro(gyro){
+    for(const b of document.querySelectorAll('[data-act=gyro]')){
+      b.textContent='陀螺仪 '+(gyro.enabled?'开':'关');
+      b.setAttribute('aria-pressed',gyro.enabled);
+    }
+    for(const b of document.querySelectorAll('[data-act=sensitivity]')){
+      b.textContent=sensitivities[gyro.level];
+      b.setAttribute('aria-label','灵敏度 '+b.textContent);
+    }
+  }
   settings(map,fragile,save,run){
+    const climbing=map==='trials',ai=climbing?save.trialAI:save.opponents;
+    if(map!==this.stageMap){
+      this.stageMap=map;
+      const list=climbing?trials.STAGES:STAGES;
+      $('segment').replaceChildren(...list.slice(0,-1).map((name,i)=>new Option('CP '+i+' · '+name,i)));
+      document.querySelector('[data-act=quick]').innerHTML=icon('flag')+(climbing?'摩托直接出发':'越野车直接出发');
+    }
+    for(const b of document.querySelectorAll('[data-act=quality]')){
+      b.textContent='画质 · '+(save.quality?'高画质':'流畅');b.setAttribute('aria-pressed',save.quality);
+    }
     document.body.dataset.map=map;
     for(const b of document.querySelectorAll('[data-act=suspension]'))
       b.setAttribute('aria-pressed',String(b.dataset.value===save.suspension));
@@ -163,15 +187,15 @@ export class UI{
       b.title=fragile?'强撞击会震落零件，点击切换为坚固无损':'点击开启撞击解体';
     }
     for(const b of document.querySelectorAll('[data-act=ai]')){
-      b.setAttribute('aria-pressed',String(save.opponents));
-      b.textContent=save.opponents?'人机对手 · 5 台':'人机对手 · 关闭';
+      b.setAttribute('aria-pressed',String(ai));
+      b.textContent=ai?(climbing?'人机陪跑 · 2 台':'人机对手 · 5 台'):'人机对手 · 关闭';
     }
-    const park=map==='parkour';
-    $('bestTitle').textContent=park?'最快通关':'最远行驶';
-    $('best').textContent=park?(save.bestTime?clockText(save.bestTime):'待挑战'):Math.floor(save.bestDistance)+' 米';
+    const park=map!=='coast',time=climbing?save.trialTime:save.bestTime;
+    $('bestTitle').textContent=climbing?'最快登顶':park?'最快通关':'最远行驶';
+    $('best').textContent=park?(time?clockText(time):'待挑战'):Math.floor(save.bestDistance)+' 米';
     const resume=document.querySelector('[data-act=continue]');
     resume.hidden=!run||run.map!==map||run.finished;
-    resume.textContent=park?'继续当前关卡 · '+(run?.checkpoint||0)+'/'+TOTAL:'继续海崖试驾';
+    resume.textContent=park?'继续当前关卡 · '+(run?.checkpoint||0)+'/'+run?.total:'继续海崖试驾';
     document.querySelector('[data-act=go]').classList.toggle('primary',resume.hidden);
     document.body.classList.toggle('continuing',!resume.hidden);
   }
@@ -186,8 +210,13 @@ export class UI{
     if(mode==='PAUSED'||end){
       $('headline').textContent=end?(run.record?'云端通关 · 刷新纪录！':'云端挑战完成！'):'试驾暂停';
       if(run.practice)$('headline').textContent=end?'分段练习完成':'练习暂停';
-      $('segment').value=Math.min(TOTAL-1,run.checkpoint);
-      const rows=run.park?[
+      $('segment').value=Math.min(run.total-1,run.checkpoint);
+      if(run.trials&&end&&!run.practice)$('headline').textContent=run.record?'云巅神殿 · 新纪录！':'登顶云巅神殿！';
+      const rows=run.trials?[
+        ['检查点',run.checkpoint+' / '+run.total,trials.STAGES[run.checkpoint]],
+        ['登顶用时',clockText(run.time),save.trialTime?'最快 '+clockText(save.trialTime):'首次挑战'],
+        ['失误次数',run.faults,'海拔 '+Math.round(run.car.pos.y)+' m'],['总得分',run.score,'最佳 '+save.trialScore]
+      ]:run.park?[
         ['检查点',run.checkpoint+' / '+TOTAL,end?'登顶领奖台':STAGES[run.checkpoint]],
         ['总用时',clockText(run.time),save.bestTime?'最快 '+clockText(save.bestTime):'首次挑战'],
         ['失误次数',run.faults,'含手动重生'],['总得分',run.score,'最佳 '+save.parkScore]
@@ -255,17 +284,19 @@ export class UI{
       flight.textContent=stall?'失速！↑ 压头增速 · '+angle+'°':
         '滑翔中 · 攻角 '+(angle>0?'+':'')+angle+'° · 升重比 '+body.liftRatio.toFixed(2);
     }
-    if(this.flying!==flying){
+    if(this.flying!==flying||this.moto!==body.moto){
+      this.moto=body.moto;
       this.flying=flying;
       document.querySelector('.keytip').textContent=flying?
         'S / ↓ 抬头　·　↑ 压头增速　·　A / D 滚转　·　松开 W 滑翔':
+        body.moto?'W 油门　·　S 制动　·　A / D 压弯　·　↓ 翘头　·　↑ 前压　·　E 弹射　·　R 重生':
         'WASD 驾驶　·　空格喷射　·　E 弹射　·　Shift 漂移　·　R 回检查点　·　B 原地改车';
     }
     $('travel').hidden=!body.wheels;
     this.corners.fill(0);
     for(const n of body.tires){
       const row=n.front?0:2;
-      const r=n.compression/body.tune.stroke;
+      const r=n.compression/(body.tune.stroke+(n.moto?.09:0));
       for(let j=0;j<2;j++){
         if(n.lateral*(j?1:-1)<0)continue;
         this.corners[row+j]=Math.max(r,this.corners[row+j]);
@@ -282,6 +313,15 @@ export class UI{
     $('rank').textContent='第 '+run.player.rank+' / '+run.standings.length+' 名';
     $('mileage').textContent=(run.player.s/1000).toFixed(2)+' / '+(run.length/1000).toFixed(1)+' km';
     $('raceLine').firstElementChild.style.transform='scaleX('+Math.min(1,run.player.s/run.length)+')';
+    const effects=Object.entries(body.powers).filter(([,t])=>t>run.arena.time)
+      .map(([key,t])=>labels[key]+(key==='coins'?'':' '+(t-run.arena.time).toFixed(1)+'s'));
+    $('power').hidden=!effects.length;$('power').textContent=effects.join(' · ');
+    if(run.trials){
+      $('mileage').textContent='海拔 '+Math.round(body.pos.y)+'m / '+trials.peak+' m';
+      $('cp').textContent='CP '+run.checkpoint+' / '+run.total;
+      $('stageName').textContent=trials.STAGES[run.checkpoint];
+      $('timer').textContent=clockText(run.time);$('faults').textContent=run.faults;
+    }
     if(run.park){
       $('cp').textContent='CP '+run.checkpoint+' / '+TOTAL;
       const next=ROWS.find(r=>r.s>body.s&&r.s-body.s<100&&r.s>60);

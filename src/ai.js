@@ -1,4 +1,7 @@
 import {Vector3 as V,Quaternion,Matrix4,MathUtils} from '../vendor/three.module.min.js';
+import * as trials from './trials.js';
+import {climb} from './climber.js';
+import {PRESETS,copyPlan} from './presets.js';
 import {Vehicle,STEP} from './physics.js';
 import {randomCar,generator,TYPES} from './randomizer.js';
 import {section,at,widthAt,headingAt,LOOPS,WALLS,BEAMS,JUMPS,SLOPES,ROWS,HAMMER_R,angle,lateral,opening,SPRINT,CHECKS,gates,passed,LENGTH,TOTAL} from './track.js';
@@ -258,7 +261,16 @@ export function pilot(bot){
   if(race)c.guideLane=clamp(bot.lane*.91,-6.6,6.6);
   const yaw=Math.atan2(aim.dot(c.right),Math.max(4,aim.dot(c.forward)));
   let turn=bank?0:clamp(yaw*(small?1.44:1.94)+c.omega.dot(c.up)*(small ? .18 : .055),-1,1);
-  const speed=p.stunt?p.speed:bot.plan.speed;
+  let speed=p.stunt?p.speed:bot.plan.speed;
+  // Time the first boost strip as well as the four gates. A closed leaf
+  // cannot be avoided by braking after the 72 m/s launch.
+  if(park&&s>9867&&s<9900){
+    const gap=9900-s,eta=c.arena.time+gap/Math.max(5,c.speed)+.94;
+    const h=ROWS.find(r=>r.s===SPRINT[0]).parts[0];
+    if(Math.min(opening(h,eta-.08),opening(h,eta+.08))<.69){
+      speed=Math.min(speed,Math.sqrt(39*Math.max(0,gap-2)));
+    }
+  }
   const sprint=park&&s>=9900&&s<10244;
   const delta=speed-c.speed,hard=p.stunt||sprint;
   // The launch strips supply the speed for the four linked gates.
@@ -287,6 +299,13 @@ export function pilot(bot){
   return {turn,throttle,boost,drift,spring,pitch,recharge:1+.8*p.chase,draft:assist};
 }
 
+function rivalEvent(race,bot,type,data){
+  if(type==='item'||type==='smash'){
+    bot.score=(bot.score||0)+(type==='smash'?150:data==='coins'?500:0);
+    bot.pickup={kind:data==='coins'?'ring':'sparks',time:race.time};
+  }
+  if(['impact','break','invalid','item','smash'].includes(type))race.onRivalEvent?.(bot,type,data);
+}
 class Rival{
   constructor(race,id,model,name,pace){
     this.race=race;this.id=id;this.slotOffset=slots[id];this.model=model.name;this.name=name;this.pace=pace;this.park=race.park;
@@ -399,8 +418,17 @@ class Rival{
     if(this.far){this.cruise(race);return;}
     this.car.fragile=race.car.fragile;
     this.controls=pilot(this);
+    // Give repairs room on both sides. Before a bank, clear adjacent
+    // lanes may accelerate immediately to reach the required entry speed.
+    const ahead=race.car.s-this.s;
+    if(this.park&&ahead>1&&ahead<10&&race.car.speed<8&&this.car.speed>race.car.speed&&
+       this.car.pos.distanceToSquared(race.car.pos)<90&&
+       (!banked.some(b=>this.s>b.s-175&&this.s<b.end)||
+        Math.abs(this.car.pos.clone().sub(race.car.pos).dot(this.car.right))<3.1)){
+      this.controls.throttle=-1;this.controls.boost=false;
+    }
     drivers.push({car:this.car,input:this.controls,emit:(type,data)=>{
-      if(type==='impact'||type==='break'||type==='invalid')race.onRivalEvent?.(this,type,data);
+      rivalEvent(race,this,type,data);
     }});
   }
   check(race){
@@ -431,8 +459,51 @@ class Rival{
   dispose(){this.car.dispose();}
 }
 const identity=new Quaternion();
+class Climber {
+  constructor(race,id,name,rnd){
+    this.id=id;this.name=name;this.cp=race.checkpoint;
+    this.model=['金羽攀登手','疾风骑士'][id];
+    const plan=copyPlan(PRESETS[5].parts);
+    if(rnd()<.5)plan.find(p=>p.type==='bumper').type='frame';
+    if(rnd()<.5)plan.push({type:'bumper',x:0,y:0,z:-3,rot:0,pitch:0});
+    this.car=new Vehicle(plan,race.arena,this.cp);
+    this.pace=.88+rnd()*.16;this.restarts=0;this.spawn(true);
+  }
+  spawn(first=false){
+    const c=this.car;
+    if(!first){this.restarts++;c.reset(this.cp);}
+    // Two separate starting bays, offset from the player's reset position.
+    c.rb.setTranslation(c.origin.clone().addScaledVector(c.right,this.id?2.2:-2.2)
+      .addScaledVector(c.forward,-5),true);
+    c.read();this.q=c.q;this.pos=c.origin;this.best=this.s=c.s-=5;
+    this.wait=first?1.2+this.id*1.8:0;this.delay=this.stuck=0;
+  }
+  before(race,drivers){
+    if(this.time!=null)return;
+    if(this.delay){if(!--this.delay)this.spawn();return;}
+    const c=this.car;c.fragile=race.car.fragile;
+    this.wait-=STEP;
+    this.controls=this.wait>0?{}:climb(c,this.pace);
+    drivers.push({car:c,input:this.controls,emit:(t,d)=>rivalEvent(race,this,t,d)});
+  }
+  after(race){
+    if(this.time!=null||this.delay||this.wait>0)return;
+    const c=this.car;this.s=c.s;
+    if(trials.passed(this.cp,c)){
+      c.cp=++this.cp;
+      if(this.cp===trials.TOTAL){this.time=race.time;c.rb.setEnabled(false);return;}
+    }
+    if(this.s>this.best+1){this.best=this.s;this.stuck=0;}
+    else this.stuck+=STEP;
+    if(this.stuck>3.5||trials.fallen(this.cp,c)){
+      this.delay=Math.round(.25/STEP);c.rb.setEnabled(false);
+    }
+  }
+  dispose(){this.car.dispose();}
+}
 export function fleet(race,seed){
   const rnd=generator(seed),pick=list=>list.splice(Math.floor(rnd()*list.length),1)[0];
   const types=TYPES.map((_,i)=>i),pool=[...names];
+  if(race.trials)return [0,1].map(i=>new Climber(race,i,pick(pool),rnd));
   return Array.from({length:5},(_,i)=>new Rival(race,i,randomCar(Math.floor(rnd()*2**32),pick(types)),pick(pool),35+6*rnd()));
 }

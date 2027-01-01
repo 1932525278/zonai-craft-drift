@@ -1,3 +1,15 @@
+// V7 optional lines sit alongside the timed V6 obstacles. The lateral offset
+// is in the road frame, including bank on the hairpins.
+export const EXTRAS=[
+  ['item',182,-5.6],['item',416,-6],['bounce',505,8],['nitro',627,6],
+  ['brick',906,-8],['item',1070,-7],['item',1422,6],['fan',1711,1],
+  ['nitro',2180,6.8],['item',2738,-7],['brick',3359,7],['item',3664,-6],
+  ['item',4289,-6],['item',4642,5],['bounce',5239,8],['nitro',5445,-7],
+  ['item',5835,5],['item',5992,-7],['item',6264,6],['brick',6393,-7],
+  ['fan',6591,-1],['item',6732,-5],['item',7032,6],['nitro',7400,7.55],
+  ['item',8680,6],['item',9100,4],['brick',9663,7],['item',9813,-5],
+  ['nitro',10474,-7.55],['bounce',10775,8],['item',10895,-5]
+];
 // Every row is one decision for a driver, even with multiple moving bodies.
 // Coordinates are local to the road. Widths are half extents in metres.
 export const SLOPES=[{s:4340,end:4620,count:20},{s:9160,end:9460,count:22}];

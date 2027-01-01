@@ -2,6 +2,8 @@ import RAPIER from '../vendor/rapier.mjs';
 import {Vector3 as V,Quaternion as Q,Matrix4} from '../vendor/three.module.min.js';
 import {course,cratePositions,roadX,roadYaw,sampleWorldHeight} from './coast.js';
 import {surfaces,lips,SLOPES,HAZARDS,FIXED,RAMPS,angle,swing,lateral,HAMMER_R,ROD,BRIDGES,BARRIERS,section,at,spawn,progress,widthAt} from './track.js';
+import * as trials from './trials.js';
+import {installExtras,updateExtras,MACHINE} from './interactions.js';
 await RAPIER.init();
 
 export const GRAVITY=21.5, STEP=1/120;
@@ -60,6 +62,41 @@ export class Arena{
         const item={rb,kind:'box',hit:false};
         this.crates.push(item);this.types.set(col.handle,item);
       }
+    }else if(map==='trials'){
+      for(const data of trials.decks)this.mesh(data);
+      for(const h of trials.logs){
+        const row=trials.section(h.s),p=row.c.clone().addScaledVector(row.u,h.box?h.height/2:h.height-.24);
+        const q=trials.rotation(row);
+        const shape=h.box?R.ColliderDesc.cuboid(1.64,h.height/2,.74):
+          R.ColliderDesc.cylinder(1.64,.24);
+        if(!h.box)q.multiply(rot(Z,Math.PI/2));
+        w.createCollider(shape.setTranslation(...p.toArray()).setRotation(q));
+      }
+      for(const h of [...trials.bridges,...trials.hazards]){
+        const {p,q}=trials.movingPose(h,0),roll=h.axis==='roll',dynamic=roll||h.axis==='pitch';
+        const rb=w.createRigidBody((dynamic?R.RigidBodyDesc.dynamic():R.RigidBodyDesc.kinematicPositionBased())
+          .setTranslation(...p.toArray()).setRotation(q).setAngularDamping(1.6));
+        const kind=h.kind||'bridge';
+        const item={rb,trial:h,kind,center:p,axis:h.axis,q};
+        let shape;
+        if(h.axis){
+          shape=R.ColliderDesc.cuboid(h.w/2,.24,h.length/2).setMass(24);
+          if(dynamic){
+            const anchor=w.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(...p.toArray()).setRotation(q));
+            const joint=w.createImpulseJoint(R.JointData.revolute(new V(),new V(),roll?Z:X),anchor,rb,true);
+            const limit=roll?.23:.077;
+            joint.setLimits(-limit,limit);joint.configureMotorPosition(0,18,6);
+            item.hinge=joint;
+          }
+          this.planks.push(item);
+        }else{
+          shape=h.kind==='hammer'?R.ColliderDesc.ball(1.26):h.kind==='slider'?R.ColliderDesc.cuboid(1,1.05,.32):
+            R.ColliderDesc.cuboid(4,.2,.21);
+          this.hazards.push(item);
+        }
+        const col=w.createCollider(shape.setFriction(.6).setRestitution(h.axis?.01:.24),rb);
+        this.types.set(col.handle,item);
+      }
     }else{
       for(const mesh of [...surfaces,...lips,...ramps])this.mesh(mesh);
       for(const h of FIXED){
@@ -113,7 +150,14 @@ export class Arena{
       }
     }
     this.objects=[...this.planks,...this.hazards,...this.balls];
-    for(const o of this.objects)o.rb.setEnabled(false);
+    for(const o of this.objects){
+      if(o.kind!=='bridge')for(let i=0;i<o.rb.numColliders();i++)o.rb.collider(i).setCollisionGroups(MACHINE);
+      // Keep both joint endpoints registered. Removing only the dynamic
+      // endpoint at the activation boundary can invalidate a Rapier island.
+      if(o.trial&&o.hinge)o.rb.sleep();else o.rb.setEnabled(false);
+    }
+    for(const [id,item] of this.types)if(item.h&&!item.rb)w.getCollider(id).setCollisionGroups(MACHINE);
+    installExtras(this);
     w.step();
   }
   mesh({vertices,indices}){
@@ -135,13 +179,22 @@ export class Arena{
     item.station=s;
   }
   beforeStep(cars){
-    this.time+=STEP;
+    this.time+=STEP;this.drivers=cars;updateExtras(this,cars);
     for(const item of this.objects){
       const {rb,h,slope}=item;
+      if(item.outUntil){
+        if(this.time<item.outUntil)continue;
+        item.outUntil=0;rb.setBodyType(R.RigidBodyType.KinematicPositionBased,true);
+        rb.setEnabled(false);item.active=false;
+      }
       if(slope&&item.active)item.center.copy(rb.translation());
       const enabled=near(item,cars);
+      const waking=enabled&&!item.active;
       if(!!item.active!==enabled){
-        rb.setEnabled(enabled);item.active=enabled;
+        if(item.trial&&item.hinge){
+          if(enabled)rb.wakeUp();else rb.sleep();
+        }else rb.setEnabled(enabled);
+        item.active=enabled;
         if(enabled&&h){
           // Avoid a swept contact across the entire swing on reactivation.
           const {pivot,q}=hazardPose(h,this.time);
@@ -149,7 +202,11 @@ export class Arena{
         }
       }
       if(!enabled)continue;
-      if(h){
+      if(item.trial&&!item.hinge){
+        const {p,q}=trials.movingPose(item.trial,this.time);
+        if(waking){rb.setTranslation(p,false);rb.setRotation(q,false);}
+        rb.setNextKinematicTranslation(p);rb.setNextKinematicRotation(q);
+      }else if(h){
         const {pivot,q}=hazardPose(h,this.time);
         rb.setNextKinematicRotation(q);rb.setNextKinematicTranslation(pivot);
       }else if(slope){
@@ -170,6 +227,7 @@ export class Arena{
     }
   }
   start(cp){
+    if(this.map==='trials')return trials.spawn(cp);
     if(this.map==='parkour')return spawn(cp);
     const s=cp===300?281:cp===500?485:cp,x=roadX(s);
     return {pos:new V(x,sampleWorldHeight(x,-s).height,-s),angle:roadYaw(s)};

@@ -1,4 +1,6 @@
 import * as T from '../vendor/three.module.min.js';
+import {festival} from './festival.js';
+import {finish} from './finish.js';
 import {GRID} from './ai.js';
 import {batch} from './parts.js';
 import {widthAt,TURNS,BEAMS,LANES,at,section,surfaces,lips,gates,AIR_RING,COINS,BRIDGES,BARRIERS,HAZARDS,FIXED,ROWS,HAMMER_R,ROD,coinHeight,opening,RIPPLES,pads,LOOP,LOOPS,WALLS,RADIUS,zone,CHUNK,LENGTH,TOTAL,JUMPS,SLOPES,ZONES} from './track.js';
@@ -11,7 +13,15 @@ function surface(parent,data,color){
   g.setAttribute('position',new T.BufferAttribute(data.vertices,3));
   g.setIndex(new T.BufferAttribute(data.indices,1));
   g.computeVertexNormals();
-  const m=new T.Mesh(g,new T.MeshLambertMaterial({color,side:T.DoubleSide}));
+  const uv=[],rows=data.strip?.rows,cols=rows?data.vertices.length/(3*rows.length):4;
+  const steel=['side','gold','approach'].includes(data.strip?.kind);
+  for(let k=0;k<data.vertices.length/3;k++){
+    const i=Math.floor(k/cols);
+    uv.push((k%cols)/(cols-1)*(data.strip?.width??6)/4,(rows?rows[i].s:i)/4);
+  }
+  g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  const m=new T.Mesh(g,new T.MeshStandardMaterial({color,side:T.DoubleSide,metalness:steel?.44:.08,
+    roughness:steel?.39:.67,...finish(steel?'steel':rows?'asphalt':'track')}));
   m.receiveShadow=true;parent.add(m);return m;
 }
 function ribbons(parent,startS,endS,display=false){
@@ -375,6 +385,15 @@ function clouds(parent,start){
       const r=6+rnd()*15;
       land.cyl(0x9d6960,x,h-r*.67,z,.24*r,r*1.34,r,7);land.cyl(0xc9976f,x,h,z,r,.25*r,r*1.04,7);
       land.cyl([0x82cd58,0x17bea7,0xffb338,0x8ecf4f,0xc471ff,0xff7166][zone(s)],x,h+.15*r,z,1.07*r,.13*r,r,7);
+      if(i%12===0){
+        for(let j=-1;j<=1;j++){
+          const h0=h+r*.14;
+          land.cyl(0xffefcd,x+j*.32*r,h0+r*.47,z,.078*r,r,.073*r,9);
+          land.cyl(gold,x+j*.32*r,h0+r*.95,z,.1*r,.13*r,.1*r,9);
+        }
+        land.box(ink,x,h+1.15*r,z,1.25*r,.14*r,.27*r);
+        land.box(0x8be8ff,x,h-r*1.42,z+r,.34*r,3.2*r,.1*r,-.037);
+      }
       for(let j=0;j<6;j++){
         const xx=x+(rnd()-.5)*r,zz=z+(rnd()-.5)*r;
         land.cyl(0x2c9959,xx,h+r*.42,zz,.14*r,.5*r,.01,7);
@@ -393,6 +412,7 @@ function clouds(parent,start){
   }
 }
 export function skyway(parent){
+  const extras=festival(parent,'parkour');
   const chunks=[];
   for(let s=0;s<LENGTH;s+=CHUNK){
     const group=new T.Group();parent.add(group);group.name='赛段 '+s+' m';
@@ -452,7 +472,7 @@ export function skyway(parent){
       group.visible=d<1150&&(d<110||frustum.intersectsBox(skyBounds));
       if(group.visible)count++;
     }
-    run.visibleChunks=count;
+    extras(run,camera);run.visibleChunks=count;
     for(const [i,{light,beam}] of markers.entries()){
       if(!group(gates[i].s).visible)continue;
       light.color.setHex(i<=run.checkpoint?0xffcf39:mint);

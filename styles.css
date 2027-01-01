@@ -639,3 +639,112 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
   .touch #fuel div{width:14vw}
   #dials{padding:5px 7px}
 }
+
+/* V7 · keep both thumb areas clear. The two sensor strips share state. */
+[data-map=trials] .coastOnly,[data-state=FINISHED] .sensors{display:none}
+#build #parts{gap:clamp(4px,.56vw,11px)}
+#build #parts button{width:min(calc(var(--safe-width)*.081),137px);font-size:clamp(10px,1.06vw,15px)}
+#parts button[data-value=moto_wheel]:not(.active){background:linear-gradient(#fffbd4,#ffd677);border-color:#fff9df}
+#drive .orient,#power{position:absolute;top:calc(var(--top) + 58px);right:max(var(--edge),env(safe-area-inset-right))}
+#power{top:calc(var(--top) + 110px);color:#ffdf83;border-color:#ffd05d;padding:7px 14px;border-radius:13px;font-size:15px;max-width:44vw;line-height:1.55}
+.orient,.sensors{display:flex;align-items:center;gap:3px}
+.orient{background:#0b474bea;border-radius:13px;padding:3px;border:1px solid #cefff2aa}
+.orient button,.sensors button,[data-act=quality]{min-height:32px;font-size:13px;padding:0 9px;border-radius:10px;box-shadow:none}
+.orient button{background:none;color:var(--cream)}
+.orient button:first-child{background:#116460}
+.orient [aria-pressed=true]:first-child{background:#84ffdb;color:#073c3a}
+.orient button:last-child{color:#ffdc78}
+[data-act=quality]{background:#133f4ce8;color:#8dffdf;border:1px solid #b4ecdc99;min-height:39px}
+[data-act=quality][aria-pressed=true]{color:#ffe499}
+.sensors{margin:10px 0;justify-content:space-between}
+#toast{max-width:90vw;text-align:center;white-space:normal;z-index:12}
+@media(max-width:1500px){
+  #build header #presets button{font-size:0}
+  #build header #presets button:before{content:attr(data-short);font-size:13px}
+}
+@media(max-width:1370px){
+  #build .setting button{font-size:12px;padding:0 9px}
+  #build .setting .tuning span{display:none}
+}
+@media(max-width:1140px){
+  #build .setting .tuning{position:absolute;top:calc(100% + 5px);left:0}
+  #build .setting .maps button i{display:none}
+  #build header #presets button:before{font-size:11px}
+  #build header #presets button{padding:0 5px}
+  [data-act=quality]{min-height:33px}
+}
+@media(max-width:960px),(max-height:560px){
+  #build .setting button{font-size:11px;min-height:30px;padding:0 7px}
+  #build .setting .maps button{gap:0}
+  #build header #presets button{padding:0 4px}
+  #build header #presets button:before{font-size:11px}
+  #drive .orient{top:calc(var(--top) + 45px)}
+  .orient button,#pause .sensors button{padding:0 7px;font-size:12px;min-height:28px}
+  #power{top:calc(var(--top) + 88px);font-size:12px}
+}
+@media(max-width:800px){
+  #build .setting .maps button i{display:none}
+}
+@media(max-width:760px){
+  #build #parts{scroll-snap-type:x proximity;overscroll-behavior:contain}
+  #build #parts button{scroll-snap-align:start;font-size:12px}
+}
+@media(max-width:660px){
+  #build #presets{gap:1px}
+  #build header #presets button{padding:0 3px}
+  #build header #presets button:before{font-size:10px}
+  #build .setting{gap:4px;width:calc(100vw - 2 * var(--edge));flex-wrap:wrap}
+  #build .setting .maps{flex:auto;justify-content:space-evenly}
+  #build .setting .maps button{padding:0 4px;min-height:29px}
+  #build .setting button[data-act=quality]{font-size:11px;padding:0 6px}
+  #build .setting .opponents,#build .setting .durability{position:static;font-size:11px;min-height:30px}
+  #build .setting .durability{margin-left:2px}
+  #build .setting .tuning{position:static;margin-top:0;padding:2px}
+  #build .setting .tuning span{display:none}
+  #build .setting .tuning button{min-height:26px;padding:0 4px;font-size:10px}
+  #build #stats{top:calc(var(--top) + 170px)}
+  .sensors{margin:6px 0;gap:3px}
+  .launch .maps button{font-size:12px;min-height:33px;padding:0 9px}
+  .launch .maps{gap:0}
+  #drive .orient{flex-wrap:wrap;width:42vw;justify-content:center;top:calc(var(--top) + 113px)}
+  #drive .orient button:first-child{width:100%}
+  #power{top:calc(var(--top) + 190px)}
+  #dials #mileage{font-size:10px}
+  #dials #rank{font-size:10px;padding:1px 3px}
+}
+@media(max-width:390px){
+  #build .setting .durability,#build .setting button.opponents{font-size:10px;padding:0 5px}
+  #build .setting .tuning button{padding:0 3px}
+  #build .setting .maps button{font-size:10px}
+  #build header #presets button{padding:0 2px}
+  .launch .maps button{font-size:12px;padding:0 10px}
+  #pause .sensors button{font-size:11px;padding:0 5px}
+}
+@media(max-width:365px){
+  #build .setting button.opponents{font-size:0;gap:0}
+  #build .setting .opponents:after{content:"人机开启";font-size:10px}
+  #build .setting .opponents[aria-pressed=false]:after{content:"人机关闭"}
+  #build .setting .durability{padding:0 3px}
+  #build header #presets button{padding:0 1px}
+  #build #stats{top:calc(var(--top) + 176px)}
+  #drive .orient button{padding:0 4px;font-size:11px}
+  .position{gap:3px}
+}
+@media(max-height:560px) and (orientation:landscape){
+  #build .setting{gap:3px}
+  #build .setting .durability i{display:none}
+  #build .setting .tuning span{display:none}
+  #build .setting .tuning button{min-height:24px;padding:0 4px}
+  #build .setting button,#build .setting :is(.opponents,.maps button,.durability){padding:0 5px;font-size:11px;min-height:28px}
+  #build #parts button{font-size:10px}
+  #pause .sensors{margin:3px 0}
+  #pause .sensors button{min-height:23px;font-size:11px}
+  #pause .orient{padding:2px}
+  #pause .modal{padding-top:6px;padding-bottom:6px}
+  #pause .tuning,#pause .controlMode{margin:3px 0}
+  #toast{top:28%}
+}
+@media(min-width:801px) and (max-height:560px){
+  #build .setting .tuning{position:static}
+  #build .setting .tuning button{font-size:10px}
+}

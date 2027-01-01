@@ -3,7 +3,9 @@ import RAPIER from '../vendor/rapier.mjs';
 import {makeCar,moveWheel,disposeTree,validPlan,PARTS,Y} from './parts.js';
 import {PRESETS,copyPlan} from './presets.js';
 import {Builder} from './builder.js';
-import {TOTAL} from './track.js';
+import {Gyro} from './gyro.js';
+import {environment} from './finish.js';
+import {labels} from './interactions.js';
 import {makeWorld,RivalsView} from './world.js';
 import {SUSPENSION} from './suspension.js';
 import {STEP} from './physics.js';
@@ -13,14 +15,15 @@ import {Sound} from './audio.js';
 import {UI} from './ui.js';
 
 const canvas=document.getElementById('stage'),help=document.getElementById('help'),fsTip=document.getElementById('fsTip');
-const save={opponents:true,suspension:'balanced',touchMode:'stick',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
+const save={trialTime:0,trialScore:0,trialAI:false,quality:true,gyro:false,sensitivity:1,opponents:true,suspension:'balanced',touchMode:'stick',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
 const storageKey=k=>k==='bestTime'||k==='parkScore'?'v6.'+k:k;
 try{
   for(const key of Object.keys(save)){
     const value=JSON.parse(localStorage.getItem(storageKey(key)));
     if(key==='suspension'?typeof value==='string'&&Object.hasOwn(SUSPENSION,value):
       key==='touchMode'?(value==='stick'||value==='pad'):
-      key==='savedBlueprint'?validPlan(value):(key==='muted'||key==='opponents')?typeof value==='boolean':Number.isFinite(value)&&value>=0)save[key]=value;
+      key==='sensitivity'?[0,1,2].includes(value):
+      key==='savedBlueprint'?validPlan(value):typeof save[key]==='boolean'?typeof value==='boolean':Number.isFinite(value)&&value>=0)save[key]=value;
   }
 }catch{/* A blocked or corrupt store leaves the in-memory defaults usable. */}
 function store(key,value){
@@ -31,8 +34,17 @@ store('savedBlueprint',save.savedBlueprint);
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(47,innerWidth/innerHeight,.12,1650);
+const reflection=environment(renderer,scene);
 const rivals=new RivalsView(scene),world=makeWorld(scene),fx=new Particles(scene),audio=new Sound(save.muted);
 const keys=new Set(),ui=new UI(renderer,action,keys);
+const gyro=new Gyro(s=>ui.show(s,2400),enabled=>{
+  store('gyro',enabled);ui.gyro(gyro);
+});
+gyro.level=save.sensitivity;ui.gyro(gyro);
+function quality(){
+  world.quality(save.quality);fx.density=save.quality?1:.46;
+}
+quality();
 const builder=new Builder(scene,camera,canvas,save.savedBlueprint,(b,changed)=>{
   ui.updateBuilder(b);if(changed)store('savedBlueprint',b.plan);
 },s=>ui.show(s));
@@ -45,7 +57,7 @@ const V=THREE.Vector3,Q=THREE.Quaternion;
 const eye=new V(),look=new V(),orbit=new Q(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const control={throttle:0,turn:0,drift:false,boost:false,spring:false};
 function titleView(){
-  const distance=Math.max(8.06,6.75/camera.aspect);
+  const distance=Math.max(map==='trials'?8.68:8.06,6.75/camera.aspect);
   camera.position.set(-distance*Math.sin(1.06),1.28+distance*.15,distance*Math.cos(1.06));
   camera.fov=45;camera.updateProjectionMatrix();camera.lookAt(0,1.25,0);
 }
@@ -70,7 +82,7 @@ function driveView(dt,snap=false){
   const pull=1+(run.bots.length ? .32*Math.max(0,1-run.time/3):0)+steep*.085+Math.min(.15,body.air*.23);
   const dist=(9.1+Math.min(speed,70)*.024)*pull*Math.max(1,.85/camera.aspect);
   const rise=4.28+steep*1.8+tilt+Math.max(0,dist-10)*.43;
-  eye.set(0,rise,dist).applyQuaternion(view);
+  eye.set(body.moto?.84:0,rise,dist).applyQuaternion(view);
   // Retract the boom if a real road face would hide the driver.
   const len=eye.length(),ray=new RAPIER.Ray(pos,eye.clone().normalize());
   const obstruction=body.world.castRay(ray,len,true,RAPIER.QueryFilterFlags.ONLY_FIXED);
@@ -84,6 +96,12 @@ function driveView(dt,snap=false){
 }
 function podiumView(){
   const p=run.car.pos,portrait=camera.aspect<.95;
+  if(run.trials){
+    camera.fov=53;camera.up.copy(Y);
+    camera.position.copy(p).addScaledVector(run.car.forward,portrait?13:9.8).addScaledVector(run.car.right,-5).addScaledVector(Y,5.5);
+    camera.lookAt(p.clone().addScaledVector(run.car.right,portrait?0:3.2).addScaledVector(Y,portrait?-4.7:.7));
+    camera.updateProjectionMatrix();return;
+  }
   camera.up.copy(Y);camera.fov=49;
   camera.position.copy(p).add(portrait?new V(9.7,3.3,-5):new V(8,2.7,-4.5));
   camera.lookAt(p.clone().add(portrait?new V(0,-2.2,0):new V(1.45,.68,2.62)));
@@ -92,7 +110,7 @@ function podiumView(){
 function resize(){
   pausedDrawn=false;
   const w=Math.round(window.visualViewport?.width||innerWidth),h=Math.round(window.visualViewport?.height||innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio||1,ui.touch?1.5:2));
+  renderer.setPixelRatio(save.quality?Math.min(devicePixelRatio||1,ui.touch?1.5:2):Math.min(.86,(devicePixelRatio||1)*.83));
   renderer.setSize(w,h,false);camera.aspect=w/Math.max(1,h);
   if(mode==='TITLE')titleView();
   else if(mode==='BUILD')builder.cameraView();
@@ -113,7 +131,7 @@ function clearCar(){
 function title(){
   clearCar();run?.free();run=null;
   state('TITLE');world.reset();showtime=0;titleView();
-  car=makeCar(PRESETS[0].parts);scene.add(car);car.position.y=.68;
+  car=makeCar(PRESETS[map==='trials'?5:0].parts);scene.add(car);car.position.y=.68;
   for(const p of car.children)if(p.userData.steer)moveWheel(p.userData,-.166,1,0,0);
 }
 function garage(){
@@ -127,11 +145,15 @@ function launch(plan,continuing=false,start=0){
   if(continuing&&run&&run.map===map&&!run.finished){
     run.rebuild(plan);
   }else{
-    run?.free();run=new Race(plan,map,fragile,save.suspension,save.opponents,undefined,start);world.reset();
+    run?.free();run=new Race(plan,map,fragile,save.suspension,map==='trials'?save.trialAI:save.opponents,undefined,start);world.reset();
   }
   run.car.fragile=fragile;car=makeCar(plan);scene.add(car);
   state('DRIVE');run.car.sync(car,0);driveView(0,true);ui.drive(run.car,run,save);
-  if(start)ui.show('分段练习 · 不计通关纪录',1500);
+  if(save.gyro&&!gyro.enabled&&!gyro.pending){
+    if(window.DeviceOrientationEvent&&!window.DeviceOrientationEvent.requestPermission)gyro.toggle();
+    else ui.show('点击「陀螺仪」重新授权并校准',2400);
+  }
+  if(start)ui.show('分段练习 · 不计通关纪录',1050);
   if(continuing)ui.show('改装完成 · 从检查点继续',1200);
 }
 function isFullscreen(){return !!(document.fullscreenElement||document.webkitFullscreenElement);}
@@ -163,6 +185,14 @@ function action(act,value){
   if(act==='close'){help.hidden=true;return;}
   if(act==='closeFs'){fsTip.hidden=true;return;}
   if(!help.hidden||!fsTip.hidden)return;
+  if(act==='gyro'){gyro.toggle();return;}
+  if(act==='calibrate'){gyro.calibrate();return;}
+  if(act==='sensitivity'){
+    gyro.level=(gyro.level+1)%3;store('sensitivity',gyro.level);ui.gyro(gyro);return;
+  }
+  if(act==='quality'){
+    store('quality',!save.quality);quality();resize();ui.settings(map,fragile,save,run);return;
+  }
   if(act==='spring'){jump=true;return;}
   if(act==='fullscreen'){audio.play('ui');toggleFullscreen();return;}
   audio.play('ui');
@@ -174,9 +204,9 @@ function action(act,value){
     ui.settings(map,fragile,save,run);return;
   }
   if(act==='ai'){
-    store('opponents',!save.opponents);
-    if(run){
-      run.setAI(save.opponents);rivals.clear();pausedDrawn=false;
+    const key=map==='trials'?'trialAI':'opponents';store(key,!save[key]);
+    if(run&&run.map===map){
+      run.setAI(save[key]);rivals.clear();pausedDrawn=false;
       if(mode==='PAUSED'){
         rivals.update(run,camera,fx,0);
         ui.state(mode,save,run);
@@ -184,17 +214,20 @@ function action(act,value){
     }
     ui.settings(map,fragile,save,run);return;
   }
-  if(act==='practice'&&mode==='PAUSED'&&run.park){
+  if(act==='practice'&&mode==='PAUSED'&&(run.park||run.trials)){
     launch(run.car.plan,false,Number(document.getElementById('segment').value));return;
   }
   if(act==='map'||act==='durability'){
-    if(act==='map')map=value;
+    if(act==='map'){
+      const prev=map;map=value;
+      if(mode==='TITLE'&&prev!==map){title();return;}
+    }
     else{fragile=!fragile;if(run)run.car.fragile=fragile;}
     ui.settings(map,fragile,save,run);return;
   }
   if(act==='home')title();
   else if(act==='build')garage();
-  else if(act==='quick')launch(PRESETS[0].parts);
+  else if(act==='quick')launch(PRESETS[map==='trials'?5:0].parts);
   else if(act==='go'||act==='continue')launch(builder.plan,act==='continue');
   else if(act==='pause')state('PAUSED');
   else if(act==='resume')state('DRIVE');
@@ -232,6 +265,7 @@ addEventListener('keydown',e=>{
     if(e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();action('undo');}
     else if(e.code==='Enter')action(run?.map===map?'continue':'go');
     else if(buildActions[e.code])action(buildActions[e.code]);
+    else if(e.code==='Minus')action('part','moto_wheel');
     else if(/^Digit[0-9]$/.test(e.code))action('part',Object.keys(PARTS)[(Number(e.code.slice(-1))+9)%10]);
   }else if(e.code==='Enter')action('build');
 });
@@ -259,8 +293,14 @@ function event(type,data){
   if(type==='respawn'){pan=tilt=0;driveView(0,true);return;}
   audio.play(type);
   if(type==='land'){
-    if(!run.park&&data>save.bestJump)store('bestJump',data);
+    if(run.map==='coast'&&data>save.bestJump)store('bestJump',data);
     if(data>8)ui.show('飞跃 '+data.toFixed(1)+' 米！',900);
+  }else if(type==='item'){
+    fx.burst(data==='coins'?'ring':'sparks',body.pos,74);ui.show(labels[data],800);
+  }else if(type==='smash'){
+    fx.burst('sparks',data,32);ui.show('撞碎积木墙  +150',850);
+  }else if(type==='nitro'||type==='bounce'||type==='repel'){
+    fx.burst(type==='bounce'?'ring':'fire',body.pos,54,body.forward.clone().negate());
   }else if(type==='water'){
     fx.burst('water',body.pos,98);ui.show('扑通！救援小队来了…',1300);
   }else if(type==='ring'){
@@ -274,26 +314,28 @@ function event(type,data){
   else if(type==='break'){
     fx.burst('break',data.pos,63);ui.show(PARTS[data.part].name+' 飞脱！按 R 修复',1300);
   }else if(type==='checkpoint'){
-    fx.burst('ring',body.pos,55);ui.show('检查点 '+data+'/'+TOTAL+' 已激活！',1200);
+    fx.burst('ring',body.pos,55);ui.show('检查点 '+data+'/'+run.total+' 已激活！',1200);
   }else if(type==='reef')ui.show('进入特技赛段 · 已收气球',1100);
   else if(type==='fall')ui.show(['云海吸尘器启动！','牛顿表示赞同…','掉进棉花糖里了！'][run.faults%3],1200);
   else if(type==='finish'){
-    run.record=!run.practice&&(!save.bestTime||run.time<save.bestTime);
-    if(run.record)store('bestTime',run.time);
-    if(!run.practice&&run.score>save.parkScore)store('parkScore',run.score);
+    const time=run.trials?'trialTime':'bestTime',score=run.trials?'trialScore':'parkScore';
+    run.record=!run.practice&&(!save[time]||run.time<save[time]);
+    if(run.record)store(time,run.time);
+    if(!run.practice&&run.score>save[score])store(score,run.score);
     fireworks=0;
   }
 }
 function drive(dt){
   const body=run.car;
   const key=(a,b)=>Number(keys.has(a)||keys.has(b));
-  control.throttle=key('KeyW','ArrowUp')-key('KeyS','ArrowDown');
+  gyro.update(dt);
+  control.throttle=body.moto?key('KeyW')-key('KeyS'):key('KeyW','ArrowUp')-key('KeyS','ArrowDown');
   const keyTurn=key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');
-  control.turn=THREE.MathUtils.clamp(keyTurn+ui.stick.x,-1,1);
-  const explicitPitch=Number(keys.has('PitchUp'))-Number(keys.has('PitchDown'))+ui.stick.y;
+  control.turn=THREE.MathUtils.clamp(keyTurn+ui.stick.x+gyro.turn,-1,1);
+  const explicitPitch=Number(keys.has('PitchUp'))-Number(keys.has('PitchDown'))+ui.stick.y+gyro.pitch+(body.moto?key('ArrowDown')-key('ArrowUp'):0);
   if(Math.abs(explicitPitch)>.01)control.pitch=THREE.MathUtils.clamp(explicitPitch,-1,1);
-  else if(keys.has('ArrowUp'))control.pitch=-1;
-  else if(keys.has('ArrowDown'))control.pitch=1;
+  else if(!body.moto&&keys.has('ArrowUp'))control.pitch=-1;
+  else if(!body.moto&&keys.has('ArrowDown'))control.pitch=1;
   else control.pitch=undefined;
   control.boost=keys.has('Space');control.drift=key('ShiftLeft','ShiftRight')>0;
   accumulator=Math.min(accumulator+dt,STEP*7);
@@ -301,7 +343,7 @@ function drive(dt){
     control.spring=jump;jump=false;run.tick(control,event);accumulator-=STEP;
     if(!run.rescue)world.collect(run,event);
   }
-  if(!run.park){
+  if(run.map==='coast'){
     if(Math.floor(run.distance)>save.bestDistance)store('bestDistance',Math.floor(run.distance));
     if(run.score>save.bestScore)store('bestScore',run.score);
   }
@@ -324,8 +366,15 @@ function frame(now){
       }
     }
     if(mode==='FINISHED'&&(fireworks-=dt)<=0){
-      const p=run.car.pos.clone().add(new V(-5-Math.random()*10,Math.random()*5,Math.random()*28-14));
-      fx.burst('celebrate',p,120);fireworks=.22;
+      const driver=run.car;
+      if(run.trials){
+        const p=driver.pos.clone().addScaledVector(driver.forward,-9-Math.random()*7)
+          .addScaledVector(driver.right,Math.random()*17-6).addScaledVector(Y,1+Math.random()*3);
+        fx.firework(p);fireworks=.32;
+      }else{
+        const p=driver.pos.clone().add(new V(-5-Math.random()*10,Math.random()*5,Math.random()*28-14));
+        fx.burst('celebrate',p,120);fireworks=.22;
+      }
     }
     world.update(camera,clock,map,mode==='DRIVE'||mode==='FINISHED'?run:null,mode==='TITLE');fx.update(dt);
   }

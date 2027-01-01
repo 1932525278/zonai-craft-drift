@@ -126,7 +126,7 @@ try{
       c.dispose();
     }
   }
-  console.log('83 degree walls, all three × five presets OK');
+  console.log('83 degree walls, all three × six presets OK');
   for(const tune of ['soft','stiff']){
     for(const model of PRESETS)for(const bank of [...WALLS,...LOOPS]){
       const cp=CHECKS.findLastIndex(s=>s<bank.s),c=new Vehicle(model.parts,arena,cp,tune);
@@ -139,6 +139,6 @@ try{
       assert.ok(contact>10&&pass,tune+' '+model.name+' CP '+cp);
       c.dispose();
     }
-    console.log(tune,'15 preset walls + 15 preset loops OK');
+    console.log(tune,'18 preset walls + 18 preset loops OK');
   }
 }finally{queue.free();flat.free();arena.free();}

@@ -1,4 +1,4 @@
-// Usage: node checks/v6-runs.mjs [0..4|pack] [seed]
+// Usage: node checks/v6-runs.mjs [0..5|pack] [seed]
 // Through the finish this driver only submits normal controls, G and R.
 // Count real passes separately from UI notices. Never count a rescue as a pass.
 import assert from 'node:assert/strict';
@@ -120,7 +120,7 @@ function run(index,pack=false,seed=1324){
 }
 const [selection,seed]=process.argv.slice(2);
 if(selection==null){
-  for(let k=0;k<5;k++)run(k);
+  for(let k=0;k<PRESETS.length;k++)run(k);
   run(0,true,1324);run(0,true,905317);
 }else if(selection==='pack')run(0,true,Number(seed||1324));
 else run(Number(selection));

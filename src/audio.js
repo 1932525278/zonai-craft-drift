@@ -59,6 +59,11 @@ export class Sound{
       g.exponentialRampToValueAtTime(.0001,t+duration);src.stop(t+duration+.02);
     };
     switch(event){
+      case 'item':tone('sine',540,1850,.23,.63);tone('triangle',1900,1690,.29,.25,.055);break;
+      case 'bounce':tone('sine',280,47,.22,.92);tone('triangle',67,730,.48,.73,.05);break;
+      case 'smash':for(let i=0;i<8;i++)tone('noise',6300-i*320,280,.21,.42,.023*i);break;
+      case 'nitro':tone('sawtooth',90,850,.53,.23);tone('noise',560,4000,.64,.71);break;
+      case 'repel':tone('sine',420,120,.31,.8);break;
       case 'spring':tone('triangle',85,880,.38,.83);tone('sine',170,44,.34,.83);tone('noise',720,3300,.2,.48);break;
       case 'pad':tone('noise',290,6000,.65,.67);tone('sine',165,1220,.59,.47);break;
       case 'break':tone('noise',6700,500,.33,.9);for(let i=0;i<5;i++)tone('triangle',2200-i*300,163,.16,.39,i*.032);break;

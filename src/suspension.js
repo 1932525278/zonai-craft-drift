@@ -14,6 +14,7 @@ export const SUSPENSION={
 export function axles(car){
   const rows=new Map();
   car.tires=car.nodes.filter(n=>n.wheel);
+  car.moto=car.tires.some(n=>n.moto);
   car.pairs=[];
   for(const n of car.tires){
     n.lateral=Math.round(n.base.dot(car.localRight));
@@ -22,7 +23,7 @@ export function axles(car){
     rows.get(row).push(n);
     n.rel=new V();n.tangent=new V();n.side=new V();n.force=new V();
     n.normalLoad=n.loadRatio=n.compression=0;
-    n.travel=.5-car.tune.rest;
+    n.travel=n.moto?.53-car.tune.rest-.09:.5-car.tune.rest;
   }
   const xs=car.tires.map(n=>n.lateral);
   car.narrow=car.wheels<=2||Math.max(...xs)-Math.min(...xs)<1;
@@ -36,19 +37,20 @@ export function axles(car){
 
 function sample(car,n,throttle){
   const {ray,world,rb,down,up,tune}=car;
-  const {rest,stroke,k,bump,rebound}=tune;
+  const {bump,rebound}=tune;
+  const rest=tune.rest+(n.moto?.09:0),stroke=tune.stroke+(n.moto?.09:0),k=tune.k*(n.moto?.91:1),radius=n.moto?.53:.5;
   ray.origin.copy(n.world).addScaledVector(up,.21);ray.dir.copy(down);
   const hit=world.castRayAndGetNormal(ray,rest+.21,true,R.QueryFilterFlags.EXCLUDE_SENSORS,
-    undefined,undefined,rb);
+    car.shield?0x0001fff8:0x0001fffd,undefined,rb);
   n.contact=false;n.load=n.loadRatio=n.normalLoad=n.compression=0;
-  n.steer=n.front?-car.steer*clamp(10/(car.speed+4),.205,.53):0;
+  n.steer=n.front?-car.steer*(n.moto?clamp(12/(car.speed+4),.25,.59):clamp(10/(car.speed+4),.205,.53)):0;
   if(!hit||n.normal.copy(hit.normal).dot(up)<.28){
-    n.travel=Math.max(.5-rest,n.travel-STEP*6);
+    n.travel=Math.max(radius-rest,n.travel-STEP*6);
     n.spin-=throttle*STEP*8;return;
   }
   const dist=hit.timeOfImpact-.21;
   n.compression=clamp(rest-dist,0,stroke);
-  n.travel=.5-rest+n.compression;
+  n.travel=radius-rest+n.compression;
   n.point.copy(n.world).addScaledVector(down,dist);
   n.other=hit.collider.parent();n.hitHandle=hit.collider.handle;
   n.rel.copy(rb.velocityAtPoint(n.point));
@@ -75,20 +77,27 @@ function apply(car,n,throttle){
   n.spin-=speed*STEP*2;
   const drive=clamp(8.5*wheels/mass,.3,1.16);
   const max=throttle<0?14:38;
-  let motor=throttle*(speed*throttle<0?28:17*drive*clamp(1-(speed/max)**2,0,1));
+  let motor=throttle*(speed*throttle<0?28:(n.moto?24:17*drive)*clamp(1-(speed/max)**2,0,1));
   if(!throttle&&!car.boost)motor=-speed*.11;
   // Load sensitivity and combined slip: lateral capacity left after braking.
   const gripLoad=GRAVITY*Math.pow(n.loadRatio,.86);
-  const driveLimit=gripLoad*(1.5-.36*Math.abs(car.steer));
+  const driveLimit=gripLoad*((n.moto?1.85:1.5)-.36*Math.abs(car.steer));
   const corner=throttle>0&&speed>=0?1-.32*Math.abs(car.steer):1;
   const demand=motor*corner*(speed*throttle<0?1:clamp(.45+.55*n.loadRatio,.45,1.65));
   const longitudinal=clamp(demand,-driveLimit,driveLimit)*grip;
-  const usage=gripLoad?longitudinal/(1.5*gripLoad*grip):0;
-  const limit=1.87*gripLoad*Math.sqrt(Math.max(0,1-usage*usage));
-  const lateral=clamp(-slip*(n.front?10:32),-limit,limit)*grip*(drifting?(n.front ? .9:.085):1);
+  const usage=gripLoad?longitudinal/((n.moto?1.85:1.5)*gripLoad*grip):0;
+  const limit=(n.moto?2.26:1.87)*gripLoad*Math.sqrt(Math.max(0,1-usage*usage));
+  const lateral=clamp(-slip*(n.front?(n.moto?15:10):32),-limit,limit)*grip*(drifting?(n.front ? .9:.085):1);
   force.copy(normal).multiplyScalar(load).addScaledVector(tangent,longitudinal)
     .addScaledVector(side,lateral).multiplyScalar(sprung);
   rb.addForceAtPoint(force,point,true);
+  if(car.moto&&car.narrow&&car.gyros){
+    // A single contact line has no anti-roll bar. Feed the measured contact
+    // moment to the balance motor so tyre scrub cannot overpower the lean
+    // servo. Leave yaw, weight transfer and net traction unmodified.
+    const torque=n.rel.copy(point).sub(car.pos).cross(force).dot(forward);
+    car.rollTorque+=torque;
+  }
   if(other?.isDynamic()){
     if(car.arena.types.get(n.hitHandle)?.kind==='bridge')other.addForceAtPoint(force.negate(),point,true);
     else other.applyImpulseAtPoint(force.multiplyScalar(-STEP),point,true);
@@ -96,6 +105,7 @@ function apply(car,n,throttle){
 }
 
 export function suspension(car,throttle){
+  car.rollTorque=0;
   for(const n of car.tires)sample(car,n,throttle);
   // Both ends of a bar use this step's measurements. No fictitious net lift.
   for(const [a,b] of car.pairs){
@@ -104,5 +114,6 @@ export function suspension(car,throttle){
     a.load+=transfer;b.load-=transfer;
   }
   for(const n of car.tires)if(n.contact)apply(car,n,throttle);
+  if(car.rollTorque)car.rb.addTorque(car.forward.clone().multiplyScalar(-car.rollTorque),true);
   if(car.contacts)car.surface.normalize();
 }

@@ -1,5 +1,5 @@
 import {part} from './presets.js';
-import {validPlan} from './parts.js';
+import {validPlan,isWheel} from './parts.js';
 import {measure,GRAVITY} from './physics.js';
 
 export const TYPES=['越野怪兽','火箭跑车','特技骑士','滑翔战机','高塔战车','气球快艇'];
@@ -23,7 +23,7 @@ const symmetric=ps=>ps.every(a=>ps.some(b=>b.x===-a.x&&b.y===a.y&&b.z===a.z&&a.r
 export function roadworthy(plan){
   if(!validPlan(plan)||!connected(plan)||plan.some(p=>p.type==='balloon'&&p.y>3))return false;
   const of=type=>plan.filter(p=>p.type===type);
-  const [seat,...extra]=of('seat'),wheels=of('wheel'),jets=of('thruster'),wings=of('wing');
+  const [seat,...extra]=of('seat'),wheels=plan.filter(isWheel),jets=of('thruster'),wings=of('wing');
   if(extra.length||seat.rot||seat.y<1||!plan.some(p=>p.type==='frame'&&p.x===seat.x&&p.z===seat.z&&p.y===seat.y-1))return false;
   if(plan.some(p=>p.y>seat.y&&p.x===seat.x&&p.z<seat.z))return false;
   if(wheels.length<2||wheels.some(p=>p.y||p.rot)||!symmetric(wheels)||span(wheels,'z')<2)return false;
@@ -58,6 +58,14 @@ function skeleton(type,rnd){
   for(let z=-front;z<=rear;z++)put('frame',0,0,z);
   put('seat',0,1,0);put('stabilizer',0,1,1);
   if(stunt){
+    if(coin()){
+      put('moto_wheel',0,0,-front-1);put('moto_wheel',0,0,rear+1);
+      put('spring',0,1,-front);
+      if(rear>1)put('frame',0,1,2);
+      put('thruster',0,1,rear+1);put('thruster',0,0,rear+2);
+      if(coin())put('bumper',0,1,rear+2);
+      return plan;
+    }
     if(coin())put('wheel',0,0,-front-1);
     else pair('wheel',1,0,-front);
     put('wheel',0,0,rear+1);

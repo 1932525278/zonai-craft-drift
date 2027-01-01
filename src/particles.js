@@ -2,14 +2,14 @@ import {PARTS,Y} from './parts.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 const schemes={
-  break:[0x0cffa7,0xafff55,0x38fffb],celebrate:[0xff5555,0xffce19,0x55ffef],
+  sparks:[0x25fff2,0xffca32,0xff3b38],break:[0x0cffa7,0xafff55,0x38fffb],celebrate:[0xff5555,0xffce19,0x55ffef],
   fire:[0x62ffdd,0xfff8a3,0x1df5ce],smoke:[0xfffbe8,0xf6f5e2,0xd2ebe7],
   box:[0x854621,0xd38432,0xffc46d],ring:[0xffc000,0xffea65,0xffffc9],water:[0x44d4ff,0xbfecff,0xfaffff]
 };
 export class Particles{
   constructor(scene){
     this.pool=Array.from({length:650},()=>({life:0,p:new THREE.Vector3(),v:new THREE.Vector3(),c:new THREE.Color()}));
-    this.index=0;this.dummy=new THREE.Object3D();this.dir=new THREE.Vector3();
+    this.density=1;this.index=0;this.dummy=new THREE.Object3D();this.dir=new THREE.Vector3();
     this.mesh=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),
       new THREE.MeshBasicMaterial({vertexColors:false,transparent:true,opacity : 0.81,depthWrite:false}),this.pool.length);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -48,18 +48,34 @@ export class Particles{
   }
   burst(kind,p,count,dir){
     const r=Math.random;
-    for(let i=0;i<count;i++){
+    for(let i=0;i<Math.round(count*this.density);i++){
       const a=this.pool[this.index++%this.pool.length];
       const smoke=kind==='smoke',fire=kind==='fire';
       const speed=kind==='celebrate'?22:smoke?1.1:fire?2:kind==='water'?11:7;
       a.kind=kind;a.life=a.max=(kind==='celebrate'?1.66:fire ? 0.29:smoke ? 0.85:1.09)*(.43+r()*.57);
-      a.size=kind==='celebrate' ? 0.235:smoke ? 0.27:fire ? 0.072 : 0.07+r()*.112;
+      a.size=kind==='sparks'?.064:kind==='celebrate' ? 0.235:smoke ? 0.27:fire ? 0.072 : 0.07+r()*.112;
       a.p.copy(p);a.v.set((r()-.5)*speed,(r()+.14)*speed,(r()-.5)*speed);
       if(dir){a.p.addScaledVector(dir,.7);a.v.addScaledVector(dir,9+r()*11);}
       a.c.setHex(schemes[kind][i%3]);
     }
   }
+  firework(p){
+    const n=Math.round(88*this.density),color=schemes.celebrate[Math.floor(3*Math.random())];
+    for(let i=0;i<n;i++){
+      const a=this.pool[this.index++%this.pool.length],y=(i+.5)*2/n-1,r=Math.sqrt(1-y*y),angle=i*2.4;
+      a.p.copy(p);a.kind='star';a.size=.075;a.life=a.max=1.24+Math.random()*.26;
+      a.v.set(r*Math.cos(angle),y,r*Math.sin(angle)).multiplyScalar(5+Math.random()*1.1);
+      a.v.y+=2.1;a.c.setHex(i%3?color:0xfff195);
+    }
+  }
   trail(body){
+    if(body.powers?.turbo>body.arena.time||body.padTime>.27){
+      for(let j=0;j<3*this.density;j++){
+        const a=this.lines[this.head++%this.lines.length],t=Math.random()*Math.PI*2;
+        a.center.copy(body.pos).addScaledVector(body.right,3*Math.cos(t)).addScaledVector(body.up,2.4*Math.sin(t));
+        a.q.setFromUnitVectors(Y,body.forward);a.length=3+Math.random()*2;a.life=.19;a.radius=.043;
+      }
+    }
     for(const n of body.nodes){
       if(n.p.type==='wing')this.condensation(body,n);
       if(n.nozzle&&body.boost) this.burst('fire',n.world,3,this.dir.copy(n.nozzle).applyQuaternion(body.q));
@@ -81,10 +97,11 @@ export class Particles{
     for(const a of this.pool){
       if((a.life-=dt)<=0) continue;
       const smoke=a.kind==='smoke',s=a.size*(smoke?1.65-a.life/a.max:a.life/a.max);
-      if(!smoke) a.v.y-=dt*13;
+      if(!smoke)a.v.y-=dt*(a.kind==='star'?5:13);
       a.p.addScaledVector(a.v,dt);o.position.copy(a.p);
       o.rotation.set(a.life*8,i,a.life*4);
-      o.scale.set(s,s*(a.kind==='ring'||a.kind==='box'?2.44:1),s);
+      if(a.kind==='star')o.quaternion.setFromUnitVectors(Y,this.dir.copy(a.v).normalize());
+      o.scale.set(s,s*(a.kind==='star'?4:a.kind==='ring'||a.kind==='box'?2.44:1),s);
       o.updateMatrix();this.mesh.setMatrixAt(i,o.matrix);this.mesh.setColorAt(i++,a.c);
     }
     this.mesh.count=i;this.mesh.instanceMatrix.needsUpdate=true;

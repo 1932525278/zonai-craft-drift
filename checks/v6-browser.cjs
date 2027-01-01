@@ -12,7 +12,7 @@ async function layout(p,key,mode){
     const problems=[],seen=[];
     const sel=mode==='garage'?'header button,.setting button,#utility button,#stats,#tools button,#parts':
       mode==='pause'?'#pause button,#segment,#leaderboard,#results':
-      '#actions button,#dials,#fuel,#flight,#utility button,#touch button,.valve,#stick';
+      '#actions button,#drive .orient button,#dials,#fuel,#flight,#utility button,#touch button,.valve,#stick';
     for(const el of document.querySelectorAll(sel)){
       const {left:x,right:r,top:y,bottom:b,width,height}=el.getBoundingClientRect();
       if(!width||!height)continue;
@@ -84,7 +84,7 @@ async function visit(b,key,width,height){
   const snap=()=>p.evaluate(()=>window.snapshot());
   const settle=()=>p.evaluate(()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(()=>ok()))));
   try{
-    await p.goto(url);assert.match(await p.title(),/V6/);
+    await p.goto(url);assert.match(await p.title(),/V7/);
     await p.waitForFunction(()=>typeof window.snapshot==='function');
     assert.equal(await p.evaluate(async()=>{
       const r=await fetch(document.querySelector('link[rel=manifest]').href);
@@ -106,8 +106,8 @@ async function visit(b,key,width,height){
       await click('fullscreen');await p.waitForFunction(()=>!document.fullscreenElement);
     }
     await click('build');await settle();
-    assert.equal(await p.locator('#parts button').count(),10);
-    assert.equal(await p.locator('#presets button').count(),5);
+    assert.equal(await p.locator('#parts button').count(),11);
+    assert.equal(await p.locator('#presets button').count(),6);
     assert.equal(await btn('ai').getAttribute('aria-pressed'),'true');
     await layout(p,key,'garage');
     await click('ai');assert.equal(await btn('ai').getAttribute('aria-pressed'),'false');await click('ai');
