@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 const schemes={
   sparks:[0x25fff2,0xffca32,0xff3b38],break:[0x0cffa7,0xafff55,0x38fffb],celebrate:[0xff5555,0xffce19,0x55ffef],
   fire:[0x62ffdd,0xfff8a3,0x1df5ce],smoke:[0xfffbe8,0xf6f5e2,0xd2ebe7],
+  soot:[0x252b31,0x454348,0x161f26],ember:[0xff781f,0xffbf4a,0xff4513],arc:[0x5afffe,0xffcd56,0xc7fffa],
   box:[0x854621,0xd38432,0xffc46d],ring:[0xffc000,0xffea65,0xffffc9],water:[0x44d4ff,0xbfecff,0xfaffff]
 };
 export class Particles{
@@ -50,13 +51,31 @@ export class Particles{
     const r=Math.random;
     for(let i=0;i<Math.round(count*this.density);i++){
       const a=this.pool[this.index++%this.pool.length];
-      const smoke=kind==='smoke',fire=kind==='fire';
+      const smoke=kind==='smoke'||kind==='soot',fire=kind==='fire';
       const speed=kind==='celebrate'?22:smoke?1.1:fire?2:kind==='water'?11:7;
       a.kind=kind;a.life=a.max=(kind==='celebrate'?1.66:fire ? 0.29:smoke ? 0.85:1.09)*(.43+r()*.57);
       a.size=kind==='sparks'?.064:kind==='celebrate' ? 0.235:smoke ? 0.27:fire ? 0.072 : 0.07+r()*.112;
       a.p.copy(p);a.v.set((r()-.5)*speed,(r()+.14)*speed,(r()-.5)*speed);
+      if(kind==='soot'){a.p.y+=.32;a.v.y+=1.6;a.size=.15+r()*.14;}
+      if(kind==='ember'){a.size=.037;a.life=a.max=.18+r()*.32;}
       if(dir){a.p.addScaledVector(dir,.7);a.v.addScaledVector(dir,9+r()*11);}
       a.c.setHex(schemes[kind][i%3]);
+    }
+  }
+  batteryBreak(p){
+    this.burst('arc',p,46);
+    // Connected flashes share the particle pool and the same instanced draw.
+    const from=new THREE.Vector3(),to=new THREE.Vector3(),axis=new THREE.Vector3();
+    for(let j=0;j<Math.ceil(10*this.density);j++){
+      axis.randomDirection().multiplyScalar(.44);from.copy(p);
+      for(let k=1;k<=5;k++){
+        const a=this.pool[this.index++%this.pool.length];
+        to.randomDirection().multiplyScalar(.23).add(p).addScaledVector(axis,k);
+        a.p.lerpVectors(from,to,.5);a.v.subVectors(to,from);
+        a.kind='bolt';a.size=.051;a.c.setHex(schemes.arc[j%3]);
+        a.life=a.max=.17+.08*Math.random();
+        from.copy(to);
+      }
     }
   }
   firework(p){
@@ -77,6 +96,11 @@ export class Particles{
       }
     }
     for(const n of body.nodes){
+      if(n.damage>.55&&body.arena.time>=(n.nextSmoke??0)){
+        n.nextSmoke=body.arena.time+.07;
+        this.burst('soot',n.world,2);
+        if(Math.random()<.28)this.burst('ember',n.world,3);
+      }
       if(n.p.type==='wing')this.condensation(body,n);
       if(n.nozzle&&body.boost) this.burst('fire',n.world,3,this.dir.copy(n.nozzle).applyQuaternion(body.q));
       if(n.contact&&body.drifting&&!n.front)
@@ -96,12 +120,15 @@ export class Particles{
     i=0;
     for(const a of this.pool){
       if((a.life-=dt)<=0) continue;
-      const smoke=a.kind==='smoke',s=a.size*(smoke?1.65-a.life/a.max:a.life/a.max);
-      if(!smoke)a.v.y-=dt*(a.kind==='star'?5:13);
-      a.p.addScaledVector(a.v,dt);o.position.copy(a.p);
+      const smoke=a.kind==='smoke'||a.kind==='soot',bolt=a.kind==='bolt';
+      const s=a.size*(smoke?1.65-a.life/a.max:a.life/a.max);
+      if(!smoke&&!bolt)a.v.y-=dt*(a.kind==='star'?5:13);
+      if(!bolt)a.p.addScaledVector(a.v,dt);
+      o.position.copy(a.p);
       o.rotation.set(a.life*8,i,a.life*4);
-      if(a.kind==='star')o.quaternion.setFromUnitVectors(Y,this.dir.copy(a.v).normalize());
-      o.scale.set(s,s*(a.kind==='star'?4:a.kind==='ring'||a.kind==='box'?2.44:1),s);
+      const streak=a.kind==='star'||a.kind==='ember'||a.kind==='arc';
+      if(streak||bolt)o.quaternion.setFromUnitVectors(Y,this.dir.copy(a.v).normalize());
+      o.scale.set(s,bolt?a.v.length()*.61:s*(streak?4:a.kind==='ring'||a.kind==='box'?2.44:1),s);
       o.updateMatrix();this.mesh.setMatrixAt(i,o.matrix);this.mesh.setColorAt(i++,a.c);
     }
     this.mesh.count=i;this.mesh.instanceMatrix.needsUpdate=true;

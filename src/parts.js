@@ -2,24 +2,25 @@ import {paint,finish} from './finish.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 export const PARTS = {
-  frame:    { name:'木板车架', desc:'承重拼接', mass:2.2, size:[1,.64,1] },
-  seat:     { name:'操纵杆座椅', desc:'驾驶核心', mass:2.6, size:[.9,1,.96] },
-  wheel:    { name:'大号驱动轮', desc:'独立悬架', mass:2, size:[.78,.86,.94] },
-  thruster: { name:'涡轮推进器', desc:'空格喷射', mass:1.6, size:[.94,.94,.98], thrust:245 },
-  balloon:  { name:'浮力气球', desc:'升空滑翔', mass:.65, size:[1,1.95,1], lift:188 },
-  bumper:   { name:'防撞保险杠', desc:'缓冲保护', mass:1.6, size:[1,.7,.94] },
-  stabilizer:{ name:'左纳乌不倒翁', desc:'陀螺平衡', mass:2, size:[.92,.98,.92] },
-  spring:   { name:'弹射弹簧', desc:'E 键弹射', mass:1.5, size:[.94,.95,.94] },
-  wing:     { name:'左纳乌滑翔翼', desc:'升力与滚转', mass:1.2, size:[.98,.24,.86], area:2.4, span:2.4 },
-  fin:      { name:'气动尾翼', desc:'压地与配平', mass:1, size:[.86,.96,.82], area:1.04, span:1.72 },
-  moto_wheel:{ name:'摩托窄胎', desc:'压弯攀登', mass:1.45, size:[.32,.86,.99] }
+  frame:    { name:'木板车架', desc:'承重拼接', mass:2.4, hp:160, size:[1,.64,1] },
+  seat:     { name:'操纵杆座椅', desc:'驾驶核心', mass:3.2, hp:999, size:[.9,1,.96], capacity:100, recharge:18 },
+  wheel:    { name:'大号驱动轮', desc:'独立悬架', mass:2.8, hp:185, size:[.78,.86,.94] },
+  thruster: { name:'涡轮推进器', desc:'空格喷射', mass:2.4, hp:140, size:[.94,.94,.98], thrust:295 },
+  balloon:  { name:'浮力气球', desc:'升空滑翔', mass:.7, hp:75, size:[1,1.95,1], lift:225 },
+  bumper:   { name:'防撞保险杠', desc:'缓冲保护', mass:3.2, hp:310, size:[1,.7,.94] },
+  stabilizer:{ name:'左纳乌不倒翁', desc:'陀螺平衡', mass:2.8, hp:175, size:[.92,.98,.92] },
+  spring:   { name:'弹射弹簧', desc:'E 键弹射', mass:2, hp:165, size:[.94,.95,.94] },
+  wing:     { name:'左纳乌滑翔翼', desc:'升力与滚转', mass:1.5, hp:95, size:[.98,.24,.86], area:2.6, span:2.4 },
+  fin:      { name:'气动尾翼', desc:'压地与配平', mass:1.1, hp:105, size:[.86,.96,.82], area:1.12, span:1.72 },
+  moto_wheel:{ name:'摩托窄胎', desc:'压弯攀登', mass:2, hp:165, size:[.32,.86,.99] },
+  battery:  { name:'左纳乌电池组', desc:'扩容高续航', mass:4.4, hp:135, size:[.88,.98,.88], capacity:140, recharge:16 }
 };
 export const isWheel=p=>p.type==='wheel'||p.type==='moto_wheel';
 export const PITCH=['水平后喷','垂直下喷','斜下 45°','向前倒喷'];
 export const ANGLES=[0,Math.PI/2,Math.PI/4,Math.PI];
 export const Y=new THREE.Vector3(0,1,0);
 export const yaw=p=>-p.rot*Math.PI/2;
-export const thrustOf=p=>p.pitch===1?790:PARTS.thruster.thrust;
+export const thrustOf=p=>p.pitch===1?860:PARTS.thruster.thrust;
 export const exhaust=p=>new THREE.Vector3(0,-Math.sin(ANGLES[p.pitch]),Math.cos(ANGLES[p.pitch])).applyAxisAngle(Y,yaw(p));
 export const inGrid=({x,y,z})=>[x,y,z].every(Number.isInteger)&&Math.abs(x)<=3&&y>=0&&y<=4&&Math.abs(z)<=4;
 export function overlap(a,b){
@@ -306,6 +307,82 @@ function airframe(p,root,b){
   }
 }
 
+const chargedCell=0x006b47,cellGlow=0x00de88;
+function battery(root,b){
+  const cells=root.userData.cells=[];
+  const crystal=new THREE.CylinderGeometry(.347,.337,.129,12,1,false,Math.PI/12);
+  b.cyl(dark,0,-.422,0,.44,.135,.426,12);
+  b.cyl(jade,0,-.335,0,.425,.07,.372,12);
+  b.cyl(dark,0,0,0,.284,.74,.284,12);
+  for(let i=0;i<4;i++){
+    const y=(i-1.5)*.164;
+    const cell=new THREE.Mesh(crystal,new THREE.MeshStandardMaterial({
+      color:chargedCell,emissive:cellGlow,emissiveIntensity:1.28,roughness:.29,metalness:.12,
+      flatShading:true,envMapIntensity:.35,toneMapped:false}));
+    cell.position.y=y;root.add(cell);cells.push(cell);
+    b.cyl(brass,0,y-.075,0,.36,.023,.36,12);
+    b.cyl(gold,0,y+.071,0,.356,.012,.356,12);
+  }
+  for(const side of [-1,1]){
+    b.cyl(gold,0,.336*side,0,.409,.044,.409,12);
+    b.cyl(brass,0,.391*side,0,.425,.032,.425,12);
+  }
+  for(let i=0;i<4;i++){
+    const t=H*(i+.5),x=Math.sin(t),z=Math.cos(t);
+    b.box(dark,.366*x,0,.366*z,.071,.714,.082,0,t);
+    b.box(green,.413*x,0,.413*z,.028,.552,.018,0,t);
+    for(const y of [-.29,.29])b.box(gold,.381*x,y,.381*z,.096,.078,.096,0,t);
+  }
+  b.cyl(jade,0,.377,0,.413,.07,.374,12);
+  b.cyl(dark,0,.419,0,.358,.067,.317,12);
+  b.cyl(gold,0,.457,0,.202,.024,.171,8);
+  b.cyl(jade,0,.473,0,.131,.02,.131,8);
+  b.box(glow,0,.488,0,.114,.012,.114,0,Math.PI/4);
+  for(let i=0;i<12;i++){
+    const t=i*Math.PI/6;
+    b.box(i%3?brass:glow,.27*Math.sin(t),.454,.27*Math.cos(t),.031,.016,.075,0,t);
+  }
+}
+
+// Each batch owns its material, including the custom paint shader. Cache
+// only mutable colours on the first hit. Geometry and texture maps stay put.
+const finishes=new WeakMap();
+export function restoreFinish(root){
+  const saved=finishes.get(root);
+  if(!saved)return;
+  for(const {material,color,emissive} of saved){
+    material.color.copy(color);
+    if(emissive)material.emissive.copy(emissive);
+  }
+}
+export function syncFinish(root,damage,flash,energy){
+  const {cells}=root.userData;
+  if(cells)for(const [i,cell] of cells.entries()){
+    const level=THREE.MathUtils.clamp(4*energy-i,0,1),m=cell.material;
+    const low=energy<=.25;
+    m.color.setHex(level>0?(low?0xb74c07:chargedCell):0x102d30);
+    m.emissive.setHex(low?0xff790a:cellGlow);m.emissiveIntensity=1.28*level;
+  }
+  if(damage<=.25&&!flash)return;
+  let saved=finishes.get(root);
+  if(!saved){
+    saved=[];
+    root.traverse(({material:m})=>{
+      if(m?.color)saved.push({material:m,color:m.color.clone(),emissive:m.emissive?.clone()});
+    });
+    finishes.set(root,saved);
+  }
+  const burn=Math.max(0,(damage-.25)/.75);
+  for(const {material:m} of saved){
+    m.color.r*=1-.74*burn;m.color.g*=1-.92*burn;m.color.b*=1-.95*burn;
+    m.color.r+=flash*.65;
+    if(m.emissive){
+      m.emissive.multiplyScalar(1-.85*burn);
+      m.emissive.r+=1.8*flash+.033*burn;
+    }
+  }
+}
+
 export function makePart(p){
   const root=new THREE.Group(), b=batch(true),{box,cyl}=b;
   root.position.set(p.x,p.y,p.z);
@@ -334,6 +411,8 @@ export function makePart(p){
     box(jade,0,.33,0,.23,.02,.23,0,Math.PI/4);
     box(glow,0,.343,0,.113,.012,.113,0,Math.PI/4);
     for(const side of [-1,1])box(0xb9d2d9,side*.505,-.037,0,.023,.043,.76,-.37);
+  }else if(p.type==='battery'){
+    battery(root,b);
   }else if(p.type==='moto_wheel'){
     motoRig(p,root,b);
   }else if(p.type==='wheel'){
@@ -552,6 +631,7 @@ export function makeCar(plan){
       }
       pipes.mesh(part);
     }
+    if(p.type==='battery')part.scale.set(.72,.95,.8);
     if(p.type==='spring')part.scale.set(.68,.67,.71);
     if(p.type==='stabilizer'||p.type==='bumper')part.scale.x=.76;
   }

@@ -79,7 +79,8 @@ try{
     prototypes.add(model.type);plan.forEach(p=>parts.add(p.type));signatures.add(JSON.stringify(plan));rolls.push(model);
     console.log('seed',seed,model.name,'km/h, min turn, landed at m',...roadTest(model));
   }
-  assert.equal(signatures.size,50);assert.equal(prototypes.size,6);assert.equal(parts.size,Object.keys(PARTS).length);
+  assert.equal(signatures.size,50);assert.equal(prototypes.size,6);
+  assert.equal(parts.size,12);assert.deepEqual(parts,new Set(Object.keys(PARTS)));
   console.log('50/50, types',prototypes.size,'parts',parts.size,'unique layouts',signatures.size);
   for(const l of LOOPS){
     let minContact=Infinity,minCrown=Infinity,maxEntry=0;

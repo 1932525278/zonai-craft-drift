@@ -66,7 +66,7 @@ function impulse(c,direction,amount){
 function power(car,type,now,emit){
   const duration={shield:4.5,energy:4,turbo:3.5,coins:1.6}[type];
   car.powers[type]=now+duration;
-  if(type==='energy'){car.energy=1;car.cooling=false;}
+  if(type==='energy'){car.charge=car.maxEnergy;car.cooling=false;}
   if(type==='turbo'){impulse(car,car.forward,13);car.padTime=.65;}
   emit('item',type);
 }

@@ -88,6 +88,8 @@ export class Builder{
     if(this.ghost) disposeTree(this.ghost);
     const p=part(this.type,0,0,0,this.rot,this.pitch);
     this.ghost=makePart(p);
+    if(p.type==='battery'&&this.plan.some(k=>k.type==='moto_wheel')&&this.plan.every(k=>!k.x))
+      this.ghost.scale.set(.72,.95,.8);
     this.ghost.traverse(obj=>{
       if(!obj.material)return;
       obj.castShadow=obj.receiveShadow=false;
@@ -216,7 +218,10 @@ export class Builder{
     else if(act==='preset'){
       this.commit(copyPlan(PRESETS[value].parts));this.notify('已载入'+PRESETS[value].name);
     }else{
-      if(act==='part'){this.type=value;this.tool='place';}
+      if(act==='part'){
+        this.type=value;this.tool='place';
+        if(value==='battery')this.notify('电池 +140 Wh · 4.4 kg');
+      }
       if(act==='delete'||act==='place')this.tool=act;
       if(act==='left'||act==='right'){
         this.rot=(this.rot+(act==='left'?3:1))%4;this.tool='place';

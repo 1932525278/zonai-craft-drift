@@ -24,12 +24,14 @@ export function roadworthy(plan){
   if(!validPlan(plan)||!connected(plan)||plan.some(p=>p.type==='balloon'&&p.y>3))return false;
   const of=type=>plan.filter(p=>p.type===type);
   const [seat,...extra]=of('seat'),wheels=plan.filter(isWheel),jets=of('thruster'),wings=of('wing');
-  if(extra.length||seat.rot||seat.y<1||!plan.some(p=>p.type==='frame'&&p.x===seat.x&&p.z===seat.z&&p.y===seat.y-1))return false;
+  if(extra.length||seat.rot||seat.y<1||!plan.some(p=>['frame','battery'].includes(p.type)&&p.x===seat.x&&p.z===seat.z&&p.y===seat.y-1))return false;
+  if(!symmetric(of('battery')))return false;
   if(plan.some(p=>p.y>seat.y&&p.x===seat.x&&p.z<seat.z))return false;
   if(wheels.length<2||wheels.some(p=>p.y||p.rot)||!symmetric(wheels)||span(wheels,'z')<2)return false;
   if(wheels.length===2&&wheels.some(p=>p.x!==0))return false;
   if(!jets.length||jets.length>4||!symmetric(jets)||jets.some(p=>p.pitch||p.rot||p.z<=seat.z))return false;
   const m=measure(plan);
+  if(m.frontWeightRatio<.23||m.frontWeightRatio>.77)return false;
   if(-m.net.z<.48*m.mass*GRAVITY||Math.abs(m.moment.y)>=25||m.lift>=.72*m.mass*GRAVITY)return false;
   const top=plan.some(p=>p.y>=2);
   if((top||m.center.y>.42||wheels.length<4||span(wheels,'x')<=2)&&m.gyros!==1)return false;
@@ -55,7 +57,12 @@ function skeleton(type,rnd){
   const rocket=type===1,stunt=type===2,plane=type===3,tower=type===4,boat=type===5;
   const front=rocket||plane||coin()?2:1,rear=rocket||coin()?2:1;
   const w=rocket||plane||type===0?2:coin()?2:1;
-  for(let z=-front;z<=rear;z++)put('frame',0,0,z);
+  const powered=rocket||tower||type===0||plane&&coin();
+  const twin=powered&&!plane&&coin();
+  for(let z=-front;z<=rear;z++){
+    const battery=powered&&(twin?Math.abs(z)===1:z===0);
+    put(battery?'battery':'frame',0,0,z);
+  }
   put('seat',0,1,0);put('stabilizer',0,1,1);
   if(stunt){
     if(coin()){

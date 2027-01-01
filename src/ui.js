@@ -56,7 +56,10 @@ function thumbnails(renderer){
     renderer.render(scene,cam);
     const url=renderer.domElement.toDataURL();
     const btn=document.createElement('button');btn.dataset.act='part';btn.dataset.value=key;
-    btn.innerHTML='<img alt="" src="'+url+'"><b>'+spec.name+'</b><small>'+spec.desc+'</small><kbd>'+(key==='moto_wheel'?'−':($('parts').childElementCount+1)%10)+'</kbd>';
+    const hotkey='1234567890-='[$('parts').childElementCount];
+    btn.title=spec.name+' · '+spec.mass+' kg · '+spec.hp+' HP';
+    btn.setAttribute('aria-keyshortcuts',hotkey);
+    btn.innerHTML='<img alt="" src="'+url+'"><b>'+spec.name+'</b><small>'+spec.desc+'</small><kbd>'+hotkey+'</kbd>';
     $('parts').append(btn);disposeTree(o);
   }
 }
@@ -184,7 +187,7 @@ export class UI{
     for(const b of document.querySelectorAll('.durability')){
       b.setAttribute('aria-pressed',String(fragile));
       b.innerHTML=icon(fragile?'crack':'shield')+(fragile?'真实易损':'坚固无损');
-      b.title=fragile?'强撞击会震落零件，点击切换为坚固无损':'点击开启撞击解体';
+      b.title=fragile?'零件耐久耗尽后会飞脱，点击切换为坚固无损':'点击开启独立零件车损';
     }
     for(const b of document.querySelectorAll('[data-act=ai]')){
       b.setAttribute('aria-pressed',String(ai));
@@ -252,13 +255,20 @@ export class UI{
   }
   updateBuilder(b){
     const m=measure(b.plan),ratio=m.thrust/(m.mass*GRAVITY),lift=m.lift/(m.mass*GRAVITY);
-    const rows=[['零件',b.plan.length+' 件'],['总重',m.mass.toFixed(1)+' 千克'],['驱动轮',m.wheels+' 个'],
-      ['不倒翁',m.gyros+' 个'],['弹射弹簧',m.springs+' 个'],
-      ['重心高度',m.center.y.toFixed(2)+' 米'],['推力',m.thrust+' 牛'],['推重比',ratio.toFixed(2)],['浮力',lift>1?'可升空':lift>0?'减重 '+Math.round(lift*100)+'%':'无']];
+    const front=Math.round(100*m.frontWeightRatio);
+    const rows=[['总重',m.mass.toFixed(1)+' kg'],['前后配重',m.wheels?'前 '+front+'% / 后 '+(100-front)+'%':'无车轴'],
+      ['悬架承重',m.loadRating],['结构总耐久',m.totalHp+' HP'],
+      ['电量',m.maxEnergy+' Wh · '+m.batteries+' 组'],['满喷续航',m.thrust?m.boostSeconds.toFixed(1)+' 秒':'无推进器'],
+      ['每秒回能',m.rechargeRate+' Wh'],['驱动轮',m.wheels+' 个'],['不倒翁',m.gyros+' 个'],['弹射弹簧',m.springs+' 个'],
+      ['重心高度',m.center.y.toFixed(2)+' 米'],['推力',m.thrust+' N'],['推重比',ratio.toFixed(2)],['浮力',lift>1?'可升空':lift>0?'减重 '+Math.round(lift*100)+'%':'无']];
     const warning=Math.abs(m.moment.y)>55?'喷射偏航':Math.abs(m.net.x)>1?'侧向推力':m.net.y>0?'向上推力':m.net.z>0?'反向推力':'';
-    $('stats').innerHTML='<strong>'+icon('game')+'车辆体检</strong>'+
-      rows.map(([k,val])=>'<div>'+k+'<b>'+val+'</b></div>').join('')+
-      '<small>'+m.balance+(warning?' · '+warning:'')+'</small>';
+    const distribution='<div class="distribution" style="--front:'+front+'%" aria-hidden="true"></div>'+
+      (m.weightAdvice?'<small class="caution">'+m.weightAdvice+'</small>':'');
+    const advice=[m.balance===m.weightAdvice?'':m.balance,warning].filter(Boolean).join(' · ');
+    $('stats').innerHTML='<strong>'+icon('game')+'车辆体检<em>'+b.plan.length+' 件</em></strong>'+
+      rows.map(([k,val])=>'<div class="'+(k==='电量'||k==='驱动轮'?'group':'')+'">'+k+'<b>'+val+'</b></div>'+
+        (k==='前后配重'&&m.wheels?distribution:'')).join('')+
+      (advice?'<small>'+advice+'</small>':'');
     if(m.col){
       $('stats').insertAdjacentHTML('beforeend','<div class="centers"><b>质心</b><b>气动中心</b></div><small class="diagnosis">'+m.aeroAdvice+'</small>');
     }
@@ -346,7 +356,20 @@ export class UI{
     $('speed').textContent=Math.round(body.speed*3.6);$('distance').textContent=Math.floor(run.distance)+' 米';
     $('personal').textContent=' / '+Math.floor(save.bestDistance)+' 米';
     $('jump').textContent=run.jump.toFixed(1)+' 米';$('score').textContent=run.score;
-    $('fuel').querySelector('span').style.transform='scaleX('+body.energy+')';
-    $('fuel').querySelector('b').textContent=body.thrust?Math.round(body.energy*100)+'%':'未安装';
+    const {energy,integrity,worstPart:part}=body;
+    const low=energy<=.25,critical=part?.percent<=45||integrity<.6;
+    $('fuel').classList.toggle('low',low);
+    $('fuel').classList.toggle('critical',critical);
+    $('fuel').classList.toggle('hurt',integrity<1);
+    $('energy').firstElementChild.style.transform='scaleX('+energy+')';
+    $('integrity').firstElementChild.style.transform='scaleX('+integrity+')';
+    const percent=Math.round(energy*100),health=Math.floor(100*integrity);
+    $('energy').setAttribute('aria-valuenow',percent);
+    $('integrity').setAttribute('aria-valuenow',health);
+    $('charge').textContent=body.powers.energy>run.arena.time?'∞':percent+'%';
+    $('health').textContent=health+'%';
+    $('capacity').textContent=body.maxEnergy+' Wh · '+body.batteries+' 组';
+    $('damage').textContent=!body.fragile?'坚固无损':part?part.name.replace('左纳乌','')+' '+part.percent+'%':
+      body.debris.length?'飞脱 '+body.debris.length+' 件':'车身耐久';
   }
 }

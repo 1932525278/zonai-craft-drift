@@ -1,0 +1,330 @@
+// Run with the vendored Rapier solver, fixed 120 Hz step and production car.
+import assert from 'node:assert/strict';
+import R from '../vendor/rapier.mjs';
+import {Vector3 as V,Quaternion,Scene} from '../vendor/three.module.min.js';
+import {Vehicle,measure,STEP,GRAVITY} from '../src/physics.js';
+import {Arena} from '../src/arena.js';
+import {PARTS,validPlan,makeCar,disposeTree} from '../src/parts.js';
+import {part,PRESETS} from '../src/presets.js';
+import {connected} from '../src/randomizer.js';
+import {Particles} from '../src/particles.js';
+
+const round=n=>+n.toFixed(3);
+function near(actual,expected,epsilon=1e-5){
+  assert.ok(Math.abs(actual-expected)<=epsilon,actual+' vs '+expected+' ± '+epsilon);
+}
+const pair=(type,z,y=0,x=1)=>[-x,x].map(i=>part(type,i,y,z));
+const packs=[...pair('battery',-1,1),...pair('battery',1,1)];
+const platform=[...[-1,0,1].map(z=>part('frame',0,0,z)),...pair('frame',0),
+  part('seat',0,1,0),...pair('wheel',-1),...pair('wheel',1)];
+function bench(plan,test){
+  assert.ok(validPlan(plan));
+  const world=new R.World(new V(0,-GRAVITY,0)),queue=new R.EventQueue(true);
+  try{
+    world.timestep=STEP;world.numSolverIterations=6;world.maxCcdSubsteps=4;
+    world.createCollider(R.ColliderDesc.cuboid(3000,1,3000).setTranslation(0,-1,0));world.step();
+    const arena={map:'bench',world,queue,time:0,types:new Map(),objects:[],
+      start:()=>({pos:new V(),angle:0}),beforeStep(){this.time+=STEP;}};
+    const car=new Vehicle(plan,arena);
+    const drive=(ticks,input={},emit=()=>{})=>{
+      for(let i=0;i<ticks;i++)car.step(input,(kind,data)=>{
+        assert.notEqual(kind,'invalid');emit(kind,data);
+      });
+    };
+    near(car.mass,measure(plan).mass,.0001);
+    return test(car,drive,arena);
+  }finally{queue.free();world.free();}
+}
+
+assert.deepEqual(Object.values(PARTS).map(p=>[p.mass,p.hp]),[
+  [2.4,160],[3.2,999],[2.8,185],[2.4,140],[.7,75],[3.2,310],
+  [2.8,175],[2,165],[1.5,95],[1.1,105],[2,165],[4.4,135]]);
+for(const [index,{parts}] of PRESETS.entries()){
+  assert.ok(connected(parts)&&validPlan(parts));
+  const m=measure(parts);
+  assert.ok(Math.abs(m.frontWeightRatio-.5)<.12);
+  assert.equal(m.totalHp,parts.reduce((s,p)=>s+PARTS[p.type].hp,0));
+  if(index===1||index===4){
+    assert.equal(m.batteries,1);assert.equal(m.maxEnergy,240);
+    assert.ok(parts.some(p=>p.type==='battery'&&!p.x&&!p.z));
+  }
+}
+
+// 1. Replace the two jets with equal-mass timber. All wheel-only runs use
+// exactly the same gearing and all four start from rest on the same floor.
+const base=PRESETS[0].parts.map(p=>p.type==='thruster'?{...p,type:'frame'}:p);
+const moto=PRESETS[5].parts;
+const loadedMoto=[...moto,...[-2,-1,0,1].map(z=>part('battery',0,2,z))];
+for(const plan of [base,[...base,...packs],moto,loadedMoto]){
+  bench(plan,(c,drive)=>{
+    drive(240);drive(1,{throttle:1});
+    const rear=c.tires.filter(n=>!n.front);
+    for(const n of c.tires)near(n.force.dot(n.tangent),n.moto?235:170,.1);
+    near(c.rearDrive,rear.reduce((sum,n)=>sum+n.force.dot(n.tangent),0)/c.mass);
+    if(c.moto){
+      c.reset();drive(120,{throttle:1,pitch:1});
+      const pitch=Math.atan2(c.forward.y,c.up.y)*180/Math.PI;
+      console.log('motorcycle kg / 1 s pitch / contacts',round(c.mass),round(pitch),c.contacts);
+      assert.ok(c.batteries?pitch<10&&c.contacts===2:pitch>15&&c.contacts===1);
+    }
+  });
+}
+const results=[[],packs,[...packs,...pair('wheel',0,0,2)],[...packs,...pair('thruster',3)]]
+  .map(extra=>bench([...base,...extra],(c,drive)=>{
+    drive(240);
+    const sag=c.tires.reduce((s,n)=>s+n.compression,0)/c.wheels;
+    const start=c.pos.z;
+    drive(360,{throttle:1,boost:!!c.thrust});
+    assert.equal(c.debris.length,0);
+    return {kg:c.mass,speed:c.speed,distance:start-c.pos.z,sag};
+  }));
+const [light,heavy,six,jet]=results;
+near(heavy.kg-light.kg,17.6,.0001);
+for(const key of ['speed','distance']){
+  assert.ok(heavy[key]<=light[key]*.82);
+  assert.ok(six[key]>heavy[key]*1.1&&jet[key]>heavy[key]*1.25);
+}
+assert.ok(heavy.sag>light.sag&&six.sag<heavy.sag);
+console.log('3 s · kg / m/s / m / static sag m',results.map(r=>Object.values(r).map(round)),
+  'speed & distance loss %',[1-heavy.speed/light.speed,1-heavy.distance/light.distance].map(x=>round(x*100)));
+const glide=[[],packs].map(extra=>bench([...PRESETS[4].parts,...extra],(c,drive)=>{
+  c.rb.setTranslation(new V(0,45,0),true);c.rb.setLinvel(new V(0,0,-36),true);
+  c.read();c.air=.5;drive(1);
+  assert.ok(!c.contacts&&c.liftRatio>0);
+  return {kg:c.mass,N:c.aeroLift,ratio:c.liftRatio};
+}));
+near(glide[0].N,glide[1].N);
+near(glide[0].ratio/glide[1].ratio,glide[1].kg/glide[0].kg);
+assert.ok(glide[0].ratio>glide[1].ratio);
+console.log('36 m/s · wing kg / lift N / lift:weight',glide.map(r=>Object.values(r).map(round)));
+
+// 2. Only the longitudinal station of the same three cells changes.
+const axlePlan=[...platform,...[-2,2].flatMap(z=>[part('frame',0,0,z),part('stabilizer',0,1,z)])];
+const weighted=z=>[...axlePlan,...[-1,0,1].map(x=>part('battery',x,2,z))];
+const distribution=[-2,0,2].map(z=>{
+  const plan=weighted(z);
+  assert.ok(connected(plan));
+  return bench(plan,(c,drive)=>{
+    drive(240);
+    const mean=(front,key)=>c.tires.filter(n=>n.front===front).reduce((s,n)=>s+n[key],0)/2;
+    const pitch=Math.atan2(c.forward.y,c.up.y)*180/Math.PI;
+    const front=mean(true,'compression'),rear=mean(false,'compression');
+    const f=mean(true,'normalLoad'),r=mean(false,'normalLoad');
+    near(2*(f+r),c.mass*GRAVITY,1);
+    for(const n of c.tires)near(n.loadRatio,n.normalLoad/(10*GRAVITY));
+    const ratio=c.frontWeightRatio;
+    if(z)assert.match(c.weightAdvice,z<0?/车头偏重/:/车尾偏重/);
+    c.rb.setLinvel(new V(0,0,-24),true);c.read();
+    drive(56,{turn:.6,throttle:1});
+    return {ratio,front,rear,pitch,f,r,yaw:Math.abs(c.omega.y)};
+  });
+});
+const [nose,mid,tail]=distribution;
+assert.ok(nose.front-nose.rear>=.08&&nose.pitch< -2&&nose.ratio>.6);
+assert.ok(tail.rear-tail.front>=.08&&tail.pitch>2&&tail.ratio<.4);
+near(mid.front,mid.rear,.001);near(mid.pitch,0,.1);near(mid.ratio,.5);
+assert.ok(nose.yaw<mid.yaw*.85);
+console.log('front share / sag front & rear m / pitch deg / wheel loads N / turn rad/s',
+  distribution.map(r=>Object.values(r).map(round)));
+const ramp=new Arena();
+try{
+  const pitches=[-2,0,2].map(z=>{
+    const c=new Vehicle(weighted(z),ramp);
+    for(let i=0;i<1200&&c.s<78;i++)c.step({throttle:1});
+    assert.ok(c.s>=78&&c.air>0&&!c.contacts&&!c.debris.length);
+    const pitch=Math.atan2(c.forward.y,c.up.y)*180/Math.PI;
+    c.dispose();return pitch;
+  });
+  assert.ok(pitches[0]+1<pitches[1]&&pitches[1]+1<pitches[2]);
+  console.log('first ramp · pitch at 78 m, front / centre / aft',pitches.map(round));
+}finally{ramp.free();}
+
+// 3. Real barriers, contact events and CCD. A narrow fixture isolates the
+// centre part. Keep mass equal by moving the same guard to the opposite end.
+const crashBase=[...platform,part('stabilizer',0,1,1),part('frame',0,0,2)];
+function wallTest(plan,test,kind='wall'){
+  return bench(plan,(c,drive,a)=>{
+    const wall=a.world.createCollider(R.ColliderDesc.cuboid(.39,4,.5).setTranslation(0,2,-4));
+    a.types.set(wall.handle,{kind});
+    const events=[];
+    const strike=speed=>{
+      c.rb.setRotation(new Quaternion(),true);c.rb.setTranslation(new V(0,1.06,0),true);
+      c.rb.setAngvel(new V(),true);c.rb.setLinvel(new V(),true);c.read();drive(180);
+      events.length=0;
+      c.rb.setLinvel(new V(0,0,-speed),true);c.read();
+      drive(36,{},(t,d)=>events.push({t,...d}));
+      const collision=events.find(e=>e.t==='impact');
+      assert.ok(collision,'missing contact event');
+      return collision;
+    };
+    return test(c,strike,events,drive);
+  });
+}
+const target=(type='frame',guard=false,...extra)=>[...crashBase,part('bumper',1,0,guard?-2:2),
+  ...extra,part(type,0,0,-2)];
+wallTest(target(),(c,strike)=>{
+  strike(8);
+  assert.ok(c.integrity===1&&c.nodes.every(n=>n.hp===n.maxHp)&&!c.debris.length);
+  c.fragile=false;strike(43);
+  assert.ok(c.integrity===1&&!c.debris.length);
+});
+// High tangential velocity alone must never turn a scrape into a heavy hit.
+bench(target(),(c,drive,a)=>{
+  drive(240);
+  a.world.createCollider(R.ColliderDesc.cuboid(100,2,.5).setTranslation(0,2,-4));
+  c.rb.setLinvel(new V(28,0,-8),true);c.read();
+  let peak=0;
+  drive(36,{},(t,d)=>{if(t==='impact')peak=Math.max(peak,d.vClose);});
+  assert.ok(peak>7&&peak<9.5&&c.integrity===1&&!c.debris.length);
+});
+// Drop an unsprung frame so the floor, not a tyre, absorbs the impact.
+for(const speed of [14,22]){
+  bench([part('frame',0,0,0),part('seat',0,1,0)],(c,drive)=>{
+    c.rb.setLinvel(new V(0,-speed,0),true);c.read();
+    let contact;
+    drive(12,{},(t,d)=>{if(t==='impact')contact??=d;});
+    assert.equal(contact.kind,'ground');near(contact.vClose,speed,1);
+    assert.equal(c.integrity<1,speed>16);
+    assert.ok(c.nodes.every(n=>n.p.type!=='seat'||n.hp===999));
+  });
+}
+const medium=55/3.6;
+const crash=[target(),target('frame',false,...packs,...pair('battery',-1,2),...pair('battery',1,2)),
+  target('frame',true),target('bumper')].map(plan=>wallTest(plan,(c,strike,events)=>{
+    const n=c.nodes.at(-1),guard=c.nodes[crashBase.length];
+    const {vClose,index}=strike(medium);
+    assert.equal(index,n.index);near(vClose,medium,.45);
+    assert.ok(n.hp>0&&n.hp<n.maxHp&&c.integrity<1&&!c.debris.length);
+    assert.equal(events.filter(e=>e.t==='damage'&&e.index===index).length,1);
+    assert.ok(c.nodes.every(k=>k===n||k===guard||k.hp===k.maxHp));
+    assert.equal(c.worstPart.index,n.index);
+    const loss=n.maxHp-n.hp,share=guard.maxHp-guard.hp;
+    near(c.integrity,1-(loss+share)/c.initialHp);
+    return {kg:c.mass,loss,share,vClose};
+  }));
+const [plain,loaded,guarded,bumper]=crash;
+assert.ok(plain.loss>=30&&plain.loss<55&&loaded.loss>plain.loss*1.3);
+near(guarded.loss/plain.loss,.58,.015);near(guarded.share/plain.loss,.30,.015);
+near(bumper.loss/plain.loss,.52,.025);
+console.log('wall 8 m/s, invulnerable 43 m/s: 0 HP · 55 km/h kg / local HP lost / guard HP lost / closing m/s',
+  crash.map(r=>Object.values(r).map(round)));
+
+// A moving hammer can damage a stationary car. Its pre-impact closing speed
+// must survive the solver's restitution impulse. Verify the 5.5 m/s threshold.
+for(const speed of [5,16]){
+  bench(target(),(c,drive,a)=>{
+    drive(240);
+    const rb=a.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0,1,-4));
+    const col=a.world.createCollider(R.ColliderDesc.cuboid(.38,2,.4),rb);
+    a.types.set(col.handle,{rb,kind:'hammer'});
+    let closing;
+    for(let i=1;i<=60&&closing===undefined;i++){
+      rb.setNextKinematicTranslation(new V(0,1,-4+speed*STEP*i));
+      drive(1,{},(t,d)=>{if(t==='impact')closing=d.vClose;});
+    }
+    near(closing,speed,.1);
+    assert.equal(c.integrity<1,speed>5.5);
+  });
+}
+for(const type of ['frame','battery','wheel']){
+  wallTest(target(type),(c,strike,events,drive)=>{
+    const n=c.nodes.at(-1),mass=c.mass,center=c.center.clone(),inertia=c.inertia.clone();
+    const wheels=c.wheels,capacity=c.maxEnergy,model=makeCar(c.plan);
+    try{
+      strike(medium);assert.ok(n.hp>0&&n.hp<n.maxHp&&!c.debris.length);
+      strike(42);
+      assert.equal(n.hp,0);assert.equal(c.debris.length,1);assert.equal(c.debris[0].n,n);
+      assert.ok(c.debris[0].rb.isDynamic()&&c.debris[0].rb.linvel().z!==0);
+      assert.ok(!c.nodes.includes(n)&&events.some(e=>e.t==='break'&&e.part===type));
+      near(c.mass,mass-PARTS[type].mass,.0001);
+      assert.ok(c.center.distanceTo(center)>.02&&c.inertia.distanceTo(inertia)>1);
+      assert.equal(c.wheels,wheels-Number(type==='wheel'));assert.equal(c.tires.length,c.wheels);
+      near(c.integrity,1-n.maxHp/c.initialHp);
+      c.sync(model,STEP);
+      if(type==='battery'){
+        assert.equal(capacity,240);assert.equal(c.maxEnergy,100);assert.equal(c.rechargeRate,18);
+        assert.equal(c.batteries,0);near(c.charge,100);near(c.energy,1);
+        const broken=events.filter(e=>e.t==='battery_break');
+        assert.equal(broken.length,1);assert.equal(broken[0].maxEnergy,100);
+        assert.ok(model.children[n.index].userData.cells.every(o=>!o.material.emissiveIntensity));
+        const fx=new Particles(new Scene());
+        fx.batteryBreak(broken[0].pos);fx.update(STEP);
+        assert.ok(fx.mesh.count>0&&fx.pool.some(a=>a.kind==='bolt'&&a.life>0));
+        fx.clear();assert.equal(fx.mesh.count,0);
+      }
+      c.reset();c.sync(model,STEP);
+      assert.ok(!c.debris.length&&c.integrity===1&&!c.worstPart&&c.nodes.every(o=>!o.damage&&o.hp===o.maxHp));
+      near(c.mass,mass);assert.equal(c.maxEnergy,capacity);near(c.charge,capacity);
+      console.log(type,'detached, recomputed, repaired · kg / Wh',round(mass),capacity);
+    }finally{disposeTree(model);}
+  });
+}
+
+// The hit flash, burn, smoke and reset operate on one assembly, without
+// duplicating its mesh or modifying a second frame that uses the same finish.
+wallTest(target(),(c,strike,events,drive)=>{
+  const rig=makeCar(c.plan),fx=new Particles(new Scene());
+  try{
+    const n=c.nodes.at(-1),mesh=rig.children[n.index].children[0];
+    const other=rig.children[0].children[0].material;
+    const original=mesh.material.color.clone(),geometry=mesh.geometry;
+    assert.notEqual(mesh.material,other);
+    strike(23);assert.ok(n.damage>.55&&n.damage<1);
+    c.sync(rig,STEP);assert.ok(mesh.material.color.g<original.g);
+    assert.ok(other.color.equals(original)&&mesh.geometry===geometry);
+    fx.trail(c);fx.update(STEP);assert.ok(fx.pool.some(a=>a.kind==='soot'&&a.life>0));
+    c.reset();c.sync(rig,STEP);
+    assert.ok(mesh.material.color.equals(original)&&mesh.material.emissive.r===0);
+    const fresh=c.nodes.at(-1);
+    c.rb.setLinvel(new V(0,0,-medium),true);c.read();
+    for(let i=0;i<30&&!fresh.hitTimer;i++)drive(1);
+    near(fresh.hitTimer,.14);c.sync(rig,STEP);
+    assert.ok(mesh.material.emissive.r>1&&other.emissive.r===0);
+    drive(30);c.sync(rig,STEP);near(mesh.material.emissive.r,0);
+  }finally{disposeTree(rig);}
+});
+const bike=[...PRESETS[5].parts,part('battery',0,1,2)];
+bench(bike,(c,drive)=>{
+  const rig=makeCar(bike),pack=rig.children.at(-1),cells=pack.userData.cells;
+  try{
+    assert.ok(pack.scale.x<1&&cells.length===4&&new Set(cells.map(o=>o.material)).size===4);
+    for(const [ratio,count] of [[1,4],[.5,2],[.1,1],[0,0]]){
+      c.energy=ratio;c.sync(rig,STEP);near(c.charge,ratio*240);
+      assert.equal(cells.filter(o=>o.material.emissiveIntensity>0).length,count);
+      const {r,g}=cells[0].material.emissive;
+      if(ratio===1)assert.ok(g>r);
+      if(ratio===.1)assert.ok(r>g);
+    }
+    c.reset();drive(1);c.sync(rig,STEP);assert.ok(cells.every(o=>o.material.emissiveIntensity>1));
+  }finally{disposeTree(rig);}
+});
+console.log('Kinematic impact, per-part materials, flash, smoke, arcs, narrow battery and R reset OK');
+
+// 4. Measure until depletion, independent of the workshop estimate.
+function endurance(jets,batteries){
+  const engines=jets===1?[part('thruster',0,0,2)]:[...pair('thruster',2),...pair('thruster',2,0,2)].slice(0,jets);
+  const plan=[...platform,part('stabilizer',0,1,1),...engines,...pair('battery',0,1).slice(0,batteries)];
+  return bench(plan,(c,drive)=>{
+    const cap=100+140*batteries,rate=18+16*batteries;
+    assert.equal(c.maxEnergy,cap);assert.equal(c.rechargeRate,rate);
+    drive(120,{boost:true});
+    const used=cap-c.charge;near(used,295*jets*.052);
+    let ticks=120;
+    while(c.charge>0&&ticks<2400){
+      drive(1,{boost:true});ticks++;
+      assert.ok(c.boost&&c.energy>=0&&c.energy<=1);near(c.energy,c.charge/cap);
+    }
+    assert.equal(c.charge,0);near(ticks*STEP,c.boostSeconds,STEP);
+    drive(120);near(c.charge,rate);
+    c.powers.energy=c.arena.time+1;drive(100,{boost:true});
+    assert.ok(c.boost&&c.charge===cap&&c.energy===1);
+    return {jets,batteries,cap,used,seconds:ticks*STEP,rate};
+  });
+}
+const power=[[1,0],[1,1],[2,0],[2,1],[4,0],[4,2]].map(args=>endurance(...args));
+near(power[2].used/power[0].used,2);near(power[4].used/power[0].used,4);
+assert.ok(power[4].seconds<2.2&&power[5].seconds>5.5);
+assert.ok(power[1].seconds>2*power[0].seconds&&power[3].seconds>2*power[2].seconds);
+near(measure([...platform,part('thruster',0,0,2,0,1)]).drainRate,860*.052);
+console.log('jets / packs / capacity / drain per s / seconds / regen per s',power.map(r=>Object.values(r).map(round)));
+console.log('V8 physics OK');

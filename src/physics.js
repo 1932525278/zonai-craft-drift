@@ -1,8 +1,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import RAPIER from '../vendor/rapier.mjs';
-import {CAR,interact} from './interactions.js';
+import {CAR,DEBRIS,interact} from './interactions.js';
 import * as trials from './trials.js';
-import { PARTS,isWheel,moveWheel,exhaust,yaw,Y,thrustOf } from './parts.js';
+import { PARTS,isWheel,moveWheel,exhaust,yaw,Y,thrustOf,restoreFinish,syncFinish } from './parts.js';
 import { Arena,GRAVITY,STEP } from './arena.js';
 import { SUSPENSION,axles,suspension } from './suspension.js';
 import { aeroBalance,aeroNode,aerodynamics } from './aero.js';
@@ -13,16 +13,31 @@ const V=THREE.Vector3, Q=THREE.Quaternion, R=RAPIER, clamp=THREE.MathUtils.clamp
 const socket=p=>new V(p.x,p.y+(p.type==='balloon' ? 0.475:0),p.z);
 const location=p=>new V(p.x,p.y,p.z);
 const empty=()=>{};
+const ENERGY_PER_NEWTON=.052;
+const hazards=new Set(['hammer','boulder','arm','sweep','shear','pin']);
+const motion=new WeakMap();
+function velocityAt(state,point){
+  return new V().subVectors(point,state.pos).cross(state.omega).negate().add(state.incoming);
+}
 
 // Blueprint preview uses exactly the centres and masses supplied to Rapier.
 export function measure(plan){
-  let mass=0,wheels=0,lift=0,thrust=0,bumpers=0,gyros=0,springs=0;
+  let mass=0,wheels=0,lift=0,thrust=0,bumpers=0,gyros=0,springs=0,batteries=0,totalHp=0;
   const center=new V(),net=new V(),moment=new V(),axle=new V();
+  const forward=new V(0,0,-1).applyAxisAngle(Y,yaw(plan.find(p=>p.type==='seat')));
+  const right=forward.clone().cross(Y);
+  let front=-Infinity,rear=Infinity;
   const tires=[];
   for(const p of plan){
     const spec=PARTS[p.type];
+    totalHp+=spec.hp;
     mass+=spec.mass;center.addScaledVector(socket(p),spec.mass);
-    if(isWheel(p)){wheels++;axle.add(location(p));tires.push(p.x);}
+    if(isWheel(p)){
+      const v=location(p),z=v.dot(forward);
+      wheels++;axle.add(v);tires.push(v.dot(right));
+      front=Math.max(front,z);rear=Math.min(rear,z);
+    }
+    if(p.type==='battery')batteries++;
     if(p.type==='bumper')bumpers++;
     if(p.type==='stabilizer')gyros++;
     if(p.type==='spring')springs++;
@@ -33,11 +48,21 @@ export function measure(plan){
   for(const p of plan)if(p.type==='thruster')
     moment.addScaledVector(location(p).sub(center).cross(exhaust(p)),-thrustOf(p));
   axle.divideScalar(wheels||1);
+  const frontWeightRatio=front-rear>.01?clamp((center.dot(forward)-rear)/(front-rear),0,1):.5;
+  // Static load estimate for the workshop only. Share on the outermost
+  // axles is referenced to the driver's heading, even for rotated seats.
+  const ratedKg=mass*(1+Math.abs(2*frontWeightRatio-1))/(wheels||1);
+  const loadRating=!wheels?'无悬架':ratedKg<8?'轻盈':ratedKg<14?'均衡':ratedKg<20?'偏重':'过载触底';
+  const weightAdvice=frontWeightRatio>.60?'车头偏重 · 前悬下压':frontWeightRatio<.40?'车尾偏重 · 易翘头':'';
+  const maxEnergy=PARTS.seat.capacity+batteries*PARTS.battery.capacity;
+  const rechargeRate=PARTS.seat.recharge+batteries*PARTS.battery.recharge;
+  const drainRate=thrust*ENERGY_PER_NEWTON,boostSeconds=drainRate?maxEnergy/drainRate:0;
   const offset=center.clone().sub(axle),high=offset.y>.53||Math.max(...tires)-Math.min(...tires)<1;
   const balance=!wheels?'无轮 · 靠喷射移动':!gyros&&high?'易侧翻 · 建议装不倒翁':
-    Math.abs(offset.x)>.35?'重心偏'+(offset.x>0?'右':'左'):Math.abs(offset.z)>.56?'重心偏'+(offset.z>0?'后':'前'):
-    gyros?'陀螺平衡已启用':'重心平衡';
-  return {...aeroBalance(plan,center),mass,center,wheels,lift,thrust,bumpers,gyros,springs,balance,net,moment};
+    Math.abs(offset.dot(right))>.35?'重心偏'+(offset.dot(right)>0?'右':'左'):weightAdvice||
+    (gyros?'陀螺平衡已启用':'重心平衡');
+  return {...aeroBalance(plan,center),mass,center,wheels,lift,thrust,bumpers,gyros,springs,balance,net,moment,
+    frontWeightRatio,weightAdvice,loadRating,totalHp,batteries,maxEnergy,rechargeRate,drainRate,boostSeconds};
 }
 function cuboid(p){
   const {size,mass}=PARTS[p.type];
@@ -48,10 +73,14 @@ function node(p,index,vehicle){
   const base=location(p),col=vehicle.world.createCollider(cuboid(p)
     .setTranslation(...socket(p).toArray()).setRotation(new Q().setFromAxisAngle(Y,yaw(p)))
     .setCollisionGroups(CAR).setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(5),vehicle.rb);
+  const maxHp=PARTS[p.type].hp;
   return {p,index,col,base,aero:aeroNode(p),wheel:isWheel(p),moto:p.type==='moto_wheel',nozzle:p.type==='thruster'?exhaust(p):null,
+    maxHp,hp:maxHp,damage:0,hitTimer:0,hitFlash:0,
     world:new V(),normal:new V(),point:new V(),contact:false,spin:0,travel:0,steer:0};
 }
 export class Vehicle{
+  get energy(){return this.maxEnergy?clamp(this.charge/this.maxEnergy,0,1):0;}
+  set energy(ratio){this.charge=clamp(ratio,0,1)*this.maxEnergy;}
   constructor(plan,arena=new Arena(),cp=0,tune='balanced'){
     this.tune=typeof tune==='string'?SUSPENSION[tune]||SUSPENSION.balanced:tune;
     this.arena=arena;this.world=arena.world;this.plan=plan;
@@ -77,7 +106,7 @@ export class Vehicle{
     const {pos,angle,bank}=this.arena.start(cp);
     this.dispose();this.cp=cp;this.s=this.arena.map==='parkour'?CHECKS[cp]:this.arena.map==='trials'?trials.CHECKS[cp]:cp;this.baseHeight=pos.y;
     // Preload narrow tyres at spawn so their suspension rays start on the road.
-    const sag=Math.min(.13,GRAVITY/this.tune.k);
+    const sag=Math.min(.13,10*GRAVITY/this.tune.k);
     const clearance=Math.max(...this.plan.map(p=>(isWheel(p)?this.tune.rest+(p.type==='moto_wheel'?.09-.025-sag:0):.52)-p.y));
     this.q.setFromAxisAngle(Y,angle-this.seatYaw);
     if(bank){
@@ -91,6 +120,8 @@ export class Vehicle{
       .setTranslation(pos.x,pos.y+clearance+.025,pos.z).setRotation(this.q)
       .setCanSleep(false).setAngularDamping(.36).setLinearDamping(.018));
     this.nodes=this.plan.map((p,i)=>node(p,i,this));
+    this.initialHp=this.nodes.reduce((sum,n)=>sum+(n.p.type==='seat'?0:n.maxHp),0);
+    this.hits=new Map();
     this.recalculate();
     // A buoyant design needs tyre contact to engage the bank's run-up pads.
     if(this.lift>this.mass*GRAVITY&&this.arena.map==='parkour'&&[...LOOPS,...WALLS].some(l=>l.s>this.s&&l.s-this.s<165))this.float=false;
@@ -98,23 +129,41 @@ export class Vehicle{
     this.wind=new V();this.powers={};this.shield=false;this.repel=new WeakMap();
     this.steer=0;this.energy=1;this.cooling=false;this.cooldown=0;this.springHeld=false;
     this.grounded=this.boost=this.drifting=false;this.air=0;this.jumpStart=null;
-    this.padTime=0;this.lastPad=null;this.breakDelay=0;this.contacts=0;this.lean=0;this.leanAngle=this.weightShift=0;
-    this.aoa=this.stall=this.liftRatio=this.aeroDrag=0;
+    this.padTime=0;this.lastPad=null;this.contacts=0;this.lean=0;this.leanAngle=this.weightShift=0;
+    this.nextWarning=0;
+    this.aoa=this.stall=this.liftRatio=this.aeroLift=this.aeroDrag=0;
     this.read();
   }
   recalculate(){
+    // Cells discharge in parallel. A detached module carries its own charge.
+    const remaining=this.energy;
     this.rb.recomputeMassPropertiesFromColliders();
     Object.assign(this,measure(this.nodes.map(n=>n.p)));
+    this.energy=remaining;
     this.mass=this.rb.mass();this.center.copy(this.rb.localCom());
     this.inertia=new V().copy(this.rb.principalInertia());
     this.axes=new Q().copy(this.rb.principalInertiaLocalFrame());
     axles(this);
+    this.contacts=this.tires.filter(n=>n.contact).length;
+    if(!this.thrust)this.boost=false;
     this.byHandle=new Map();
     for(const n of this.nodes){
       n.front=n.base.clone().sub(this.center).dot(this.localFront)>.05;
       this.byHandle.set(n.col.handle,n);
       this.arena.types.set(n.col.handle,{kind:'car',owner:this});
     }
+    this.updateHealth();
+  }
+  updateHealth(){
+    let hp=0,worst=null;
+    for(const n of this.nodes){
+      if(n.p.type==='seat')continue;
+      hp+=n.hp;
+      if(n.damage>(worst?.damage??0))worst=n;
+    }
+    this.integrity=this.initialHp?clamp(hp/this.initialHp,0,1):1;
+    this.worstPart=worst?{index:worst.index,name:PARTS[worst.p.type].name,
+      percent:Math.ceil(100*worst.hp/worst.maxHp)}:null;
   }
   read(){
     const {rb,q}=this;
@@ -144,15 +193,18 @@ export class Vehicle{
       const load=this.weightShift;
       if(this.contacts){
         const tug=Math.max(0,pitch-prevShift)*clamp(this.rearDrive/10+this.speed/18,0,1);
-        let pitchTorque=load*(load>0?.17:.24)*this.mass*GRAVITY;
+        // Moving over the bars restores front contact on steep grades.
+        // Limit the rider's reach even on a long, heavily loaded chassis.
+        const shift=load>0?.46*load:.62*Math.tanh(4*load);
+        let pitchTorque=shift*this.mass*GRAVITY;
         if(this.rearDrive>0){
-          const gear=clamp(1.15-this.speed/44,.32,1.15);
-          // Tyre forces already transfer load under neutral acceleration.
-          // Only leaning back and the brief pull add leverage.
-          const pull=clamp(.25+.13*this.speed,.25,3);
-          pitchTorque+=this.rearDrive*this.mass*gear*(.64*Math.max(0,load)+pull*tug);
+          // Low gear supplies reaction torque. The initial tug transfers
+          // wheel momentum only while the rider is shifting backwards.
+          const gear=clamp(1-(this.speed/14)**2,.16,1);
+          const pull=.4+2*clamp(this.speed-4,0,12);
+          pitchTorque+=this.rearDrive*this.mass*(gear*4.05*Math.max(0,load)+pull*tug);
         }else if(this.rearDrive<0){
-          pitchTorque+=this.rearDrive*this.mass*.68;
+          pitchTorque+=this.rearDrive*this.mass*(throttle<0?.95:.68);
         }
         if(boost&&this.rearDrive>=0&&load>0){
           pitchTorque+=load*.28*this.mass*GRAVITY;
@@ -161,7 +213,7 @@ export class Vehicle{
         this.rb.addTorque(rAxis.multiplyScalar(pitchTorque),true);
       }else if(this.air>.06&&!this.col){
         // Mid-air: subtle rear-wheel inertia (rev=nose up, brake=nose down) + rider tuck.
-        const airTorque=(throttle*2.1+load*3.6-pitchRate*8)*this.mass;
+        const airTorque=(throttle*1.8+load*3.6-pitchRate*8)*this.mass;
         this.rb.addTorque(rAxis.multiplyScalar(airTorque),true);
       }
       // Stabilizer on a motorcycle controls ROLL (lateral balance & cornering lean) ONLY.
@@ -198,10 +250,11 @@ export class Vehicle{
     const response=Math.min(2.2,Math.sqrt(this.gyros||.42));
     const {smoothstep}=THREE.MathUtils;
     const flying=this.col?smoothstep(this.air,.12,.28)*smoothstep(this.speed,9,14):0;
-    const catchRoll=this.narrow?1:smoothstep(error.length(),.16,.36);
+    const catchRoll=this.narrow?1:smoothstep(error.length(),.24,.4);
     const follow=this.contacts?smoothstep(1-lastTarget.dot(target),.000002,.000065):0;
     const rescue=Math.max(follow,catchRoll,this.col?0:smoothstep(this.air,.04,.18));
-    const accel=error.multiplyScalar((8+337*rescue)*response)
+    const stiffness=this.contacts&&!this.narrow?.15:8;
+    const accel=error.multiplyScalar((stiffness+337*rescue)*response)
       .addScaledVector(derivative,(3+28*rescue)*Math.sqrt(response)).multiplyScalar(1-flying);
     const frame=this.q.clone().multiply(this.axes);
     accel.clampLength(0,185*response).applyQuaternion(frame.clone().invert()).multiply(this.inertia).applyQuaternion(frame);
@@ -234,11 +287,16 @@ export class Vehicle{
     const {rb,arena,vel,up,forward,pos}=this;
     const {turn=0,throttle=0}=input;
     rb.resetForces(false);rb.resetTorques(false);
-    this.cooldown=Math.max(0,this.cooldown-STEP);this.breakDelay-=STEP;this.padTime-=STEP;
+    this.cooldown=Math.max(0,this.cooldown-STEP);this.padTime-=STEP;
     this.steer+=(turn-this.steer)*(1-Math.exp(-STEP*10));
+    if(this.lift&&typeof input.float==='boolean')this.float=input.float;
     interact(this,emit);
-    this.boost=!!(input.boost&&this.thrust&&!this.cooling&&this.energy>0);
-    this.energy=this.powers.energy>arena.time?1:clamp(this.energy+STEP*(this.boost?-.196:.32*(input.recharge??1)),0,1);
+    const infinite=this.powers.energy>arena.time;
+    this.boost=!!(input.boost&&this.thrust&&(infinite||!this.cooling&&this.charge>0));
+    // A partial last tick may only deliver the impulse paid for by the pack.
+    const power=infinite?1:this.boost?Math.min(1,this.charge/(STEP*this.drainRate)):0;
+    this.charge=infinite?this.maxEnergy:clamp(this.charge+STEP*(this.boost?-this.drainRate:
+      this.rechargeRate*(input.recharge??1)),0,this.maxEnergy);
     if(!this.energy)this.cooling=true;
     if(this.energy>.24||!input.boost)this.cooling=false;
     this.drifting=!!(input.drift&&this.grounded&&this.speed>4&&this.wheels);
@@ -257,10 +315,12 @@ export class Vehicle{
     this.guide(turn);
     aerodynamics(this,input);
     for(const n of this.nodes){
+      if(n.hitTimer>0)n.hitTimer=Math.max(0,n.hitTimer-STEP);
+      if(n.hitFlash>0)n.hitFlash=Math.max(0,n.hitFlash-STEP*6);
       if(n.nozzle&&this.boost){
         const axis=n.nozzle.clone().applyQuaternion(this.q);
         const tip=n.world.clone().addScaledVector(axis,n.p.pitch===2 ? 0.38:.49);
-        rb.addForceAtPoint(axis.multiplyScalar(-thrustOf(n.p)),tip,true);
+        rb.addForceAtPoint(axis.multiplyScalar(-thrustOf(n.p)*power),tip,true);
       }
       if(n.p.type==='balloon'&&this.float){
         const top=n.world.clone().addScaledVector(up,1.15),v=rb.velocityAtPoint(top);
@@ -313,14 +373,22 @@ export class Vehicle{
     }
     this.oldSpeed=vel.dot(forward);
     (this.incoming??=new V()).copy(vel);
-    this.support=false;this.stress=this.slam=0;this.hit=null;
+    this.support=false;
   }
   finishStep(emit=empty){
     const {vel,forward,pos,oldSpeed}=this;
     this.read();
     this.s=this.arena.map==='parkour'?progress(pos,this.s):this.arena.map==='trials'?trials.progress(pos,this.s):-pos.z;
     this.lean+=.09*(clamp((vel.dot(forward)-oldSpeed)*.49,-.23,.23)-this.lean);
-    if(this.hit&&!this.shield&&this.fragile&&this.breakDelay<=0&&(this.stress>1||this.slam>this.mass*24))this.breakPart(this.hit,emit);
+    if(this.hits.size){
+      for(const [n,amount] of this.hits){
+        n.hp=Math.max(0,n.hp-amount);
+        n.damage=1-n.hp/n.maxHp;n.hitFlash=1;n.hitTimer=.14;
+        if(n.hp>0)emit('damage',{part:n.p.type,index:n.index,hp:n.hp,maxHp:n.maxHp,pos:n.world.clone()});
+      }
+      for(const n of this.hits.keys())if(!n.hp)this.breakPart(n,emit);
+      this.hits.clear();this.updateHealth();
+    }
     const landed=!!this.contacts||this.support;
     if(!landed){
       if(this.grounded)this.jumpStart=pos.clone();
@@ -341,11 +409,28 @@ export class Vehicle{
     const {arena,byHandle,incoming}=this;
     const a=e.collider1(),b=e.collider2(),n=byHandle.get(a)||byHandle.get(b);
     if(!n)return;
-    const other=arena.types.get(n.col.handle===a?b:a);
+    const handle=n.col.handle===a?b:a,other=arena.types.get(handle);
     const impulse=e.totalForceMagnitude()*STEP;
-    const kind=other?.kind??'ground';
-    if(!other||kind==='bridge')this.support=true;
+    const normal=new V().copy(e.maxForceDirection()).normalize();
+    const collider=this.world.getCollider(handle);
+    // Mesh roads include vertical, banked and inverted sections. An unlabelled
+    // rigid barrier hit face-on is a wall, even when it has no Arena record.
+    const road=collider?.shapeType()===R.ShapeType.TriMesh||Math.abs(normal.y)>.65;
+    const kind=other?.kind??(road?'ground':'wall');
+    const landing=kind==='ground'||kind==='bridge';
+    if(landing)this.support=true;
     if(this.shield)return;
+    const rb=other?.rb??collider?.parent();
+    const pos=n.world.clone();
+    if(collider)this.world.contactPair(n.col,collider,m=>{
+      if(m.numSolverContacts())pos.copy(m.solverContactPoint(0));
+    });
+    let vClose=Math.abs(incoming.dot(normal));
+    if(rb&&!rb.isFixed()){
+      const state=other?.owner??(rb.isDynamic()?motion.get(rb):null);
+      const velocity=state?velocityAt(state,pos):rb.velocityAtPoint(pos);
+      vClose=Math.abs(velocityAt(this,pos).sub(velocity).dot(normal));
+    }
     if(kind==='box'&&!other.hit){
       other.hit=true;emit('box',new V().copy(other.rb.translation()));
       const offset=new V().copy(other.rb.translation()).sub(this.pos).dot(this.right);
@@ -354,32 +439,39 @@ export class Vehicle{
       other.rb.applyImpulse(impulse,true);
       this.rb.applyImpulse(impulse.negate(),true);
     }
-    if(impulse>1&&other)emit('impact',{kind,impulse,index:n.index});
-    const protection=this.nodes.some(k=>k.p.type==='bumper'&&k.base.distanceToSquared(n.base)<=2.1);
-    const dangerous=['arm','hammer','boulder','slider','shear','pin','wall','funnel','island'].includes(kind);
-    // CCD can concentrate a full landing into a single substep. Require
-    // severe closing speed as well as stress for road and deck impacts.
-    if(!dangerous&&(kind==='box'||Math.abs(incoming.dot(e.maxForceDirection()))<26))return;
-    if(!dangerous)this.slam+=impulse;
-    const stress=impulse/(this.mass*(kind==='boulder'?8.5:dangerous?3.75:13.5)*(protection?1.85:1));
-    if(stress>this.stress){this.stress=stress;this.hit=n;}
+    if(impulse>1&&(!landing||vClose>8))emit('impact',{kind,impulse,index:n.index,pos,vClose});
+    if(!this.fragile||n.hitTimer>0||n.p.type==='seat'||kind==='box')return;
+    const heavy=hazards.has(kind),threshold=landing?16:heavy?5.5:9.5;
+    if(vClose<=threshold)return;
+    const massFactor=clamp(Math.sqrt(this.mass/36),.72,1.95);
+    const hazardMult=landing?1:heavy?1.5:kind==='car'?1.1:2.08;
+    const rawDmg=Math.pow(vClose-threshold,1.48)*hazardMult*massFactor*1.15;
+    // Multiple manifolds and CCD substeps from one blow count once per part.
+    const record=(part,amount)=>{
+      if(!part.hitTimer&&amount>(this.hits.get(part)??0))this.hits.set(part,amount);
+    };
+    if(n.p.type==='bumper')record(n,rawDmg*.52);
+    else{
+      const guard=this.nodes.find(k=>k.p.type==='bumper'&&k.base.distanceToSquared(n.base)<=2.25);
+      record(n,rawDmg*(guard?.58:1));
+      if(guard)record(guard,rawDmg*.30);
+    }
   }
-  breakPart(hit,emit){
-    const candidates=this.nodes.filter(n=>n.p.type!=='seat');
-    if(!candidates.length)return;
-    const stress=n=>n.base.distanceToSquared(hit.base)-.2*n.base.distanceTo(this.center);
-    const n=candidates.sort((a,b)=>stress(a)-stress(b))[0];
+  breakPart(n,emit=empty){
+    if(!this.fragile||n.hp>0||n.p.type==='seat'||!this.nodes.includes(n))return;
     const p=new V().copy(n.col.translation()),q=n.col.rotation();
     const v=new V().copy(this.rb.velocityAtPoint(p)).addScaledVector(p.clone().sub(this.pos).normalize(),5).addScaledVector(Y,3.5);
     const rb=this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...p.toArray()).setRotation(q)
       .setLinvel(...v.toArray()).setAngvel(this.omega.clone().add(new V(3,6,-5))).setCcdEnabled(true));
-    this.world.createCollider(cuboid(n.p).setRestitution(.35),rb);
+    this.world.createCollider(cuboid(n.p).setRestitution(.35).setCollisionGroups(DEBRIS),rb);
     this.debris.push({rb,n});
     this.arena.types.delete(n.col.handle);
     this.world.removeCollider(n.col,true);
     this.nodes.splice(this.nodes.indexOf(n),1);
-    this.recalculate();this.read();this.breakDelay=.24;
-    emit('break',{part:n.p.type,pos:p});
+    this.recalculate();this.read();
+    const info={part:n.p.type,index:n.index,pos:p,maxEnergy:this.maxEnergy};
+    emit('break',info);
+    if(n.p.type==='battery')emit('battery_break',info);
   }
   sync(car,dt){
     car.quaternion.copy(this.q);car.position.copy(this.origin);
@@ -402,6 +494,7 @@ export class Vehicle{
     }
     for(const n of this.nodes){
       const o=car.children[n.index],a=o.userData;
+      restoreFinish(o);
       o.position.copy(n.base);o.rotation.set(0,yaw(n.p),0);
       if(n.wheel){
         moveWheel(a,n.travel,n.loadRatio,n.steer,n.spin);
@@ -423,10 +516,12 @@ export class Vehicle{
       if(a.fan){
         a.fan.rotation.z+=dt*(this.boost?38:4);a.flame.visible=this.boost;a.flame.scale.y=.83+Math.random()*.34;
       }
+      syncFinish(o,n.damage,n.hitFlash,this.energy);
     }
     const inv=this.q.clone().invert();
     for(const {n,rb} of this.debris){
       const o=car.children[n.index];
+      restoreFinish(o);syncFinish(o,1,0,0);
       o.position.copy(rb.translation()).sub(this.origin).applyQuaternion(inv);
       o.quaternion.copy(rb.rotation()).premultiply(inv);
       if(n.p.type==='balloon')o.position.addScaledVector(Y.clone().applyQuaternion(o.quaternion),-.475);
@@ -441,6 +536,14 @@ export function simulate(arena,drivers){
   arena.beforeStep(drivers.map(d=>d.car));
   for(const {car,input,emit} of drivers){
     car.listener=emit;car.prepare(input,emit);
+  }
+  // Rapier reports contact forces after solving. Snapshot moving hazards
+  // before restitution reverses their closing velocity.
+  for(const {rb,active} of arena.objects??[]){
+    if(!active||!rb.isDynamic())continue;
+    let state=motion.get(rb);
+    if(!state)motion.set(rb,state={pos:new V(),incoming:new V(),omega:new V()});
+    state.pos.copy(rb.worldCom());state.incoming.copy(rb.linvel());state.omega.copy(rb.angvel());
   }
   arena.world.step(arena.queue);
   arena.queue.drainContactForceEvents(e=>{

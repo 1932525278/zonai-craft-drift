@@ -119,7 +119,7 @@ function resize(){
 }
 addEventListener('resize',resize);
 function state(next){
-  mode=next;keys.clear();jump=false;drag=null;accumulator=0;audio.drive(null);
+  mode=next;keys.clear();jump=false;control.float=undefined;drag=null;accumulator=0;audio.drive(null);
   ui.settings(map,fragile,save,run);ui.state(mode,save,run);
 }
 function clearCar(){
@@ -233,9 +233,10 @@ function action(act,value){
   else if(act==='resume')state('DRIVE');
   else if(act==='restart')launch(run.car.plan);
   else if(act==='reset'){
-    run.reset(true);tilt=pan=0;fx.clear();driveView(0,true);ui.show('已修复 · 返回检查点',970);
+    control.float=undefined;run.reset(true);tilt=pan=0;fx.clear();driveView(0,true);ui.show('已修复 · 返回检查点',970);
   }else if(act==='float'&&run?.car.lift){
-    run.car.float=!run.car.float;ui.show(run.car.float?'气球充气 · 空格推进':'气球收起 · 准备着陆',980);
+    control.float=!(control.float??run.car.float);
+    ui.show(control.float?'气球充气 · 空格推进':'气球收起 · 准备着陆',980);
   }else if(act==='touch')document.body.classList.toggle('touch');
   else if(act==='touchMode'){
     const next=value==='stick'||value==='pad'?value:(save.touchMode==='stick'?'pad':'stick');
@@ -266,6 +267,7 @@ addEventListener('keydown',e=>{
     else if(e.code==='Enter')action(run?.map===map?'continue':'go');
     else if(buildActions[e.code])action(buildActions[e.code]);
     else if(e.code==='Minus')action('part','moto_wheel');
+      else if(!e.ctrlKey&&(e.code==='Equal'||e.key==='='))action('part','battery');
     else if(/^Digit[0-9]$/.test(e.code))action('part',Object.keys(PARTS)[(Number(e.code.slice(-1))+9)%10]);
   }else if(e.code==='Enter')action('build');
 });
@@ -288,7 +290,22 @@ canvas.addEventListener('lostpointercapture',e=>{if(e.pointerId===drag)drag=null
 
 function event(type,data){
   const body=run.car;
-  if(type==='impact')return;
+  if(type==='impact'){
+    if(data.vClose>3)fx.burst('ember',data.pos,Math.min(30,Math.ceil(data.vClose)));
+    return;
+  }
+  if(type==='damage'){
+    if(run.time>=(body.nextWarning??0)){
+      body.nextWarning=run.time+.7;
+      ui.show(PARTS[data.part].name+' 受损 · 剩余 '+Math.ceil(100*data.hp/data.maxHp)+'%',970);
+    }
+    return;
+  }
+  if(type==='battery_break'){
+    fx.batteryBreak(data.pos);
+    ui.show('电池飞脱！容量降至 '+data.maxEnergy+' Wh · 按 R 修复',1650);
+    return;
+  }
   if(type==='duel'){ui.duel(data);return;}
   if(type==='respawn'){pan=tilt=0;driveView(0,true);return;}
   audio.play(type);
@@ -312,7 +329,10 @@ function event(type,data){
   else if(type==='pad')fx.burst('fire',body.pos,25,body.forward.clone().negate());
   else if(type==='spring'){fx.burst('break',body.pos,55);ui.show('弹射！',500);}
   else if(type==='break'){
-    fx.burst('break',data.pos,63);ui.show(PARTS[data.part].name+' 飞脱！按 R 修复',1300);
+    body.nextWarning=run.time+1.3;
+    if(data.part!=='battery'){
+      fx.burst('break',data.pos,63);ui.show(PARTS[data.part].name+' 飞脱！按 R 修复',1300);
+    }
   }else if(type==='checkpoint'){
     fx.burst('ring',body.pos,55);ui.show('检查点 '+data+'/'+run.total+' 已激活！',1200);
   }else if(type==='reef')ui.show('进入特技赛段 · 已收气球',1100);
@@ -340,7 +360,7 @@ function drive(dt){
   control.boost=keys.has('Space');control.drift=key('ShiftLeft','ShiftRight')>0;
   accumulator=Math.min(accumulator+dt,STEP*7);
   while(accumulator>=STEP&&!run.finished){
-    control.spring=jump;jump=false;run.tick(control,event);accumulator-=STEP;
+    control.spring=jump;jump=false;run.tick(control,event);control.float=undefined;accumulator-=STEP;
     if(!run.rescue)world.collect(run,event);
   }
   if(run.map==='coast'){

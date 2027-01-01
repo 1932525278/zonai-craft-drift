@@ -12,7 +12,7 @@ import {climb} from '../src/climber.js';
 
 const V=T.Vector3,round=n=>+n.toFixed(3),deg=a=>round(180*Math.asin(a)/Math.PI);
 const bike=PRESETS[5].parts,car=PRESETS[0].parts;
-assert.equal(PRESETS.length,6);assert.equal(Object.keys(PARTS).length,11);
+assert.equal(PRESETS.length,6);assert.equal(Object.keys(PARTS).length,12);
 assert.ok(connected(bike)&&roadworthy(bike)&&bike.every(p=>p.x===0));
 const next=workshopRolls(0),rolls=Array.from({length:50},next);
 const narrow=rolls.filter(m=>m.parts.some(p=>p.type==='moto_wheel'));

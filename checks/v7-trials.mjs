@@ -116,3 +116,43 @@ try{
   assert.ok(escort.finished&&escort.bots.every(bot=>bot.cp>=12&&Number.isFinite(bot.s)));
   console.log('two-rival finish, CP / rescues / station',escort.bots.map(b=>[b.cp,b.restarts,Math.round(b.s)]));
 }finally{escort.free();}
+
+// The other five garage builds use the same steering and pace controller.
+// Operate their installed equipment with the player's boost, spring,
+// balloon valve and elevator inputs. No start skips or alternate fixtures.
+function equipment(c){
+  const input=climb(c),s=c.s;
+  if(s>=1370&&s<1435&&c.speed<32)input.boost=true;
+  if(!c.narrow&&c.springs&&s>=1200&&s<1280){
+    input.spring=[1226,1266].some(x=>s>x-14&&s<x-11);
+    if(input.spring||c.air>.05)input.boost=c.speed<22;
+  }
+  if(c.lift)input.float=s>=1210&&s<1226||s>=1250&&s<1266||s>=1924&&s<1939;
+  // Use the lift for the rocket and the sliding bridge for the glider.
+  // The truck has enough clearance to drive across both without jumping.
+  if(!c.narrow&&s>=1050&&s<1200){
+    const jump=c.wings?s<1084:c.batteries>0&&s>1084;
+    input.spring=input.spring&&jump;
+  }
+  if(c.wings&&(s>450&&s<600||s>=1500&&s<1642||s>2020)){
+    input.spring=tower.fungi.some(x=>s>x&&s<x+1);
+    if(c.air>0){input.turn=0;input.pitch=-.8;}
+  }
+  if(c.wings&&s>1800&&s<1950&&c.air>0){input.turn=0;input.pitch=1;}
+  return input;
+}
+for(const {name,parts} of PRESETS.slice(0,5)){
+  const test=new Race(parts,'trials',true,'balanced',false,1324);
+  try{
+    const gates=[];
+    for(let tick=0;tick<240/STEP&&!test.finished&&!test.faults;tick++){
+      test.tick(equipment(test.car),(t,d)=>{
+        if(t==='checkpoint')gates.push(d);
+        assert.ok(!['break','battery_break','invalid'].includes(t),name+' '+t);
+      });
+    }
+    assert.ok(test.finished&&test.faults===0&&test.car.pos.y>=340,name+' stopped at '+test.car.s);
+    assert.deepEqual(gates,cp);
+    console.log(name,gates.length+'/14, faults',test.faults,test.time.toFixed(3)+'s',test.car.pos.y.toFixed(2)+'m');
+  }finally{test.free();}
+}

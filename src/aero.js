@@ -72,7 +72,7 @@ function foil(car,n,normal,area,incidence,primary){
     .addScaledVector(fwd,(-lift*w-drag*u)/speed);
   car.rb.addForceAtPoint(force,point,true);
   if(normal===car.up){
-    car.liftRatio+=lift*u/speed;
+    car.aeroLift+=lift*u/speed;
     car.aeroDrag+=drag;
     if(primary){
       car.aoa+=alpha*area;
@@ -103,7 +103,9 @@ function surfaces(car,n,flight,pitch,roll){
     const local=velocity.copy(car.rb.velocityAtPoint(point));
     if(car.wind)local.sub(car.wind);
     const flow=Math.atan2(-local.dot(car.up),Math.max(8,Math.abs(local.dot(fwd))));
-    const target=tail?(reversed?-.155:-.111):-.014;
+    // Above rated wheel speed, unload the spoiler progressively as the
+    // dampers approach their bump stops. The pilot retains full air trim.
+    const target=tail?(reversed?-.155:-.111)*(1-car.spoilerRelief):-.014;
     const incidence=(tail?TRIM:INCIDENCE)*forward;
     const ground=clamp(target-incidence-flow,-.42,.42)*(1-flight);
     const flap=bank+elevator+ground;
@@ -119,7 +121,13 @@ function surfaces(car,n,flight,pitch,roll){
 }
 
 export function aerodynamics(car,input){
-  car.aoa=car.stall=car.liftRatio=car.aeroDrag=car.sampleArea=0;
+  car.aoa=car.stall=car.aeroLift=car.aeroDrag=car.sampleArea=0;
+  car.spoilerRelief=0;
+  if(car.fins&&car.contacts&&car.speed>38){
+    let travel=0;
+    for(const n of car.tires)travel=Math.max(travel,n.compression/(car.tune.stroke+(n.moto?.09:0)));
+    car.spoilerRelief=smoothstep(car.speed,38,52)*smoothstep(travel,.6,.85);
+  }
   const flight=car.contacts?0:smoothstep(car.air,0,.15);
   const pitch=input.pitch??(input.throttle<0?1:input.throttle>0?-.19*smoothstep(car.air,.35,.67):0);
   for(const n of car.nodes){
@@ -149,5 +157,5 @@ export function aerodynamics(car,input){
     if(PARTS[p.type].area)surfaces(car,n,flight,pitch,car.steer);
   }
   car.aoa/=rad*(car.sampleArea||1);
-  car.liftRatio/=car.mass*GRAVITY;
+  car.liftRatio=car.aeroLift/(car.mass*GRAVITY);
 }
