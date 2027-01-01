@@ -598,7 +598,7 @@ export function makeWorld(scene){
       objects.crates.forEach((o,i)=>{
         const rb=run.arena.crates[i].rb;
         o.position.copy(rb.translation());o.quaternion.copy(rb.rotation());
-        o.visible=o.position.y>SEA-1;
+        o.visible=rb.isEnabled()&&o.position.y>SEA-1;
       });
     },
     collect(run,onHit){

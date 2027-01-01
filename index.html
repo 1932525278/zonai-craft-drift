@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="左纳乌怪车">
   <link rel="manifest" href="./manifest.webmanifest">
-  <title>左纳乌怪车工坊 V9 山地越野版</title>
+  <title>左纳乌怪车工坊 V10.0 武装战车版</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Ccircle cx='25' cy='25' r='25' fill='%23027064'/%3E%3Cpath d='M25 4 42 25 25 46 8 25Z' fill='%23ffcb45'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -44,7 +44,7 @@
           <use href="#star" x="49" y="74"/><use href="#star" x="817" y="152"/>
           <path fill="#ffdc64" stroke="#095444" stroke-width="4" d="M155 201 430 193 705 201 430 214Z"/>
           <path fill="#075749" stroke="#ffdc64" stroke-width="3" d="M244 188H616L603 204 608 223H252L257 204Z"/>
-          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="24" letter-spacing="2" font-weight="900">V9 山地越野版</text>
+          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="24" letter-spacing="2" font-weight="900">V10.0 武装战车版</text>
         </svg>
       </h1>
       <div class="launch"><div class="maps glass" aria-label="地图">
@@ -57,7 +57,10 @@
         <button class="hero primary" data-act="build"><i data-i="tools"></i>进入拼装车库</button>
         <button class="hero" data-act="quick"><i data-i="flag"></i>越野车直接出发</button>
       </div>
-      <button class="titleFs glass" data-act="fullscreen"><i data-i="expand"></i>全屏游玩</button>
+      <div class="titleOptions">
+        <button class="durability glass" data-act="durability" aria-pressed="true"></button>
+        <button class="titleFs glass" data-act="fullscreen"><i data-i="expand"></i>全屏游玩</button>
+      </div>
       </div>
     </section>
     <section id="build" hidden>
@@ -84,6 +87,7 @@
       </div>
       <aside class="panel" id="stats"></aside>
       <div class="shelf">
+        <div class="trayBar">
         <div id="tools" class="glass">
           <button data-act="place"><i data-i="plus"></i>放置</button>
           <button data-act="delete"><i data-i="trash"></i>删除</button>
@@ -92,7 +96,15 @@
           <button data-act="right" title="向右旋转"><i data-i="redo"></i><kbd>E</kbd></button>
           <button data-act="pitch" title="切换到推进器并调整喷射朝向"><i data-i="jet"></i><b id="pitch"></b><kbd>F</kbd></button>
         </div>
-        <div id="parts" role="group" aria-label="14 种拼装零件"></div>
+        <div id="categories" class="glass" role="group" aria-label="零件分类">
+          <button data-act="category" data-value="all" aria-pressed="true">全部</button>
+          <button data-act="category" data-value="base" aria-pressed="false">基础</button>
+          <button data-act="category" data-value="wheels" aria-pressed="false">轮胎</button>
+          <button data-act="category" data-value="aero" aria-pressed="false">气动</button>
+          <button data-act="category" data-value="combat" aria-pressed="false">武装</button>
+        </div>
+        </div>
+        <div id="parts" data-filter="all" role="group" aria-label="22 种拼装零件"></div>
       </div>
       <div class="buildhint glass">单击拼接 · 右键拆除 · 拖动环视 · 滚轮缩放</div>
     </section>
@@ -121,6 +133,7 @@
       </nav>
       <div class="orient"><button data-act="gyro">陀螺仪 关</button><button data-act="calibrate">校准水平</button><button data-act="sensitivity" title="切换陀螺仪灵敏度">标准</button></div>
       <div id="power" class="glass" hidden></div>
+      <div id="combat" class="glass" hidden></div>
       <div id="flight" class="glass" hidden></div>
       <div id="fuel" class="glass">
         <i data-i="bolt"></i><div id="energy" role="meter" aria-label="剩余电量" aria-valuemin="0" aria-valuemax="100"><span></span></div>
@@ -152,6 +165,7 @@
           </div>
         </div>
         <div class="touch-right">
+          <button id="fire" data-code="KeyF" hidden><i data-i="target"></i>开火</button>
           <button data-code="ShiftLeft">漂移</button>
           <button data-code="Space">喷射</button>
           <button data-code="KeyS">倒车</button>
@@ -199,6 +213,8 @@
         <p><b>补给</b>　过检查点或里程拱门满电。翠绿结晶回充 45%，20 秒刷新。金环回充 25%，加速带和氮气门回充 15%。问号箱开出无限电量时立刻充满，5 秒内所有零件免费用电。</p>
         <p><b>车损</b>　撞击会损伤碰撞位置的零件，保险杠可保护邻近零件。冒烟表示耐久低于 45%，耗尽会飞脱。按 R 回到检查点并修复，或在车库选择「坚固无损」。</p>
         <p><b>上路</b>　W / S 前进倒车，A / D 转向，Shift 漂移，空格喷射。E 弹射，G 收放气球。装上不倒翁可平衡车身，保留足够车速才能贴墙和倒挂。</p>
+        <p><b>武装</b>　选「武装战车」或打开「武装」。U / I / O 选三档火控，J / K / L / N / M 选激光、加农炮、火焰、冰霜或导弹。青绿锥体标示上下左右的搜索范围，Q / E 调整朝向。</p>
+        <p><b>交火</b>　驾驶时按住 F / J 或「开火」。武器装在火控旁会随头转动，分开装也能自动追踪。失去火控后按安装方向直射。停火不耗武装电量，松开油门、喷射与开火可回充。击落对手零件得 100 分，结霜后轮胎会打滑 2.5 秒。</p>
         <p><b>滑翔</b>　装 9 号滑翔翼和 0 号尾翼，搭配 7 号不倒翁可启用空中飞控增稳（松手自动改平、转弯防翻滚、喷射防后空翻）。S / ↓ 抬头，↑ 压头增速，A / D 柔和压弯，失速时先压头恢复空速再轻拉抬头。</p>
         <p><b>跑酷</b>　全程 11.2 公里，依次穿过 27 道青金拱门。暂停可选分段练习，练习不计纪录。黑黄箭牌指弯，红白箭牌提示发卡，提前收油再切线，E 弹过风车。剪刀门顶灯变绿时冲，变黄时准备收油。紫色桥面会左右倾斜，沿白线压稳。金桥中央加速，侧桥有风车。贴墙和回环前自动收球。</p>
         <p><b>攀登</b>　用减号选摩托窄胎。W 控油，↓ 后仰翘头，↑ 前压防翻。三连蘑菇前稳在 70～80 km/h，窄弯提前收油。按 E 跳过扫杆，等小闸门打开再过桥。</p>

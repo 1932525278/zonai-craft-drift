@@ -2,7 +2,9 @@ import {Vector3 as V,Quaternion,Matrix4,MathUtils} from '../vendor/three.module.
 import * as trials from './trials.js';
 import * as highland from './highland.js';
 import {climb} from './climber.js';
-import {PRESETS,copyPlan} from './presets.js';
+import {PRESETS,copyPlan,part} from './presets.js';
+import {PARTS} from './parts.js';
+import {acquire} from './weapons.js';
 import {Vehicle,STEP,GRAVITY} from './physics.js';
 import {randomCar,generator,TYPES} from './randomizer.js';
 import {section,at,widthAt,headingAt,LOOPS,WALLS,BEAMS,JUMPS,SLOPES,ROWS,HAMMER_R,angle,lateral,opening,SPRINT,CHECKS,gates,passed,LENGTH,TOTAL} from './track.js';
@@ -331,12 +333,34 @@ export function pilot(bot){
   return {turn,throttle,boost,drift,spring,pitch,recharge:1+.8*p.chase,draft:assist};
 }
 
+// A separate deterministic stream keeps tactical decisions out of the
+// checkpoint reward, chassis and racing-line random sequences.
+export function tacticalFire(bot,race){
+  const c=bot.car,t=race.time;
+  if(!c.weapons||!c.heads.length||bot.far||bot.delay||bot.time!=null||!c.rb.isEnabled())return false;
+  if(t<(bot.nextBurst??0))return false;
+  const random=bot.combatRandom??=generator(race.seed^(0x71b4+bot.id*997));
+  if(bot.burstEnd&&t>=bot.burstEnd-1e-8||!c.powered||c.energy<=.45){
+    if(bot.burstEnd){bot.nextBurst=t+2.4+random()*1.2;bot.burstEnd=0;}
+    return false;
+  }
+  const targets=race.bots.filter(b=>b!==bot&&!b.far&&!b.delay&&b.time==null).map(b=>b.car);
+  if(!race.rescue)targets.push(race.car);
+  const range=Math.min(65,Math.max(...c.guns.map(n=>PARTS[n.p.type].range)));
+  // Leave space for recoil and blast at bumper-to-bumper distances.
+  const eligible=c.heads.some(h=>acquire(c,h,targets,range,true)?.distance>5);
+  if(!eligible)return false;
+  if(!bot.burstEnd)bot.burstEnd=t+.7+random()*.4;
+  return true;
+}
 function rivalEvent(race,bot,type,data){
+  if(type==='destroy')bot.score=(bot.score||0)+100;
   if(type==='item'||type==='smash'||type==='cell'){
     bot.score=(bot.score||0)+(type==='smash'?150:data==='coins'?500:0);
     bot.pickup={kind:type==='cell'?'arc':data==='coins'?'ring':'sparks',time:race.time};
   }
-  if(['impact','break','invalid','item','smash','cell','depleted'].includes(type))race.onRivalEvent?.(bot,type,data);
+  if(['impact','break','invalid','item','smash','cell','depleted','cannon','missile','explosion','destroy','frozen','shield_hit','lock'].includes(type))
+    race.onRivalEvent?.(bot,type,data);
 }
 class Rival{
   constructor(race,id,model,name,jitter){
@@ -365,6 +389,7 @@ class Rival{
     c.rb.setTranslation(p,true);c.read();c.fragile=race.car.fragile;
     this.s=c.s=this.park?Math.max(0,CHECKS[this.cp]+z):-p.z;
     this.launched=race.arena.time;this.launchS=this.s;
+    this.nextBurst=race.time+2.4+this.id*.22;this.burstEnd=0;
     this.plan=this.gap=null;this.best=this.s;this.stuck=this.delay=this.crawl=0;this.far=false;
     this.pos=c.origin;this.q=c.q;
   }
@@ -452,6 +477,7 @@ class Rival{
     if(this.far){this.cruise(race);return;}
     this.car.fragile=race.car.fragile;
     this.controls=pilot(this);
+    this.controls.fire=tacticalFire(this,race);
     // Give repairs room on both sides. Before a bank, clear adjacent
     // lanes may accelerate immediately to reach the required entry speed.
     const ahead=race.car.s-this.s;
@@ -554,9 +580,14 @@ export function trailInput(car,lane=0,pace=1){
   return {throttle:v<speed?1:v>speed+1.5?-1:0,turn};
 }
 class TrailDriver{
-  constructor(race,id,name){
+  constructor(race,id,name,armed){
     this.id=id;this.name=name;this.cp=race.checkpoint;
-    const plan=PRESETS[id?0:2];
+    // A light, centred beam keeps the valley escort's recoil manageable
+    // on the rock shelves. Keep the heavy trail truck on its original tune.
+    const plan=id&&armed?{
+      name:'山谷激光巡航车',
+      parts:[...PRESETS[6].parts.filter(p=>p.y!==1||p.z!==-1),part('fire_30',0,1,-1),part('beam',0,1,-2)]
+    }:PRESETS[id?0:2];
     this.car=new Vehicle(plan.parts,race.arena,this.cp,race.car.tune);
     this.model=plan.name;this.lane=id?3.5:-5.3;this.restarts=0;
     this.spawn(true);
@@ -580,6 +611,7 @@ class TrailDriver{
     // Light all-terrain cruiser carries higher flat speed; heavy monster truck
     // runs slower on smooth flats yet claws steadily through mud and rocks.
     this.controls=trailInput(c,lane,this.id?1.08:.93);
+    this.controls.fire=tacticalFire(this,race);
     drivers.push({car:c,input:this.controls,emit:(t,d)=>rivalEvent(race,this,t,d)});
   }
   after(race){
@@ -600,7 +632,8 @@ class TrailDriver{
 export function fleet(race,seed){
   const rnd=generator(seed),pick=list=>list.splice(Math.floor(rnd()*list.length),1)[0];
   const types=TYPES.map((_,i)=>i),pool=[...names];
-  if(race.highland)return [0,1].map(i=>new TrailDriver(race,i,pick(pool)));
+  const escort=generator(seed^0x539c)()<2/3;
+  if(race.highland)return [0,1].map(i=>new TrailDriver(race,i,pick(pool),escort));
   if(race.trials)return [0,1].map(i=>new Climber(race,i,pick(pool),rnd));
   return Array.from({length:5},(_,i)=>new Rival(race,i,randomCar(Math.floor(rnd()*2**32),pick(types)),pick(pool),(rnd()-.5)*2.6));
 }

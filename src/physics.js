@@ -7,6 +7,7 @@ import { PARTS,isWheel,moveWheel,exhaust,yaw,Y,thrustOf,restoreFinish,syncFinish
 import { Arena,GRAVITY,STEP } from './arena.js';
 import { SUSPENSION,axles,sampleSuspension,suspension } from './suspension.js';
 import { aeroBalance,aeroNode,aerodynamics } from './aero.js';
+import {weaponStats,linkMounts,prepareWeapons,sustain,resolveWeapons,syncMount} from './weapons.js';
 import { pads,LOOPS,WALLS,section,progress,CHECKS } from './track.js';
 import { sampleWorldHeight } from './coast.js';
 export {GRAVITY,STEP};
@@ -52,7 +53,8 @@ export function measure(plan){
   for(const p of plan)if(p.type==='thruster')
     moment.addScaledVector(location(p).sub(center).cross(exhaust(p)),-thrustOf(p));
   axle.divideScalar(wheels||1);
-  const frontWeightRatio=front-rear>.01?clamp((center.dot(forward)-rear)/(front-rear),0,1):.5;
+  const wheelbase=Math.max(0,front-rear);
+  const frontWeightRatio=wheelbase>.01?clamp((center.dot(forward)-rear)/wheelbase,0,1):.5;
   // Static load estimate for the workshop only. Share on the outermost
   // axles is referenced to the driver's heading, even for rotated seats.
   const loadRatio=mass*(1+Math.abs(2*frontWeightRatio-1))/(ratedCapacity||1);
@@ -73,8 +75,8 @@ export function measure(plan){
   const balance=!wheels?'无轮 · 靠喷射移动':!gyros&&high?'易侧翻 · 建议装不倒翁':
     Math.abs(offset.dot(right))>.35?'重心偏'+(offset.dot(right)>0?'右':'左'):weightAdvice||
     (gyros?'陀螺平衡已启用':'重心平衡');
-  return {...aeroBalance(plan,center),mass,center,wheels,lift,thrust,bumpers,gyros,springs,balance,net,moment,
-    frontWeightRatio,weightAdvice,loadRating,maxRadius,wheelSpeed:wheelSpeed/(wheels||1),totalHp,batteries,maxEnergy,rechargeRate,weightFactor,
+  return {...aeroBalance(plan,center),...weaponStats(plan,maxEnergy),mass,center,wheels,lift,thrust,bumpers,gyros,springs,balance,net,moment,
+    wheelbase,frontWeightRatio,weightAdvice,loadRating,maxRadius,wheelSpeed:wheelSpeed/(wheels||1),totalHp,batteries,maxEnergy,rechargeRate,weightFactor,
     gyroW,balloonW,jetW,springCost,cruiseW,fullW,cruiseSeconds,boostSeconds,highPower};
 }
 function cuboid(p){
@@ -119,6 +121,7 @@ export class Vehicle{
     this.reset(cp);
   }
   dispose(){
+    if(this.arena.projectiles?.length)this.arena.projectiles=this.arena.projectiles.filter(s=>s.owner!==this);
     if(this.rb){
       for(const n of this.nodes)this.arena.types.delete(n.col.handle);
       this.world.removeRigidBody(this.rb);
@@ -152,6 +155,7 @@ export class Vehicle{
       .setTranslation(pos.x,pos.y+clearance,pos.z).setRotation(this.q)
       .setCanSleep(false).setAngularDamping(.36).setLinearDamping(.018));
     this.nodes=this.plan.map((p,i)=>node(p,i,this));
+    this.lock=null;this.firing=false;this.weaponW=this.nextAmmo=this.nextLock=this.nextShield=this.frostTime=0;
     this.initialHp=this.nodes.reduce((sum,n)=>sum+(n.p.type==='seat'?0:n.maxHp),0);
     this.hits=new Map();
     this.recalculate();
@@ -183,6 +187,7 @@ export class Vehicle{
     this.axes=new Q().copy(this.rb.principalInertiaLocalFrame());
     this.floorY=Math.min(...this.nodes.filter(n=>!n.wheel).map(n=>socket(n.p).y-PARTS[n.p.type].size[1]/2));
     axles(this);
+    linkMounts(this);
     this.contacts=this.tires.filter(n=>n.contact).length;
     if(!this.thrust)this.boost=false;
     this.byHandle=new Map();
@@ -231,22 +236,26 @@ export class Vehicle{
       const pitchRate=omega.dot(rAxis);
       const load=this.weightShift;
       if(this.contacts){
-        const tug=Math.max(0,pitch-prevShift)*clamp(this.rearDrive/10+this.speed/18,0,1);
+        // Rolling resistance can give positive rearDrive while the suspension settles.
+        // Blend in the powered pull over the first 0.1 g of forward traction.
+        const drive=throttle>0?THREE.MathUtils.smoothstep(this.rearDrive,0,.1*GRAVITY):0;
+        // Use the seat mass as a rider proxy. At rest the shift can consume
+        // at most 5% of the gravity moment about the rear axle.
+        const reach=.46;
+        const parked=Math.min(reach*PARTS.seat.mass/this.mass,.05*this.wheelbase*this.frontWeightRatio);
+        const backShift=THREE.MathUtils.lerp(parked,reach+(boost?.28:0),drive);
         // Moving over the bars restores front contact on steep grades.
-        // Limit the rider's reach even on a long, heavily loaded chassis.
-        const shift=load>0?.46*load:.62*Math.tanh(4*load);
+        const shift=load>0?backShift*load:.62*Math.tanh(4*load);
         let pitchTorque=shift*this.mass*GRAVITY;
-        if(this.rearDrive>0){
+        if(drive>0){
           // Low gear supplies reaction torque. The initial tug transfers
           // wheel momentum only while the rider is shifting backwards.
+          const tug=Math.max(0,pitch-prevShift)*clamp(this.rearDrive/10+this.speed/18,0,1);
           const gear=clamp(1-(this.speed/14)**2,.16,1);
           const pull=.4+2*clamp(this.speed-4,0,12);
           pitchTorque+=this.rearDrive*this.mass*(gear*4.32*Math.max(0,load)+pull*tug);
         }else if(this.rearDrive<0){
           pitchTorque+=this.rearDrive*this.mass*(throttle<0?.95:.68);
-        }
-        if(boost&&this.rearDrive>=0&&load>0){
-          pitchTorque+=load*.28*this.mass*GRAVITY;
         }
         pitchTorque-=pitchRate*14*this.mass;
         this.rb.addTorque(rAxis.multiplyScalar(pitchTorque),true);
@@ -364,13 +373,13 @@ export class Vehicle{
       this.powerW=this.maxEnergy*RESTART_LEVEL/RESTART_SECONDS;
       return 0;
     }
-    this.idleTicks=throttle||this.boost?0:this.idleTicks+1;
+    this.idleTicks=throttle||this.boost||this.firing?0:this.idleTicks+1;
     if(this.infinite){this.powerW=0;return 1;}
     // Unequal axle loads can leave a parked chassis pitched a few degrees
     // on a level road. Do not bill ordinary static suspension sag as tilt.
     const level=this.contacts>=2&&this.surface.y>.9998;
     const working=throttle||this.boost||this.speed>.1||this.omega.lengthSq()>.0025||this.up.y<(level?.995:.9998);
-    const load=wheelW+(this.boost?this.jetW:0)+(working?this.gyroW:0)+(this.inflated?this.balloonW:0);
+    const load=wheelW+(this.boost?this.jetW:0)+(working?this.gyroW:0)+(this.inflated?this.balloonW:0)+this.weaponW;
     const net=(this.idleTicks>IDLE_TICKS?this.rechargeRate:0)-load;
     this.powerW=clamp(net,-this.charge/STEP,(this.maxEnergy-this.charge)/STEP);
     return net<0?this.powerW/net:1;
@@ -402,6 +411,8 @@ export class Vehicle{
       this.idleTicks=0;
     }
     this.springHeld=!!input.spring;
+    if(this.frostTime>0)this.frostTime=this.frostTime<=STEP+1e-8?0:this.frostTime-STEP;
+    if(this.guns.length||this.heads.length)prepareWeapons(this,input.fire,emit);
     this.boost=!!(input.boost&&this.thrust&&this.powered);
     this.drifting=!!(input.drift&&this.grounded&&this.speed>4&&this.wheels);
     this.contacts=0;this.surface.setScalar(0);this.grip=1;
@@ -411,6 +422,7 @@ export class Vehicle{
     }
     const wheelW=sampleSuspension(this,throttle);
     const power=this.supply(throttle,wheelW);
+    if(this.firing)sustain(this,power);
     suspension(this,throttle,power);
     // Rival draft is a forward force at the centre of mass. No change to
     // tyre grip, suspension, air control or the player's thrust curve.
@@ -558,12 +570,46 @@ export class Vehicle{
     const record=(part,amount)=>{
       if(!part.hitTimer&&amount>(this.hits.get(part)??0))this.hits.set(part,amount);
     };
+    this.armour(n,rawDmg,record);
+  }
+  armour(n,rawDmg,record){
     if(n.p.type==='bumper')record(n,rawDmg*.52);
     else{
       const guard=this.nodes.find(k=>k.p.type==='bumper'&&k.base.distanceToSquared(n.base)<=2.25);
       record(n,rawDmg*(guard?.58:1));
       if(guard)record(guard,rawDmg*.30);
     }
+  }
+  applyWeaponDamage(n,dmg,impulseVec,impulsePos,kind,emit=empty){
+    if(!this.nodes.includes(n))return;
+    const now=this.arena.time;
+    if(this.powers.shield>now){
+      if(now>=(this.nextShield??0)){
+        emit('shield_hit',(impulsePos??n.world).clone());this.nextShield=now+.16;
+      }
+      return;
+    }
+    if(impulseVec){
+      this.rb.applyImpulseAtPoint(impulseVec,impulsePos??n.world,true);
+      this.read();
+    }
+    if(kind==='frost'){
+      if(!this.frostTime)emit('frozen',n.world.clone());
+      this.frostTime=2.5;
+    }
+    if(!this.fragile||n.p.type==='seat'||!(dmg>0))return;
+    const broken=[];
+    this.armour(n,dmg,(part,amount)=>{
+      part.hp=Math.max(0,part.hp-amount);
+      part.damage=1-part.hp/part.maxHp;
+      if(!part.hp)broken.push(part);
+      else if(now>=(part.nextReport??0)){
+        part.hitFlash=1;part.nextReport=now+.32;
+        emit('damage',{part:part.p.type,index:part.index,hp:part.hp,maxHp:part.maxHp,pos:part.world.clone()});
+      }
+    });
+    for(const part of broken)this.breakPart(part,emit);
+    this.updateHealth();
   }
   breakPart(n,emit=empty){
     if(!this.fragile||n.hp>0||n.p.type==='seat'||!this.nodes.includes(n))return;
@@ -604,6 +650,7 @@ export class Vehicle{
       const o=car.children[n.index],a=o.userData;
       restoreFinish(o);
       o.position.copy(n.base);o.rotation.set(0,yaw(n.p),0);
+      if(a.turret)syncMount(this,n,o);
       if(n.wheel){
         moveWheel(a,n.travel,n.loadRatio,n.steer,n.spin);
       }
@@ -624,7 +671,7 @@ export class Vehicle{
       if(a.fan){
         a.fan.rotation.z+=dt*(this.boost?38:4);a.flame.visible=this.boost;a.flame.scale.y=.83+Math.random()*.34;
       }
-      syncFinish(o,n.damage,n.hitFlash,this.energy);
+      syncFinish(o,n.damage,n.hitFlash,this.energy,this.frostTime);
     }
     const inv=this.q.clone().invert();
     for(const {n,rb} of this.debris){
@@ -642,9 +689,8 @@ export class Vehicle{
 // each contact while the event is valid, defer detachment until after draining.
 export function simulate(arena,drivers){
   arena.beforeStep(drivers.map(d=>d.car));
-  for(const {car,input,emit} of drivers){
-    car.listener=emit;car.prepare(input,emit);
-  }
+  for(const {car,emit} of drivers)car.listener=emit??empty;
+  for(const {car,input,emit} of drivers)car.prepare(input,emit);
   // Rapier reports contact forces after solving. Snapshot moving hazards
   // before restitution reverses their closing velocity.
   for(const {rb,active} of arena.objects??[]){
@@ -660,4 +706,5 @@ export function simulate(arena,drivers){
     if(b&&a!==b)b.impact(e,b.listener);
   });
   for(const {car,emit} of drivers)car.finishStep(emit);
+  resolveWeapons(arena,drivers);
 }

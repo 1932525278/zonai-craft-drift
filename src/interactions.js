@@ -39,9 +39,9 @@ export function installExtras(arena){
 export function brickPosition(o,i){
   return new V((i%4-1.5)*1.17,Math.floor(i/4)*.9+.45,0).applyQuaternion(o.q).add(o.p);
 }
-function smash(arena,o,car,emit){
+export function smash(arena,o,car,emit,remote=false){
   o.until=arena.time+20;o.hit=arena.time;o.col.setEnabled(false);
-  const v=car.vel.dot(o.f);
+  const v=remote?14:car.vel.dot(o.f);
   for(let i=0;i<12;i++){
     const p=brickPosition(o,i);
     const velocity=o.f.clone().multiplyScalar(v*(.62+.1*(i%3)))
@@ -52,7 +52,7 @@ function smash(arena,o,car,emit){
       .setFriction(.54).setCollisionGroups(DEBRIS),rb);
     o.blocks.push(rb);
   }
-  car.rb.applyImpulse(o.f.clone().multiplyScalar(-.105*v*car.mass),true);
+  if(!remote)car.rb.applyImpulse(o.f.clone().multiplyScalar(-.105*v*car.mass),true);
   emit('smash',o.p);
 }
 export function updateExtras(arena,cars){

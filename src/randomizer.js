@@ -125,10 +125,21 @@ function skeleton(type,rnd){
   }else if(coin())put('spring',0,1,-front);
   return plan;
 }
+// Roll equipment independently of the chassis. Keep the hardpoints on the
+// centre line so the old thrust and balance tests also apply to motorcycles.
+function arm(plan,random){
+  const choices=[['beam','fire_30'],['cannon','fire_90'],['flame','fire_180'],
+    ['frost','fire_90'],['missile','fire_30']];
+  const [weapon,head]=choices[Math.floor(random()*choices.length)];
+  const nose=plan.find(p=>p.type==='spring'&&p.z<0);
+  const z=nose?.z===-1?-2:-1;
+  plan.push(part(head,0,1,z),part(weapon,0,1,nose?.z===z-1?z-2:z-1));
+}
 export function randomCar(seed=Math.floor(Math.random()*2**32),type){
   const rnd=generator(seed);
   type??=Math.floor(rnd()*TYPES.length);
   if(!TYPES[type])throw new RangeError('未知车型');
+  const loadout=generator(seed^0x5eca1e),armed=loadout()<1/3;
   // Each archetype has a validated all-options configuration. Keep this
   // deterministic last candidate independent of the random stream.
   for(let i=0;i<=96;i++){
@@ -136,9 +147,14 @@ export function randomCar(seed=Math.floor(Math.random()*2**32),type){
     // Size the pack after all optional wheels, heaters and jets are known.
     // Replace the spine under the seat or its two neighbours symmetrically.
     const count=type=>parts.filter(p=>p.type===type).length;
-    const twin=type===4||count('monster_wheel')||parts.filter(isWheel).length>=6||count('thruster')>=3||count('balloon')>=2;
+    const equipped=armed&&i<96;
+    if(equipped)arm(parts,loadout);
+    const twin=equipped||type===4||count('monster_wheel')||parts.filter(isWheel).length>=6||count('thruster')>=3||count('balloon')>=2;
     for(const p of parts)if(p.type==='frame'&&!p.x&&!p.y&&Math.abs(p.z)===(twin?1:0))p.type='battery';
     if(!roadworthy(parts))continue;
+    // Extra nose armour plus weapons can bottom out the small landing
+    // gear and scrub too much speed at the crown of an inverted loop.
+    if(equipped&&count('small_wheel')&&measure(parts).mass>78)continue;
     if(type===3){
       const {center,col,wings}=measure(parts);
       if(center.z>.2||wings===4&&col.z-center.z>.4)continue;

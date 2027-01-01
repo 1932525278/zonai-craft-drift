@@ -14,6 +14,7 @@ export const clockText=seconds=>{
   return String(Math.floor(t/600)).padStart(2,'0')+':'+String(Math.floor(t/10)%60).padStart(2,'0')+'.'+t%10;
 };
 const paths={
+  target:'M12 1v6m0 10v6M1 12h6m10 0h6M12 4a8 8 0 1 1 0 16 8 8 0 1 1 0-16M12 11v2',
   summit:'M2 20 9 7l3 5 3-7 7 15z M6 13l3 2 2-2m2-2 3 1 2-1',
   cloud:'M6 19a5 5 0 1 1 1-10 6 6 0 0 1 12 2 4 4 0 0 1-1 8Z',
   island:'M2 20q4-3 10-2t10 2 M10 18q4-5 2-11M12 7Q7 2 3 8l9-1q-7 0-7 6l7-6q0-6 8-4L12 7q6-3 9 3Z',
@@ -42,6 +43,8 @@ const paths={
 };
 const icon=name=>'<svg viewBox="0 0 24 24" fill="'+(name==='bolt'?'currentColor':'none')+'" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[name]+'"/></svg>';
 const $=id=>document.getElementById(id);
+const category=key=>PARTS[key].wheel?'wheels':PARTS[key].weapon||PARTS[key].fcs?'combat':
+  ['thruster','balloon','wing','fin'].includes(key)?'aero':'base';
 function thumbnails(renderer){
   const scene=new THREE.Scene(),cam=new THREE.OrthographicCamera(-.94,.94,.94,-.94,.02,15);
   const sun=new THREE.DirectionalLight(0xfff4db,2.1);
@@ -53,6 +56,7 @@ function thumbnails(renderer){
     if(key==='wing'){o.scale.setScalar(.73);o.position.y=.075;}
     if(key==='fin')o.scale.setScalar(.88);
     if(key==='seat'||key==='bumper')o.rotation.y=-2.7;
+    if(spec.weapon||spec.fcs){o.rotation.y=-1.97;o.scale.setScalar(1.32);}
     if(spec.wheel&&key!=='moto_wheel'){
       o.scale.setScalar(.83/(spec.radius+.26));o.position.y=-.11;
     }
@@ -65,7 +69,10 @@ function thumbnails(renderer){
     btn.setAttribute('aria-label',spec.name);
     btn.setAttribute('aria-keyshortcuts',hotkey);
     btn.innerHTML='<img alt="" src="'+url+'"><b>'+spec.name+'</b><small>'+spec.desc+'</small><kbd>'+hotkey+'</kbd>';
-    btn.dataset.short=['车架','座椅','越野轮','推进器','气球','保险杠','不倒翁','弹簧','滑翔翼','尾翼','窄胎','电池','竞速轮','怪兽轮'][$('parts').childElementCount];
+    btn.dataset.category=category(key);
+    btn.dataset.short=['车架','座椅','越野轮','推进器','气球','保险杠','不倒翁','弹簧','滑翔翼','尾翼','窄胎','电池','竞速轮','怪兽轮',
+      '30° 火控','90° 火控','180° 火控','激光','加农炮','火焰','冰霜','追踪弹巢'][$('parts').childElementCount];
+    if(spec.weapon||spec.fcs)btn.title+=' · '+spec.range+' m · '+(spec.cost?spec.cost+' Wh / 发':spec.watts+' W');
     $('parts').append(btn);disposeTree(o);
   }
 }
@@ -83,10 +90,26 @@ export class UI{
     this.knobEl=$('stickKnob');
     PRESETS.forEach(({name},i)=>{
       const btn=document.createElement('button');btn.dataset.act='preset';btn.dataset.value=i;
-      btn.dataset.short=['越野车','火箭车','怪兽车','飞天艇','战机','攀登摩托'][i];btn.textContent=btn.title=name;$('presets').append(btn);
+      btn.dataset.short=['越野车','火箭车','怪兽车','飞天艇','战机','攀登摩托','武装战车'][i];
+      btn.dataset.compact=['越野','火箭','怪兽','飞艇','战机','摩托','武装'][i];
+      btn.textContent=btn.title=name;$('presets').append(btn);
     });
     this.stageMap=null;
     thumbnails(renderer);
+    this.category='all';
+    for(const btn of $('parts').children){
+      const key=btn.dataset.value;
+      if(!PARTS[key].fcs)continue;
+      btn.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')act('inspect',key);});
+      btn.addEventListener('pointerleave',()=>act('inspect'));
+      btn.addEventListener('focus',()=>act('inspect',key));
+      btn.addEventListener('blur',()=>act('inspect'));
+    }
+    for(const row of [$('parts'),$('presets')])row.addEventListener('wheel',e=>{
+      if(row.scrollWidth>row.clientWidth&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){
+        row.scrollLeft+=e.deltaY;e.preventDefault();
+      }
+    },{passive:false});
     const stats=$('stats');
     const narrow=matchMedia('(max-width: 760px), (max-height: 560px)');
     stats.classList.toggle('folded',narrow.matches);
@@ -275,6 +298,14 @@ export class UI{
         {boxShadow:'0 0 0 1px #bafffa4a',filter:'brightness(1)'}],{duration:520,easing:'ease-out'});
     }
   }
+  filter(value){
+    this.category=value;
+    for(const btn of $('categories').children)btn.setAttribute('aria-pressed',String(btn.dataset.value===value));
+    const tray=$('parts');
+    tray.dataset.filter=value;
+    for(const btn of tray.children)btn.hidden=value!=='all'&&btn.dataset.category!==value;
+    tray.scrollLeft=tray.scrollTop=0;
+  }
   updateBuilder(b){
     const m=measure(b.plan),ratio=m.thrust/(m.mass*GRAVITY),lift=m.lift/(m.mass*GRAVITY);
     const front=Math.round(100*m.frontWeightRatio);
@@ -289,6 +320,11 @@ export class UI{
       (m.weightAdvice?'<small class="caution">'+m.weightAdvice+'</small>':'');
     const advice=[m.balance===m.weightAdvice?'':m.balance,warning].filter(Boolean).join(' · ');
     const seconds=n=>Number.isFinite(n)?n.toFixed(1)+' 秒':'∞';
+    const fcs=m.angles.length?m.angles.map(deg=>deg+'° '+({30:'窄角',90:'广角',180:'全向'})[deg]).join(' / '):'无火控 · 固定直射';
+    const fire=m.weapons||m.angles.length?'<dl class="consumption fireStats">'+
+      '<dt>火控索敌</dt><dd>'+fcs+'</dd><dt>开火功耗</dt><dd>'+m.fireWatts+' W + '+m.pulseCost+' Wh</dd>'+
+      '<dt>连射续航</dt><dd>约 '+seconds(m.fireSeconds)+'</dd></dl>'+
+      (m.fireSeconds<2.5?'<small class="caution overload">火力高耗电 · 建议多装电池</small>':''):'';
     const consumption='<dl class="consumption" title="平路估算，气球充气，弹射单独计费">'+
       '<dt>巡航功耗</dt><dd>'+m.cruiseW.toFixed(1)+' W</dd>'+
       '<dt>巡航续航</dt><dd>'+seconds(m.cruiseSeconds)+'</dd>'+
@@ -297,7 +333,7 @@ export class UI{
       (m.highPower?'<small class="caution overload">功耗偏高 · 建议加装电池或精简耗电件</small>':'');
     $('stats').innerHTML='<strong>'+icon('game')+'车辆体检<em>'+b.plan.length+' 件</em></strong>'+
       rows.map(([k,val])=>'<div class="'+(k==='电量'||k==='驱动轮'?'group':'')+'">'+k+'<b>'+val+'</b></div>'+
-        (k==='前后配重'&&m.wheels?distribution:k==='滑行微充'?consumption:'')).join('')+
+        (k==='前后配重'?(m.wheels?distribution:'')+fire:k==='滑行微充'?consumption:'')).join('')+
       (advice?'<small>'+advice+'</small>':'');
     if(m.col){
       $('stats').insertAdjacentHTML('beforeend','<div class="centers"><b>质心</b><b>气动中心</b></div><small class="diagnosis">'+m.aeroAdvice+'</small>');
@@ -309,8 +345,9 @@ export class UI{
       const on=act==='part'?value===b.type&&b.tool==='place':act==='preset'?
         JSON.stringify(b.plan)===JSON.stringify(PRESETS[value].parts):act===b.tool;
       const selected=on&&!btn.classList.contains('active')&&act==='part';
+      if(selected&&btn.hidden)this.filter(category(value));
       btn.classList.toggle('active',on);btn.setAttribute('aria-pressed',on);
-      if(selected)btn.scrollIntoView({block:'nearest',inline:'nearest'});
+      if(selected||act==='preset'&&on)btn.scrollIntoView({block:'nearest',inline:'nearest'});
     }
   }
   instruments(body){
@@ -350,6 +387,16 @@ export class UI{
   }
   drive(body,run,save){
     this.instruments(body);
+    const combat=$('combat'),frozen=body.frostTime>0,lock=body.lock;
+    $('fire').hidden=!body.weapons;
+    combat.hidden=!body.weapons&&!frozen;
+    if(!combat.hidden){
+      combat.dataset.status=frozen?'ice':body.depleted?'empty':lock?'lock':body.firing?'active':'ready';
+      combat.textContent=frozen?'❄ 车身结霜打滑 · '+body.frostTime.toFixed(1)+' s':
+        body.depleted?'武装断电 · 回充中':lock?'🎯 锁定 '+lock.angle+'° · '+Math.round(lock.distance)+' m':
+        body.firing?(body.heads.length?'搜索目标 · 直射':'无火控 · 固定直射'):
+        '🔫 武装就绪 · '+(document.body.classList.contains('touch')?'按住开火':'F 开火');
+    }
     $('rank').textContent='第 '+run.player.rank+' / '+run.standings.length+' 名';
     $('mileage').textContent=(run.player.s/1000).toFixed(2)+' / '+(run.length/1000).toFixed(1)+' km';
     $('raceLine').firstElementChild.style.transform='scaleX('+Math.min(1,run.player.s/run.length)+')';

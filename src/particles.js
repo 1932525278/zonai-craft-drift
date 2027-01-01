@@ -2,6 +2,7 @@ import {PARTS,Y} from './parts.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 const schemes={
+  flame:[0xff5520,0xffc248,0xff8425],frost:[0x6cdbff,0xc2ffff,0xeffaff],
   mud:[0x301b0f,0xa76835,0x170e09],dust:[0xf1c48c,0xbd915e,0xe4b87b],spray:[0x9be9ff,0xd6fff9,0xffffff],
   sparks:[0x25fff2,0xffca32,0xff3b38],break:[0x0cffa7,0xafff55,0x38fffb],celebrate:[0xff5555,0xffce19,0x55ffef],
   fire:[0x62ffdd,0xfff8a3,0x1df5ce],smoke:[0xfffbe8,0xf6f5e2,0xd2ebe7],
@@ -16,17 +17,106 @@ export class Particles{
       new THREE.MeshBasicMaterial({vertexColors:false,transparent:true,opacity : 0.81,depthWrite:false}),this.pool.length);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.count=0;this.mesh.frustumCulled=false;
+    this.crystals=new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
+      new THREE.MeshBasicMaterial({transparent:true,opacity:.89,depthWrite:false,toneMapped:false}),this.pool.length);
+    this.crystals.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.crystals.frustumCulled=false;this.crystals.count=0;
     this.vapor=new THREE.InstancedMesh(new THREE.CylinderGeometry(.94,1,1,6,1,true),
       new THREE.MeshBasicMaterial({color:0xfaffff,transparent:true,opacity:.48,depthWrite:false}),240);
     this.vapor.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.vapor.frustumCulled=false;this.vapor.count=0;
     this.lines=Array.from({length:240},()=>({life:0,center:new THREE.Vector3(),q:new THREE.Quaternion()}));
     this.tip=new THREE.Vector3();this.head=0;
-    scene.add(this.mesh,this.vapor);
+    scene.add(this.mesh,this.vapor,this.crystals);
+    // Shared batches keep the number of draws independent of the gun count.
+    const batch=(geometry,color,opacity=1)=>{
+      const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshBasicMaterial({
+        color,transparent:opacity<1,opacity,depthWrite:opacity===1,toneMapped:false,
+        blending:opacity<1?THREE.AdditiveBlending:THREE.NormalBlending
+      }),96);
+      mesh.frustumCulled=false;mesh.count=0;mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      scene.add(mesh);return mesh;
+    };
+    this.combatMeshes={
+      beam:batch(new THREE.CylinderGeometry(.035,.035,1,6),0xc9fff1),
+      aura:batch(new THREE.CylinderGeometry(.139,.139,1,8),0x13ffc7,.35),
+      cannon:batch(new THREE.IcosahedronGeometry(.215,1),0xffce47),
+      missile:batch(new THREE.ConeGeometry(.15,.69,7),0x65ffde),
+      wave:batch(new THREE.TorusGeometry(1,.026,6,38),0xffc352,.9)
+    };
+    const diamond=this.diamond=new THREE.Group();
+    for(const [r,t,color,opacity] of [[1,.065,0x004d45,.83],[1,.032,0xa1ffdc,1]]){
+      const ring=new THREE.Mesh(new THREE.TorusGeometry(r,t,4,4),new THREE.MeshBasicMaterial({
+        color,transparent:true,opacity,depthWrite:false,depthTest:false,toneMapped:false}));
+      ring.renderOrder=opacity===1?11:10;diamond.add(ring);
+    }
+    diamond.visible=false;scene.add(diamond);this.waves=[];
   }
   clear(){
     this.pool.forEach(a=>a.life=0);this.lines.forEach(l=>l.life=0);
-    this.mesh.count=this.vapor.count=0;
+    this.mesh.count=this.vapor.count=this.crystals.count=0;
+    this.diamond.visible=false;this.waves.length=0;
+    for(const m of Object.values(this.combatMeshes))m.count=0;
+  }
+  explosion({pos,radius}){
+    this.waves.push({pos,radius,age:0});
+    this.burst('ember',pos,42);this.burst('sparks',pos,25);this.burst('soot',pos,9);
+  }
+  jet(ray,dt){
+    const {kind,dir,p,end}=ray,s=PARTS[kind],r=Math.random;
+    const length=end.distanceTo(p),spread=Math.tan(s.halfRad);
+    const amount=Math.floor(dt*290*this.density+r());
+    for(let i=0;i<amount;i++){
+      const a=this.pool[this.index++%this.pool.length];
+      a.kind=kind;a.c.setHex(schemes[kind][i%3]);a.p.copy(p);
+      a.size=(kind==='flame'?.36:.17)*(.55+.9*r());
+      a.v.randomDirection().projectOnPlane(dir).multiplyScalar(spread*r()).add(dir).multiplyScalar(44+12*r());
+      a.life=a.max=length/a.v.dot(dir)*(.55+.45*r());
+    }
+  }
+  combat(run,camera,dt){
+    const meshes=this.combatMeshes,o=this.dummy;
+    for(const m of Object.values(meshes))m.count=0;
+    const draw=(m,p,dir,x,y=x)=>{
+      if(m.count>=m.instanceMatrix.count)return;
+      o.position.copy(p);o.scale.set(x,y,x);
+      if(dir)o.quaternion.setFromUnitVectors(Y,dir);else o.quaternion.copy(camera.quaternion);
+      o.updateMatrix();m.setMatrixAt(m.count++,o.matrix);
+    };
+    const {arena,car}=run;
+    for(const c of arena.drivers??[]){
+      if(!c.rb?.isEnabled()||c.pos.distanceToSquared(camera.position)>150**2)continue;
+      if(c.frostTime>0){
+        const n=c.nodes[Math.floor(Math.random()*c.nodes.length)];
+        this.burst('frost',n.world,2);
+      }
+      for(const n of c.guns){
+        const ray=n.stream;
+        if(!ray)continue;
+        if(ray.kind==='beam'){
+          const mid=this.tip.lerpVectors(ray.p,ray.end,.5),length=ray.p.distanceTo(ray.end);
+          draw(meshes.beam,mid,ray.dir,1,length);draw(meshes.aura,mid,ray.dir,1,length);
+          if(ray.hit)this.burst('arc',ray.end,3);
+        }else this.jet(ray,dt);
+      }
+    }
+    for(const shot of arena.projectiles??[]){
+      const dir=this.dir.copy(shot.v).normalize();
+      draw(meshes[shot.kind],shot.p,dir,1);
+      this.burst(shot.kind==='missile'?'fire':'ember',shot.p,3,dir.negate());
+    }
+    for(const w of this.waves){
+      w.age+=dt;
+      draw(meshes.wave,w.pos,null,w.radius*(1-(1-w.age/.34)**2));
+    }
+    this.waves=this.waves.filter(w=>w.age<.34);
+    for(const m of Object.values(meshes))if(m.count)m.instanceMatrix.needsUpdate=true;
+    const lock=car.lock;
+    this.diamond.visible=!!lock&&!run.rescue;
+    if(lock){
+      this.diamond.position.copy(lock.point);this.diamond.quaternion.copy(camera.quaternion);
+      this.diamond.scale.setScalar(Math.max(.72,lock.distance*.033));
+    }
   }
   condensation(body,n){
     const hot=body.air>.06&&(body.speed>28||body.speed>16&&Math.abs(body.aoa)>12);
@@ -130,7 +220,7 @@ export class Particles{
     }
   }
   update(dt){
-    let i=0;
+    let i=0,ice=0;
     const o=this.dummy;
     for(const line of this.lines){
       if((line.life-=dt)<=0)continue;
@@ -143,17 +233,25 @@ export class Particles{
     for(const a of this.pool){
       if((a.life-=dt)<=0) continue;
       const smoke=a.kind==='smoke'||a.kind==='soot',bolt=a.kind==='bolt';
-      const s=a.size*(smoke?1.65-a.life/a.max:a.life/a.max);
-      if(!smoke&&!bolt)a.v.y-=dt*(a.kind==='star'?5:a.kind==='dust'?.9:a.kind==='spray'?20:13);
+      const plume=a.kind==='flame'||a.kind==='frost';
+      const s=a.size*(plume?.65+1.54*Math.sin(Math.PI*a.life/a.max):smoke?1.65-a.life/a.max:a.life/a.max);
+      if(!smoke&&!bolt)a.v.y-=dt*(plume?-2:a.kind==='star'?5:a.kind==='dust'?.9:a.kind==='spray'?20:13);
       if(!bolt)a.p.addScaledVector(a.v,dt);
       o.position.copy(a.p);
       o.rotation.set(a.life*8,i,a.life*4);
       const streak=a.kind==='star'||a.kind==='ember'||a.kind==='arc'||a.kind==='spray';
       if(streak||bolt)o.quaternion.setFromUnitVectors(Y,this.dir.copy(a.v).normalize());
-      o.scale.set(s,bolt?a.v.length()*.61:s*(a.kind==='spray'?2.65:streak?4:a.kind==='ring'||a.kind==='box'?2.44:1),s);
-      o.updateMatrix();this.mesh.setMatrixAt(i,o.matrix);this.mesh.setColorAt(i++,a.c);
+      o.scale.set(s,bolt?a.v.length()*.61:s*(a.kind==='spray'?2.65:streak?4:a.kind==='ring'||a.kind==='box'||a.kind==='frost'?2.44:1),s);
+      o.updateMatrix();
+      if(a.kind==='frost'){
+        this.crystals.setMatrixAt(ice,o.matrix);this.crystals.setColorAt(ice++,a.c);
+      }else{
+        this.mesh.setMatrixAt(i,o.matrix);this.mesh.setColorAt(i++,a.c);
+      }
     }
     this.mesh.count=i;this.mesh.instanceMatrix.needsUpdate=true;
     if(i) this.mesh.instanceColor.needsUpdate=true;
+    this.crystals.count=ice;
+    if(ice)this.crystals.instanceMatrix.needsUpdate=this.crystals.instanceColor.needsUpdate=true;
   }
 }

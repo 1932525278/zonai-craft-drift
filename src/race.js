@@ -79,6 +79,7 @@ export class Race{
     if(!this.rescue)drivers.push({car,input,emit:(t,d)=>{
       if(t==='item'&&d==='coins')this.score+=500;
       if(t==='smash')this.score+=150;
+      if(t==='destroy')this.score+=100;
       if(t==='land'){
         this.jump=Math.max(this.jump,d);
         this.score+=Math.round(d*5);

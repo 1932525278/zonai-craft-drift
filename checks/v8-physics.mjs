@@ -45,16 +45,17 @@ function bench(plan,test){
 
 assert.deepEqual(Object.values(PARTS).map(p=>[p.mass,p.hp]),[
   [2.4,160],[3.2,999],[3.8,215],[3,140],[.95,75],[3.2,310],
-  [3.3,175],[2.4,165],[1.5,95],[1.1,105],[2.2,165],[5.2,135],[1.9,145],[8.2,320]]);
+  [3.3,175],[2.4,165],[1.5,95],[1.1,105],[2.2,165],[5.2,135],[1.9,145],[8.2,320],
+  [3,150],[4,165],[5.2,185],[3.2,130],[4.8,175],[2.8,125],[2.8,125],[4.4,155]]);
 for(const [index,{parts}] of PRESETS.entries()){
   assert.ok(connected(parts)&&validPlan(parts));
   const m=measure(parts);
   const tires=parts.filter(isWheel);
-  assert.deepEqual(tires.map(p=>p.type),Array([4,4,4,3,4,2][index]).fill(
-    ['wheel','small_wheel','monster_wheel','small_wheel','small_wheel','moto_wheel'][index]));
+  assert.deepEqual(tires.map(p=>p.type),Array([4,4,4,3,4,2,4][index]).fill(
+    ['wheel','small_wheel','monster_wheel','small_wheel','small_wheel','moto_wheel','wheel'][index]));
   assert.deepEqual([m.thrust/295,m.gyros,m.springs,m.batteries,m.wings,m.fins,m.lift/225],[
     [2,1,1,1,0,0,0],[3,1,1,1,0,1,0],[2,1,1,2,0,0,0],
-    [2,1,0,1,0,0,4],[2,1,1,1,2,1,0],[2,1,1,0,0,0,0]][index]);
+    [2,1,0,1,0,0,4],[2,1,1,1,2,1,0],[2,1,1,0,0,0,0],[2,1,0,2,0,0,0]][index]);
   if(index===2){
     assert.ok(tires.every(p=>Math.abs(p.x)===2&&Math.abs(p.z)===2));
     assert.deepEqual(parts.filter(p=>p.type==='battery').map(p=>[p.x,p.y,p.z]),[[-1,0,0],[1,0,0]]);

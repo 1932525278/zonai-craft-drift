@@ -31,6 +31,11 @@ export const PRESETS = [
   {name:'疾风特技攀登摩托',parts:[
     ...spine,seat,gyro,part('moto_wheel',0,0,-2),part('moto_wheel',0,0,2),
     part('spring',0,1,-1),part('bumper',0,1,-2),part('thruster',0,0,3),part('thruster',0,1,3)
+  ]},
+  {name:'左纳乌武装战车',parts:[
+    ...spine,part('frame',0,0,-2),part('frame',0,0,2),seat,gyro,...wheels('wheel',1,2),
+    ...row('battery',[-1,1],0),...row('thruster',[-1,1],2,1),part('bumper',0,0,-3),
+    part('fire_90',0,1,-1),part('beam',-1,1,-1),part('cannon',1,1,-1)
   ]}
 ];
 export const copyPlan=plan=>plan.map(p=>({...p}));

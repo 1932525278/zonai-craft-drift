@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import R from '../vendor/rapier.mjs';
 import * as T from '../vendor/three.module.min.js';
-import {PRESETS} from '../src/presets.js';
-import {PARTS,makeCar,moveWheel,disposeTree} from '../src/parts.js';
+import {PRESETS,part} from '../src/presets.js';
+import {PARTS,makeCar,moveWheel,disposeTree,validPlan} from '../src/parts.js';
 import {Vehicle,STEP,GRAVITY,simulate} from '../src/physics.js';
 import {Race} from '../src/race.js';
 import {Arena} from '../src/arena.js';
@@ -12,7 +12,7 @@ import {climb} from '../src/climber.js';
 
 const V=T.Vector3,round=n=>+n.toFixed(3),deg=a=>round(180*Math.asin(a)/Math.PI);
 const bike=PRESETS[5].parts,car=PRESETS[0].parts;
-assert.equal(PRESETS.length,6);assert.equal(Object.keys(PARTS).length,14);
+assert.equal(PRESETS.length,7);assert.equal(Object.keys(PARTS).length,22);
 assert.ok(connected(bike)&&roadworthy(bike)&&bike.every(p=>p.x===0));
 const next=workshopRolls(0),rolls=Array.from({length:50},next);
 const narrow=rolls.filter(m=>m.parts.some(p=>p.type==='moto_wheel'));
@@ -55,6 +55,35 @@ for(const turn of [-1,1]){
   const lean=deg(-c.right.y);
   console.log('turn',turn,'lean deg',lean,'heading x',round(c.forward.x),'km/h',round(c.speed*3.6));
   assert.ok(turn*lean>=12&&turn*lean<=31&&turn*c.forward.x>.1&&c.contacts>0);
+  a.free();
+}
+// Settle the suspension before holding full backward lean at a standstill.
+// The short bike carries its second battery behind the rear axle.
+for(const [wheelbase,...cargo] of [
+  [3,part('battery',0,1,3)],
+  [4,part('battery',0,2,1)],
+  [3,part('battery',0,2,1),part('cannon',0,3,2)]
+]){
+  const plan=[
+    ...Array.from({length:wheelbase-1},(_,i)=>part('frame',0,0,1-i)),
+    part('seat',0,1,0),part('stabilizer',0,1,1),part('spring',0,1,2),
+    part('battery',0,2,2),...cargo,
+    part('moto_wheel',0,0,2-wheelbase),part('moto_wheel',0,0,2)
+  ];
+  assert.ok(validPlan(plan)&&connected(plan));
+  const a=bench(),c=new Vehicle(plan,a),front=c.tires.find(n=>n.front);
+  assert.ok(c.frontWeightRatio>.2&&c.frontWeightRatio<.4);
+  for(let i=0;i<2/STEP;i++)c.step();
+  let peak=0,minLoad=Infinity;
+  for(let i=0;i<2.5/STEP;i++){
+    c.step({throttle:0,pitch:1});
+    assert.equal(front.contact,true);
+    minLoad=Math.min(minLoad,front.normalLoad);
+    peak=Math.max(peak,Math.atan2(c.forward.y,c.up.y)*180/Math.PI);
+    assert.equal(Math.round(c.speed*3.6),0);
+  }
+  console.log('parked bike m / front share / min N / peak deg',wheelbase,round(c.frontWeightRatio),round(minLoad),round(peak));
+  assert.ok(minLoad>.5*c.frontWeightRatio*c.mass*GRAVITY&&peak<6);
   a.free();
 }
 // With no angle servo, forward weight transfer should bring a wheelie

@@ -55,7 +55,7 @@ let mode='TITLE',map='parkour',fragile=true,car,run,clock=0,accumulator=0,showti
 let pan=0,tilt=0,drag=null,jump=false,pausedDrawn=false,fireworks=0;
 const V=THREE.Vector3,Q=THREE.Quaternion;
 const eye=new V(),look=new V(),orbit=new Q(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const control={throttle:0,turn:0,drift:false,boost:false,spring:false};
+const control={throttle:0,turn:0,drift:false,boost:false,spring:false,fire:false};
 function titleView(){
   const wide=map==='highland'||map!=='trials'&&save.savedBlueprint.some(p=>p.type==='monster_wheel');
   const distance=Math.max(map==='trials'?8.68:map==='highland'?12.1:wide?11.7:9.2,(map==='highland'?10.9:wide?9.5:7.8)/camera.aspect);
@@ -136,6 +136,7 @@ function resize(){
 addEventListener('resize',resize);
 function state(next){
   mode=next;keys.clear();jump=false;control.float=undefined;drag=null;accumulator=0;audio.drive(null);
+  audio.scene(mode,map);
   ui.settings(map,fragile,save,run);ui.state(mode,save,run);
 }
 function clearCar(){
@@ -166,6 +167,11 @@ function launch(plan,continuing=false,start=0,practice=false){
     world.reset();
   }
   run.car.fragile=fragile;car=makeCar(plan);scene.add(car);
+  run.onRivalEvent=(bot,type,data)=>{
+    const dist=(data?.pos??bot.pos).distanceTo(run.car.pos);
+    if(dist>110)return;
+    combatEffect(type,data,bot.car,Math.min(.56,14/Math.max(1,dist)));
+  };
   state('DRIVE');run.car.sync(car,0);driveView(0,true);ui.drive(run.car,run,save);
   if(save.gyro&&!gyro.enabled&&!gyro.pending){
     if(window.DeviceOrientationEvent&&!window.DeviceOrientationEvent.requestPermission)gyro.toggle();
@@ -200,6 +206,7 @@ addEventListener('fullscreenchange',()=>{ui.fullscreen(isFullscreen());resize();
 addEventListener('webkitfullscreenchange',()=>{ui.fullscreen(isFullscreen());resize();});
 if(window.visualViewport)visualViewport.addEventListener('resize',resize);
 function action(act,value){
+  if(act==='inspect'){if(mode==='BUILD')builder.action(act,value);return;}
   if(act==='close'){help.hidden=true;return;}
   if(act==='closeFs'){fsTip.hidden=true;return;}
   if(!help.hidden||!fsTip.hidden)return;
@@ -214,6 +221,7 @@ function action(act,value){
   if(act==='spring'){jump=true;return;}
   if(act==='fullscreen'){audio.play('ui');toggleFullscreen();return;}
   audio.play('ui');
+  if(act==='category'&&mode==='BUILD'){ui.filter(value);return;}
   if(act==='help'){help.hidden=false;builder.hide();return;}
   if(act==='mute'){store('muted',!save.muted);audio.mute(save.muted);ui.sound(save.muted);return;}
   if(act==='suspension'&&Object.hasOwn(SUSPENSION,value)){
@@ -286,8 +294,14 @@ addEventListener('keydown',e=>{
     else if(buildActions[e.code])action(buildActions[e.code]);
     else if(!e.ctrlKey){
       const symbol={Minus:'-',Equal:'=',BracketLeft:'[',BracketRight:']'}[e.code];
-      const index=PART_KEYS.indexOf(symbol??(/^Digit[0-9]$/.test(e.code)?e.code.slice(-1):e.key));
-      if(index>=0)action('part',Object.keys(PARTS)[index]);
+      const index=PART_KEYS.indexOf(symbol??(/^(Digit[0-9]|Key[A-Z])$/.test(e.code)?e.code.slice(-1):e.key));
+      if(index>=0){
+        const value=Object.keys(PARTS)[index];
+        const button=document.querySelector('#parts [data-value="'+value+'"]');
+        if(button.hidden)ui.filter(button.dataset.category);
+        action('part',value);
+        button.scrollIntoView({block:'nearest',inline:'nearest'});
+      }
     }
   }else if(e.code==='Enter')action('build');
 });
@@ -297,6 +311,7 @@ addEventListener('blur',()=>{
   if(mode==='DRIVE')state('PAUSED');
 });
 addEventListener('pointerdown',()=>audio.unlock(),true);
+addEventListener('touchend',()=>audio.unlock(),{capture:true,passive:true});
 canvas.addEventListener('contextmenu',e=>e.preventDefault());
 canvas.addEventListener('pointerdown',e=>{
   if(mode!=='DRIVE')return;
@@ -308,8 +323,22 @@ canvas.addEventListener('pointermove',e=>{
 });
 canvas.addEventListener('lostpointercapture',e=>{if(e.pointerId===drag)drag=null;});
 
+function combatEffect(type,data,body,gain=1){
+  if(type==='explosion')fx.explosion(data);
+  else if(type==='frozen')fx.burst('frost',data,28);
+  else if(type==='shield_hit')fx.burst('arc',data,12);
+  else if(type==='cannon'||type==='missile')fx.burst('ember',data,18);
+  else if(type==='destroy'){
+    fx.burst('break',data.pos,30);
+    if(body===run.car)ui.show('击落'+PARTS[data.part].name+'  +100',810);
+    return true;
+  }else if(type!=='lock')return false;
+  if(type!=='lock'||body===run.car)audio.play(type,gain);
+  return true;
+}
 function event(type,data){
   const body=run.car;
+  if(combatEffect(type,data,body))return;
   if(type==='impact'){
     if(data.vClose>3)fx.burst('ember',data.pos,Math.min(30,Math.ceil(data.vClose)));
     return;
@@ -340,7 +369,7 @@ function event(type,data){
   }else if(type==='restored'){
     ui.show('供电恢复 · 电量 25%',750);
   }else if(type==='low_energy'){
-    ui.show('电量不足 · 弹射需要 '+Number(body.springCost.toFixed(1))+' Wh',1000);
+    ui.show('电量不足 · '+(data?PARTS[data.part].name:'弹射')+'需要 '+Number((data?.cost??body.springCost).toFixed(1))+' Wh',1000);
   }else if(type==='cell'){
     fx.burst('arc',body.pos,72);ui.show('能量结晶 +45% 电量',1050);
   }else if(type==='item'){
@@ -392,6 +421,7 @@ function drive(dt){
   else if(!body.moto&&keys.has('ArrowDown'))control.pitch=1;
   else control.pitch=undefined;
   control.boost=keys.has('Space');control.drift=key('ShiftLeft','ShiftRight')>0;
+  control.fire=key('KeyF','KeyJ')>0;
   accumulator=Math.min(accumulator+dt,STEP*7);
   while(accumulator>=STEP&&!run.finished){
     control.spring=jump;jump=false;run.tick(control,event);control.float=undefined;accumulator-=STEP;
@@ -402,7 +432,7 @@ function drive(dt){
     if(run.score>save.bestScore)store('bestScore',run.score);
   }
   body.sync(car,dt);fx.trail(body,dt);audio.drive(run.rescue?null:body,control.throttle);
-  driveView(dt);rivals.update(run,camera,fx,dt);ui.drive(body,run,save);
+  driveView(dt);rivals.update(run,camera,fx,dt);fx.combat(run,camera,dt);ui.drive(body,run,save);
   if(run.finished){state('FINISHED');podiumView();}
 }
 let last=performance.now();

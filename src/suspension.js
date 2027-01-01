@@ -155,6 +155,7 @@ function sample(car,n,throttle){
   }
   n.travel=radius-rest+n.compression;
   contactMaterial(car,n);
+  if(car.frostTime>0)n.grip*=.38;
   n.rel.copy(rb.velocityAtPoint(n.point));
   if(n.other)n.rel.sub(n.other.velocityAtPoint(n.point));
   const rate=-n.rel.dot(n.normal),r=n.compression/stroke;

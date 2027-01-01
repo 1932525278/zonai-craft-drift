@@ -6,6 +6,28 @@ import { measure } from './physics.js';
 
 const clamp=THREE.MathUtils.clamp;
 const v=(x,y,z)=>new THREE.Vector3(x,y,z);
+// Scaled spherical sector: the rim approaches a great circle at 180°.
+function sector({halfRad:a,range}){
+  const root=new THREE.Group(),r=2.6*range/95+.65,w=r*Math.sin(a),h=r*Math.cos(a);
+  const mat=new THREE.MeshBasicMaterial({color:0x19ffd1,transparent:true,opacity:.18,
+    depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
+  const cap=new THREE.Mesh(new THREE.SphereGeometry(r,48,20,0,Math.PI*2,0,a),mat);
+  cap.rotation.x=-Math.PI/2;root.add(cap);
+  if(h>.01){
+    const cone=new THREE.Mesh(new THREE.ConeGeometry(w,h,48,1,true),mat);
+    cone.rotation.x=Math.PI/2;cone.position.z=-h/2;root.add(cone);
+  }
+  const lines=new THREE.LineBasicMaterial({color:0xa2ffec,transparent:true,opacity:.94,depthWrite:false});
+  const path=pts=>root.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),lines));
+  path(Array.from({length:65},(_,i)=>v(w*Math.cos(i*Math.PI/32),w*Math.sin(i*Math.PI/32),-h)));
+  for(const t of [0,Math.PI/2]){
+    path([v(0,0,0),...Array.from({length:41},(_,i)=>{
+      const b=(i/20-1)*a;
+      return v(r*Math.sin(b)*Math.cos(t),r*Math.sin(b)*Math.sin(t),-r*Math.cos(b));
+    }),v(0,0,0)]);
+  }
+  return root;
+}
 export class Builder{
   constructor(scene,camera,canvas,plan,change,notify){
     Object.assign(this,{scene,camera,canvas,plan,change,notify});
@@ -28,6 +50,7 @@ export class Builder{
     this.outline=new THREE.LineSegments(new THREE.EdgesGeometry(this.box),new THREE.LineBasicMaterial({color:0xff4938,depthTest:false,transparent:true}));
     this.outline.renderOrder=5;this.root.add(this.outline);
     this.pointers=new Map();
+    this.sectors=new Map();
     this.bind();
   }
   grid(){
@@ -58,6 +81,7 @@ export class Builder{
     this.root.visible=true;this.rebuild(false);this.preview();this.cameraView();
   }
   leave(){
+    this.inspectType=null;
     this.root.visible=false;this.pointers.clear();this.hide();
     if(this.car) disposeTree(this.car);
     if(this.ghost) disposeTree(this.ghost);
@@ -111,6 +135,22 @@ export class Builder{
   hide(){
     if(this.ghost) this.ghost.visible=false;
     this.cursor.visible=this.outline.visible=false;this.target=null;
+    this.coverage();
+  }
+  coverage(hovered){
+    if(this.cone)this.cone.visible=false;
+    if(!this.root.visible||!this.car)return;
+    const selected=this.tool==='place'&&PARTS[this.type].fcs;
+    const key=this.inspectType||(selected?this.type:hovered?.type);
+    if(!PARTS[key]?.fcs)return;
+    if(!this.sectors.has(key)){
+      const mesh=sector(PARTS[key]);this.sectors.set(key,mesh);this.root.add(mesh);
+    }
+    const cone=this.cone=this.sectors.get(key);
+    const chosen=this.target?.type===key?this.target:hovered?.type===key?hovered:this.plan.find(p=>p.type===key);
+    const p=chosen??part(key,0,1,0,this.rot);
+    cone.visible=true;cone.position.set(p.x,p.y+this.car.position.y,p.z);
+    cone.rotation.y=selected&&!this.target&&key===this.type?yaw({rot:this.rot}):yaw(p);
   }
   cameraView(){
     const ratio=this.camera.aspect;
@@ -133,6 +173,7 @@ export class Builder{
     const index=hit?.object.userData.index;
     const p=part(this.type,0,0,0,this.rot,this.type==='thruster'?this.pitch:0);
     this.hit=index;
+    this.coverage(this.plan[index]);
     if(this.tool==='delete'){
       if(hit){
         this.outline.visible=true;this.outline.position.copy(hit.object.position);
@@ -152,6 +193,7 @@ export class Builder{
       p.x=Math.round(floor.point.x);p.z=Math.round(floor.point.z);
     }
     this.target=p;this.valid=inGrid(p)&&!this.plan.some(q=>overlap(q,p));
+    this.coverage(this.plan[index]);
     if(this.ghostDepth&&!this.ghost.userData.moto)
       this.ghost.scale.x=Math.round(p.x*Math.cos(yaw(p))-p.z*Math.sin(yaw(p)))<0?-1:1;
     this.ghost.position.set(p.x,Math.max(p.y+this.car.position.y,this.ghostDepth+.04),p.z);
@@ -219,7 +261,9 @@ export class Builder{
     this.plan=plan;this.rebuild();this.sound(sound);
   }
   action(act,value){
-    if(act==='random'){
+    if(act==='inspect'){
+      this.inspectType=value;this.coverage();
+    }else if(act==='random'){
       const roll=this.roll();
       this.commit(roll.parts);
       this.notify('已随机拼装：「'+roll.name+'」');
@@ -232,6 +276,9 @@ export class Builder{
       if(act==='part'){
         this.type=value;this.tool='place';
         if(PARTS[value].wheel)this.notify(wheelInfo(PARTS[value]));
+        const s=PARTS[value];
+        if(s.weapon||s.fcs)this.notify(s.name+' · '+s.range+' m · '+(s.cost?s.cost+' Wh / 发':s.watts+' W')+
+          (s.fcs?' · 水平与俯仰 ±'+s.angle/2+'°':''));
         if(value==='battery')this.notify('电池 +'+PARTS.battery.capacity+' Wh · '+PARTS.battery.mass+' kg');
       }
       if(act==='delete'||act==='place')this.tool=act;

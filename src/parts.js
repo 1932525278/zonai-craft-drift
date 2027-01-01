@@ -26,10 +26,26 @@ export const PARTS = {
   monster_wheel:{ ...automotive, name:'怪兽卡车巨轮', desc:'高扭慢速巨胎', mass:8.2, hp:320, size:[.88,.92,.96],
     radius:.88, width:.90, restOff:.44, strokeOff:.26, kMult:1.74, gripMult:1.30, ratedKg:20,
     peak:335, brake:410, maxSpeed:28, watts:3.35, rolling:.014,
-    portal:{inset:1.36,drop:.35,radius:.31} }
+    portal:{inset:1.36,drop:.35,radius:.31} },
+  fire_30:  { name:'窄角精准火控', desc:'30° 低耗索敌', mass:3, hp:150, size:[.88,.86,.88],
+    fcs:true, angle:30, halfRad:Math.PI/12, range:95, turnRate:7.5, watts:12 },
+  fire_90:  { name:'广角战术火控', desc:'90° 中耗索敌', mass:4, hp:165, size:[.92,.90,.92],
+    fcs:true, angle:90, halfRad:Math.PI/4, range:80, turnRate:6.2, watts:28 },
+  fire_180: { name:'全向半球火控', desc:'180° 半球索敌', mass:5.2, hp:185, size:[.96,.94,.96],
+    fcs:true, angle:180, halfRad:Math.PI/2, range:70, turnRate:5.4, watts:52 },
+  beam:     { name:'激光龙头', desc:'远距高能射线', mass:3.2, hp:130, size:[.8,.8,.96],
+    weapon:true, range:95, dps:68, watts:42, recoil:18, muzzle:.57 },
+  cannon:   { name:'加农炮', desc:'重炮高爆击飞', mass:4.8, hp:175, size:[.88,.86,1],
+    weapon:true, range:95, speed:78, damage:135, radius:3.8, splash:75, cooldown:1.4, cost:48, recoil:240, muzzle:.72 },
+  flame:    { name:'火焰龙头', desc:'近战范围灼烧', mass:2.8, hp:125, size:[.86,.78,.96],
+    weapon:true, range:26, halfRad:Math.PI/10, dps:55, watts:32, recoil:25, muzzle:.55 },
+  frost:    { name:'冰霜龙头', desc:'极寒急冻打滑', mass:2.8, hp:125, size:[.84,.88,.96],
+    weapon:true, range:30, halfRad:16*Math.PI/180, dps:24, watts:30, recoil:0, muzzle:.55 },
+  missile:  { name:'追踪弹巢', desc:'制导脉冲导弹', mass:4.4, hp:155, size:[.98,.75,1],
+    weapon:true, range:105, speed:58, turnRate:2.4, damage:95, radius:2.8, splash:55, cooldown:1.8, cost:56, recoil:110, muzzle:.61 }
 };
 export const isWheel=p=>Boolean(PARTS[p.type]?.wheel);
-export const PART_KEYS='1234567890-=[]';
+export const PART_KEYS='1234567890-=[]UIOJKLNM';
 export function wheelInfo(spec){
   return spec.name+' · 直径 '+(2*spec.radius).toFixed(2)+' m · 扭力 '+spec.peak+' N · 极速 '+
     Math.round(spec.maxSpeed*3.6)+' km/h · '+spec.mass.toFixed(1)+' kg · '+spec.watts.toFixed(2)+' W';
@@ -519,6 +535,109 @@ function battery(root,b){
   }
 }
 
+// All eight attachments share a socket and two bearings. The sculptures
+// and the energy lens rotate independently of the bolted lower pedestal.
+function ordnance(type,root,b){
+  const s=PARTS[type],a=root.userData;
+  const turret=a.turret=sub(root),barrel=a.barrel=sub(turret),muzzle=a.muzzle=sub(barrel);
+  muzzle.position.z=-(s.muzzle??.48);
+  const cradle=batch(true),head=batch(true),light=batch();
+  const ice=0xb7f5ff,copper=0xc45125,slate=0x305669;
+  const lens=type==='frost'?0x70dfff:type==='flame'?0xff7332:type==='cannon'?0xffb52a:glow;
+  b.cyl(dark,0,-.406,0,.396,.13,.366,12);
+  b.cyl(brass,0,-.333,0,.35,.045,.35,12);
+  b.cyl(jade,0,-.273,0,.282,.085,.271,12);
+  b.cyl(glow,0,-.224,0,.256,.022,.256,12);
+  for(let i=0;i<8;i++){
+    const t=i*Math.PI/4;
+    b.box(i%2?gold:jade,.382*Math.sin(t),-.41,.382*Math.cos(t),.08,.06,.022,0,t);
+  }
+  cradle.cyl(dark,0,-.176,0,.26,.099,.21,8);
+  for(const j of [-1,1]){
+    cradle.box(jade,.305*j,-.158,.04,.089,.34,.16,0,0,-.32*j);
+    for(const [depth,r,c] of [[.34,.131,brass],[.376,.094,dark],[.397,.048,gold]])
+      cradle.cyl(c,depth*j,0,0,r,.047,r,8,0,0,H);
+  }
+  const tube=(c,z,r,len,t=r)=>head.cyl(c,0,0,z,r,len,t,12,H);
+  if(s.fcs){
+    const narrow=s.angle===30,dome=s.angle===180;
+    if(dome){
+      head.cyl(dark,0,-.091,0,.342,.184,.369,12);
+      head.orb(0x168197,0,.033,0,.352,.32,.352);
+      head.cyl(gold,0,.031,0,.383,.043,.383,16);
+      const rim=new THREE.Mesh(new THREE.TorusGeometry(.445,.024,6,40),
+        new THREE.MeshStandardMaterial({color:gold,metalness:.52,roughness:.28,emissive:0x643008}));
+      rim.rotation.x=H+.19;rim.position.y=.155;barrel.add(rim);
+      for(let i=0;i<8;i++){
+        const t=i*Math.PI/4;
+        head.cyl(i%2?brass:gold,.322*Math.sin(t),.15,.322*Math.cos(t),.054,i%2?.22:.36,.006,4);
+        light.ball(glow,.44*Math.sin(t),.155-.083*Math.cos(t),.44*Math.cos(t),.036,.056,.036);
+      }
+      light.ball(glow,0,.35,0,.082,.109,.082);
+    }else{
+      head.ball(jade,0,.042,.012,narrow?.269:.458,.322,narrow?.478:.364);
+      tube(dark,.269,narrow?.168:.208,.133);tube(gold,.333,.125,.033);
+      for(const j of [-1,1]){
+        if(narrow){
+          head.box(gold,.307*j,.136,.089,.074,.349,.166,.52,0,-j*.52);
+          head.box(brass,.169*j,.122,-.229,.134,.121,.442,.19,0,j*.31);
+        }else{
+          head.box(green,.215*j,.11,-.153,.324,.214,.283,.12,-j*.38,-j*.18);
+          head.cyl(brass,.322*j,.24,.015,.106,.39,.055,6,.56,0,-j*.34);
+          head.ball(gold,.384*j,.407,.107,.067,.081,.071);
+          head.box(gold,.217*j,-.129,-.221,.209,.052,.149,0,-j*.51,j*.28);
+        }
+      }
+    }
+    const radius=narrow?.132:dome?.114:.183;
+    tube(brass,-.312,radius*1.35,.147);tube(gold,-.386,radius*1.18,.056);
+    tube(dark,-.427,radius,.047);
+    light.orb(glow,0,0,-.455,radius*.78,radius*.74,.046);
+    head.box(dark,0,0,-.499,radius*.42,radius*.42,.016,0,0,.785);
+  }else if(type==='cannon'){
+    tube(dark,.173,.306,.54,.265);tube(jade,.316,.31,.091);
+    for(const z of [.37,.23,.149])light.cyl(lens,0,0,z,.31,.035,.31,16,H);
+    tube(slate,-.267,.232,.773,.258);
+    for(const z of [-.62,-.51,-.21,-.052])tube(z===-.62?gold:brass,z,.271,.062);
+    tube(dark,-.664,.224,.059);tube(0x071f24,-.698,.15,.022);
+    head.ring(copper,0,0,-.712,.126,.022);
+    for(let i=0;i<6;i++){
+      const t=i*Math.PI/3;
+      head.box(jade,.244*Math.sin(t),.244*Math.cos(t),-.36,.086,.038,.244,0,0,-t);
+    }
+  }else if(type==='missile'){
+    head.box(jade,0,0,.04,.873,.336,.724);
+    for(const j of [-1,1]){
+      const x=j*.235;
+      for(const [z,r,w,c] of [[.014,.263,.862,dark],[.35,.275,.085,brass],[-.34,.275,.102,gold],[-.425,.205,.068,slate]])
+        head.cyl(c,x,0,z,r,w,r,6,H);
+      head.cyl(jade,x,0,-.461,.136,.13,.165,8,H);
+      light.cyl(glow,x,0,-.546,.016,.155,.135,8,H);
+      for(let i=0;i<3;i++)head.box(i?brass:glow,x,.25,.1*i-.08,.123,.023,.045);
+    }
+  }else{
+    const cold=type==='frost',hot=type==='flame',skin=cold?ice:hot?copper:jade;
+    head.ball(skin,0,.044,.12,.348,.309,.343);
+    tube(dark,-.158,.222,.46);tube(skin,-.367,.256,.121,.202);
+    head.ring(hot?gold:brass,0,0,-.441,.207,.035);
+    tube(dark,-.45,.184,.082);
+    light.ball(lens,0,0,-.488,.148,.146,.092);
+    for(const j of [-1,1]){
+      head.box(skin,j*.194,.135,-.226,.158,.173,.456,-.13,j*.16,-j*.4);
+      head.box(dark,j*.224,.147,-.266,.153,.078,.247,.12,-j*.43,-j*.31);
+      light.box(lens,j*.272,.154,-.286,.109,.035,.187,.12,-j*.43,-j*.31);
+      head.box(cold?slate:brass,j*.198,-.15,-.197,.108,.113,.458,-.11,j*.08,j*.23);
+      head.cyl(cold?ice:ivory,j*.205,-.181,-.4,.009,.204,.057,5,.27,0,-j*.18);
+      head.cyl(cold?ice:gold,j*.195,.274,.166,.106,.39,.009,5,.85,0,-j*.33);
+      if(hot)head.cyl(copper,j*.148,.158,-.409,.101,.18,.072,7,1.19,-j*.24);
+    }
+    for(let i=-1;i<=1;i++)head.cyl(cold?ice:green,i*.127,.277,-.05,.079,cold?.365:.19,.006,4,.43,0,-i*.47);
+    head.box(gold,0,.24,-.278,.123,.054,.123,0,.785);
+  }
+  cradle.mesh(turret);head.mesh(barrel);
+  a.core=light.mesh(barrel,{emissive:lens,emissiveIntensity:.74,toneMapped:false});
+}
+
 // Each batch owns its material, including the custom paint shader. Cache
 // only mutable colours on the first hit. Geometry and texture maps stay put.
 const finishes=new WeakMap();
@@ -530,7 +649,7 @@ export function restoreFinish(root){
     if(emissive)material.emissive.copy(emissive);
   }
 }
-export function syncFinish(root,damage,flash,energy){
+export function syncFinish(root,damage,flash,energy,frost=0){
   const {cells}=root.userData;
   if(cells)for(const [i,cell] of cells.entries()){
     const level=THREE.MathUtils.clamp(4*energy-i,0,1),m=cell.material;
@@ -538,7 +657,7 @@ export function syncFinish(root,damage,flash,energy){
     m.color.setHex(level>0?(low?0xb74c07:chargedCell):0x102d30);
     m.emissive.setHex(low?0xff790a:cellGlow);m.emissiveIntensity=1.28*level;
   }
-  if(damage<=.25&&!flash)return;
+  if(damage<=.25&&!flash&&!frost)return;
   let saved=finishes.get(root);
   if(!saved){
     saved=[];
@@ -554,6 +673,10 @@ export function syncFinish(root,damage,flash,energy){
     if(m.emissive){
       m.emissive.multiplyScalar(1-.85*burn);
       m.emissive.r+=1.8*flash+.033*burn;
+      if(frost){
+        const r=Math.min(1,frost*3);
+        m.color.r*=1-.54*r;m.emissive.g+=.22*r;m.emissive.b+=.56*r;
+      }
     }
   }
 }
@@ -563,7 +686,9 @@ export function makePart(p){
   root.position.set(p.x,p.y,p.z);
   root.rotation.y=yaw(p);
   const a=root.userData;
-  if(p.type==='frame'){
+  if(PARTS[p.type].weapon||PARTS[p.type].fcs){
+    ordnance(p.type,root,b);
+  }else if(p.type==='frame'){
     box(dark,0,-.07,0,.986,.47,.97);
     for(const i of [-1,0,1]){
       box([0xe2903f,0xf4ac51,0xdc8034][i+1],i*.33,.217,0,.319,.18,.99);
