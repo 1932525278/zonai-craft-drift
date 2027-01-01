@@ -6,6 +6,7 @@ import { measure } from './physics.js';
 
 const clamp=THREE.MathUtils.clamp;
 const v=(x,y,z)=>new THREE.Vector3(x,y,z);
+const directional=p=>isAimed(p)||PARTS[p.type].wheel||['thruster','seat','bumper','fin','wing'].includes(p.type);
 // Scaled spherical sector: the rim approaches a great circle at 180°.
 function sector({halfRad:a,range}){
   const root=new THREE.Group(),r=2.6*range/95+.65,w=r*Math.sin(a),h=r*Math.cos(a);
@@ -138,8 +139,8 @@ export class Builder{
     this.ghost.traverse(obj=>{
       if(!obj.material)return;
       obj.castShadow=obj.receiveShadow=false;
-      obj.material.transparent=true;obj.material.opacity=.58;obj.material.depthWrite=false;
-      if(obj.material.emissive) obj.material.emissive.setHex(0x00dc96);
+      obj.material.transparent=true;obj.material.opacity=.7;obj.material.depthWrite=false;
+      if(obj.material.emissive)obj.material.emissive.setHex(0x008e6c);
     });
     this.root.add(this.ghost);this.hide();
     this.change(this,false);
@@ -153,27 +154,36 @@ export class Builder{
   coverage(hovered){
     if(this.cone)this.cone.visible=false;
     this.cursor.visible=false;
-    const selected=this.tool==='place'&&isAimed(this);
+    const selected=this.tool==='place'&&directional(this);
     const key=this.inspectType||(selected?this.type:null);
     let p=null;
     if(this.root.visible&&this.car){
       if(key){
-        // Before the pointer reaches the grid, pivot over a matching socket.
-        // The proposed orientation never overwrites the installed part.
-        const anchor=this.target??this.plan.findLast(q=>q.type===key)??{x:0,y:1,z:0};
+        // Touch has no hover. Preview on the near side of the grid, clear of
+        // the toolbar, without actually selecting a placement for the user.
+        const anchor=this.target??{x:Math.round(1.7*Math.sin(this.angle)),y:1,z:Math.round(1.7*Math.cos(this.angle))};
         p={...this.placement(key),x:anchor.x,y:anchor.y,z:anchor.z};
-      }else if(hovered&&isAimed(hovered))p=hovered;
+        if(!this.target){
+          while(this.plan.some(q=>overlap(q,p)))p.y++;
+          if(this.ghost){
+            this.ghost.visible=selected&&key===this.type;
+            this.ghost.position.set(p.x,p.y+this.car.position.y,p.z);
+            this.ghost.traverse(o=>o.material?.emissive?.setHex(0x008e6c));
+          }
+        }
+      }else if(hovered&&directional(hovered))p=hovered;
     }
-    const signature=p&&[p.type,p.rot,p.pitch].join('/');
+    const aimed=p&&isAimed(p)?p:null;
+    const signature=aimed&&[p.type,p.rot,p.pitch].join('/');
     if(this.aimSignature!==signature){
-      this.aimSignature=signature;this.showAim(p);
+      this.aimSignature=signature;this.showAim(aimed);
     }
     if(p){
       this.cursor.position.set(p.x,p.y+this.car.position.y,p.z);
-      this.cursor.setDirection(aimForward(p));
+      this.cursor.setDirection(p.type==='thruster'?exhaust(p).negate():aimForward(p));
       this.cursor.visible=true;
       const s=PARTS[p.type];
-      const tint=s.fcs?0x63ffe3:0xffc54a;
+      const tint=0x63ffe3;
       this.cursor.setColor(tint);this.shaft.material.color.setHex(tint);
       this.cursor.setLength(s.fcs?2.28:1.55,.4,.32);
       if(!s.fcs)return;
@@ -186,8 +196,8 @@ export class Builder{
     }else if(this.target&&this.valid){
       const t=this.target;
       this.cursor.position.copy(this.ghost.position);
-      if(t.type!=='thruster')this.cursor.position.y+=.58;
-      this.cursor.setDirection(t.type==='thruster'?exhaust(t):t.type==='spring'?Y:v(0,0,-1).applyAxisAngle(Y,yaw(t)));
+      this.cursor.position.y+=.58;
+      this.cursor.setDirection(t.type==='spring'?Y:aimForward(t));
       this.cursor.setLength(1.27,.37,.31);this.cursor.setColor(0x00ffd5);this.shaft.material.color.setHex(0x00ffd5);
       this.cursor.visible=true;
     }
@@ -237,7 +247,7 @@ export class Builder{
       this.ghost.scale.x=Math.round(p.x*Math.cos(yaw(p))-p.z*Math.sin(yaw(p)))<0?-1:1;
     this.ghost.position.set(p.x,Math.max(p.y+this.car.position.y,this.ghostDepth+.04),p.z);
     this.ghost.visible=true;
-    this.ghost.traverse(o=>{if(o.material?.emissive) o.material.emissive.setHex(this.valid?0x00d496:0xff371c);});
+    this.ghost.traverse(o=>{if(o.material?.emissive) o.material.emissive.setHex(this.valid?0x008e6c:0xff371c);});
     this.coverage(this.plan[index]);
   }
   bind(){
@@ -317,9 +327,10 @@ export class Builder{
         if(value==='battery')this.notify('电池 +'+PARTS.battery.capacity+' Wh · '+PARTS.battery.mass+' kg');
       }
       if(act==='delete'||act==='place')this.tool=act;
-      if(act==='left'||act==='right'){
-        this.rot=(this.rot+(act==='left'?3:1))%4;this.tool='place';
-        if(!this.lastPointer&&!isAimed(this))this.notify('水平旋转至 '+this.rot*90+'°');
+      if(act==='direction'||act==='left'||act==='right'){
+        const next=act==='direction'?Number(value):(this.rot+(act==='left'?3:1))%4;
+        if(!Number.isInteger(next)||next<0||next>3)return;
+        this.rot=next;this.tool='place';
       }
       if(act==='pitch'){
         this.tool='place';

@@ -5,7 +5,7 @@ import {GRAVITY,STEP} from './arena.js';
 import {smash} from './interactions.js';
 
 const {clamp}=MathUtils,front=new V(0,0,-1),right=new V(1,0,0);
-const active=c=>!c.far&&c.rb?.isEnabled();
+const active=c=>!c.far&&!c.driverDead&&c.rb?.isEnabled();
 const spec=n=>PARTS[n.p.type];
 const baseRotation=(c,n)=>c.q.clone().multiply(aimQuaternion(n.p));
 const swivel=n=>new Q().setFromAxisAngle(Y,n.aimYaw).multiply(new Q().setFromAxisAngle(right,n.aimPitch));
@@ -75,7 +75,11 @@ export function acquire(c,head,cars=c.arena.drivers,limit=Infinity,vehiclesOnly=
   for(const car of cars??[]){
     if(car===c||!active(car)||car.pos.distanceToSquared(origin)>(s.range+10)**2)continue;
     for(const n of car.nodes){
-      if(n.p.type==='seat'&&car.nodes.length>1)continue;
+      // A closer plate beside the cockpit is the sensor's first contact.
+      // From the open side (or after it breaks) track the driver directly.
+      if(n.p.type==='seat'&&car.nodes.some(k=>
+        (k.p.type==='frame'||k.p.type==='bumper')&&k.base.distanceToSquared(n.base)===1&&
+        k.world.distanceToSquared(origin)<n.world.distanceToSquared(origin)))continue;
       offer(n.world,car,n,null);
     }
   }
@@ -198,6 +202,7 @@ export function prepareWeapons(c,fire,emit){
       remaining:s.range,lock:n.lock});
     if(kind==='missile')n.side=-(n.side??-.235);
     emit(kind,n.tip);
+    emit('muzzle',{kind,pos:n.tip,dir:n.direction});
   }
 }
 
@@ -211,9 +216,9 @@ export function sustain(c,power){
   }
 }
 
-function damage(owner,car,n,amount,impulse,point,kind){
+function damage(owner,car,n,amount,point,kind){
   const before=car.debris.length;
-  car.applyWeaponDamage(n,amount,impulse,point,kind,car.listener);
+  car.applyWeaponDamage(n,amount,null,point,kind,car.listener,owner);
   for(let i=before;i<car.debris.length;i++){
     const part=car.debris[i].n;
     owner.listener?.('destroy',{part:part.p.type,pos:part.world.clone()});
@@ -228,46 +233,79 @@ function stream(c,ray){
     if(!hit)return;
     const handle=hit.collider.handle,car=c.arena.types.get(handle)?.owner;
     const n=car?.byHandle.get(handle);
-    if(n&&active(car))damage(c,car,n,ray.damage,null,ray.end,kind);
+    if(n&&active(car))damage(c,car,n,ray.damage,ray.end,kind);
     return;
   }
+  const contacts=[];
   for(const car of c.arena.drivers){
     if(car===c||!active(car)||car.pos.distanceToSquared(p)>(range+10)**2)continue;
-    const parts=car.nodes.filter(n=>{
+    for(const n of car.nodes){
       const d=n.world.clone().sub(p),length=d.length();
-      return (n.p.type!=='seat'||car.nodes.length===1)&&length<=range&&d.dot(dir)>=length*Math.cos(s.halfRad);
-    }).sort((a,b)=>a.world.distanceToSquared(p)-b.world.distanceToSquared(p));
-    let count=0;
-    for(const n of parts){
-      if(!visible(c,p,n.world,car,n))continue;
-      damage(c,car,n,ray.damage,null,n.world,kind);
-      if(++count===(kind==='flame'?3:1))break;
+      if(length<=range&&d.dot(dir)>=length*Math.cos(s.halfRad))contacts.push({car,n,length});
     }
+  }
+  // A single flame jet can burn three exposed surfaces in total, even when
+  // several cars share the cone. Frost coats each vehicle once per tick.
+  contacts.sort((a,b)=>a.length-b.length||Number(a.n.p.type==='seat')-Number(b.n.p.type==='seat'));
+  const frozen=kind==='frost'?new Set():null;
+  let count=0;
+  for(const {car,n,length} of contacts){
+    if(frozen?.has(car)||!visible(c,p,n.world,car,n))continue;
+    const falloff=n.p.type==='seat'?1-.5*length/range:1;
+    damage(c,car,n,ray.damage*falloff,n.world,kind);
+    if(frozen)frozen.add(car);
+    else if(++count===3)break;
   }
 }
 
+function blastImpulse(p,center,force){
+  const dir=center.clone().sub(p).normalize();
+  dir.y=Math.max(0,dir.y)*.45+.28;
+  return dir.normalize().multiplyScalar(force);
+}
 function explode(shot,hit){
-  const {owner:c,p,kind,v}=shot,{arena}=c,s=PARTS[kind];
+  const {owner:c,p,kind}=shot,{arena}=c,s=PARTS[kind];
   const handle=hit.collider.handle,object=arena.types.get(handle);
-  if(object?.kind==='brick'&&!object.until)smash(arena,object,c,c.listener,true);
-  if(object?.kind==='box'&&!object.hit){
-    object.hit=true;object.rb.setEnabled(false);c.listener?.('box',p.clone());
+  const falloff=point=>Math.max(0,1-point.distanceTo(p)/s.radius);
+  // A single pressure front hits each body once. Scale the effective area
+  // of light fragments so sub-kilogram blocks don't leave at shell speed.
+  function pushLoose(rb){
+    if(!rb.isEnabled())return;
+    const center=new V().copy(rb.worldCom()),strength=falloff(center);
+    if(strength)rb.applyImpulse(blastImpulse(p,center,s.blast*strength*Math.min(1,rb.mass()/14)),true);
+  }
+  for(const wall of arena.extras??[])if(wall.kind==='brick'){
+    if(!wall.until&&wall.col.isEnabled()&&(wall===object||
+        falloff(new V().copy(wall.col.projectPoint(p,true).point))>0))
+      smash(arena,wall,c,c.listener,true);
+    for(const rb of wall.blocks)pushLoose(rb);
+  }
+  for(const box of arena.crates??[]){
+    pushLoose(box.rb);
+    if(box===object&&!box.hit){
+      box.hit=true;box.rb.setEnabled(false);c.listener?.('box',p.clone());
+    }
   }
   for(const car of arena.drivers){
-    if(car===c||!active(car))continue;
+    if(!active(car))continue;
     const direct=car.byHandle.get(handle);
-    const nearby=car.nodes.filter(n=>n.world.distanceToSquared(p)<s.radius**2)
+    const nearby=car.nodes.filter(n=>direct===n||n.world.distanceToSquared(p)<s.radius**2)
       .sort((a,b)=>a.world.distanceToSquared(p)-b.world.distanceToSquared(p));
     const first=direct??nearby[0];
-    if(!first)continue;
-    const kick=direct?v.clone().normalize():car.pos.clone().sub(p).normalize();
-    kick.y+=.58;
-    kick.multiplyScalar((kind==='cannon'?335:175)*(direct?1:1-first.world.distanceTo(p)/s.radius));
-    if(direct&&!nearby.includes(direct))nearby.unshift(direct);
-    for(const n of nearby){
-      const splash=s.splash*Math.max(0,1-n.world.distanceTo(p)/s.radius);
-      damage(c,car,n,splash+(direct===n?s.damage:0),first===n?kick:null,p,kind);
+    if(first){
+      const kick=blastImpulse(p,car.pos,s.blast*(direct?1:falloff(first.world)));
+      // Preserve friendly splash immunity, but a point-blank blast still
+      // throws the firing chassis. Check shields before applying momentum.
+      car.applyWeaponDamage(first,0,kick,direct?p:first.world,kind,car.listener,c);
+      if(car!==c){
+        // Assess cover before this same blast can detach it. Finish resolving
+        // the original damage footprint even if the occupant is knocked out.
+        const hitPart=n=>damage(c,car,n,s.splash*falloff(n.world)+(direct===n?s.damage:0),p,kind);
+        for(const n of nearby)if(n.p.type==='seat')hitPart(n);
+        for(const n of nearby)if(n.p.type!=='seat')hitPart(n);
+      }
     }
+    for(const d of car.debris)pushLoose(d.rb);
   }
   c.listener?.('explosion',{pos:p.clone(),kind,radius:s.radius});
 }
@@ -295,7 +333,7 @@ function advance(shot){
 // Queries run after Rapier has published new colliders and drained contacts.
 // Sweeping each ballistic segment prevents tunnelling through thin panels.
 export function resolveWeapons(arena,drivers){
-  for(const {car} of drivers)for(const n of car.guns)if(n.stream)stream(car,n.stream);
+  for(const {car} of drivers)if(!car.driverDead)for(const n of car.guns)if(n.stream)stream(car,n.stream);
   if(arena.projectiles?.length)arena.projectiles=arena.projectiles.filter(advance);
 }
 

@@ -230,7 +230,7 @@ try{
     clear();
     const c=add([seat,part(key,0,0,0)]);
     step(120);near(c.charge,120);assert.equal(c.powerW,0);assert.equal(c.weaponW,0);
-    const watts=[12,28,52,42,0,32,30,0][i],cost=[0,0,0,0,48,0,0,56][i];
+    const watts=[12,28,52,36,0,34,28,0][i],cost=[0,0,0,0,52,0,0,54][i];
     fired(60);near(c.charge,120-watts*.5-cost);near(c.powerW,-watts);
     if(cost){
       const ticks=Math.round(PARTS[key].cooldown/STEP);
@@ -244,35 +244,35 @@ try{
   const packs=[part('battery',0,0,1),part('battery',0,0,2)];
   for(const extra of [[],packs]){
     clear();const car=add([...twin,...extra]);
-    const seconds=car.maxEnergy/112;
+    const seconds=car.maxEnergy/100;
     near(car.fireSeconds,seconds);
     fired(Math.ceil(seconds/STEP)-1);assert.ok(car.powered);
     fired();assert.ok(car.depleted);assert.equal(seen('depleted').length,1);
     fired(239);assert.ok(car.depleted&&!car.firing&&!car.lock);
     fired();near(car.energy,.25);assert.ok(car.powered);
-    fired();near(car.powerW,-112);
+    fired();near(car.powerW,-100);
   }
   clear();
   const infinite=add([...gun('cannon','fire_180'),part('beam',1,0,0),part('missile',-1,0,0)]);
   infinite.powers.energy=arena.time+10;
   fired(600);near(infinite.charge,120);near(infinite.powerW,0);
-  assert.equal(seen('cannon').length,4);assert.equal(seen('missile').length,3);
+  assert.equal(seen('cannon').length,3);assert.equal(seen('missile').length,3);
   console.log('8 standby loads, exact W and Wh, burst intervals, brownout + 2 s restart, unlimited power OK');
 
   clear();
   const laser=add(gun('beam')),victim=add(target,new V(0,0,-18));
-  fired();near(victim.nodes[1].hp,160-68*STEP);
-  fired(59);near(victim.nodes[1].hp,126);
+  fired();near(victim.nodes[1].hp,160-34*STEP);
+  fired(59);near(victim.nodes[1].hp,143);
   const wall=arena.world.createCollider(R.ColliderDesc.cuboid(3,3,.1).setTranslation(0,100,-9));
-  fired(60);near(victim.nodes[1].hp,126);near(laser.guns[0].stream.end.z,-8.9);
+  fired(60);near(victim.nodes[1].hp,143);near(laser.guns[0].stream.end.z,-8.9);
   arena.world.removeCollider(wall,true);
-  victim.powers.shield=arena.time+1;fired(30);near(victim.nodes[1].hp,126);
+  victim.powers.shield=arena.time+1;fired(30);near(victim.nodes[1].hp,143);
   assert.ok(seen('shield_hit').length>0);
 
   clear();
   const linked=add([seat,part('fire_30',0,0,-1),part('fire_90',1,0,0),part('beam',0,0,1)]);
   const flank=add(target,new V(-8,4,-16));
-  step();fired(60);
+  step();fired(120);
   assert.ok(!linked.guns[0].mount&&!linked.heads[0].lock);
   assert.equal(linked.lock.angle,90);assert.ok(flank.integrity<.9);
   assert.equal(seen('lock',linked).length,1);
@@ -282,15 +282,16 @@ try{
   const aligned=add(gun('cannon','fire_90'));
   const crossing=add(target,new V(9,3,-24),true);
   crossing.rb.setLinvel(new V(5,0,0),true);
-  step();fired(60);
+  step();fired(90);
   assert.equal(seen('cannon',aligned).length,1);
   assert.ok(crossing.debris.length===1&&crossing.vel.z<-10,'ballistic lead and pitch compensation');
 
   clear();
   const cannon=add(gun('cannon'),new V(),true);
-  const block=add([...target,part('frame',1,0,0)],new V(0,0,-12),true);
-  fired();assert.ok(cannon.vel.z>10);near(cannon.mass*cannon.vel.z,240,.1);
-  const shell=arena.projectiles[0];near(shell.v.z,-78);
+  // Keep the unassisted 54 m/s shell inside the frame's .32 m half-height.
+  const block=add([...target,part('frame',1,0,0)],new V(0,0,-10),true);
+  fired();assert.ok(cannon.vel.z>10);near(cannon.mass*cannon.vel.z,460,.3); // one tick of quadratic drag
+  const shell=arena.projectiles[0];near(shell.v.z,-54);
   step(7);assert.ok(shell.p.y<100&&shell.v.y<0);near(shell.v.y,-8*STEP*GRAVITY);
   step(14);
   assert.equal(seen('explosion').length,1);assert.equal(block.debris.length,1);
@@ -303,7 +304,7 @@ try{
   const distant=add(target,new V(5,0,-28));
   fired(60);
   assert.equal(cluster.nodes.filter(n=>n.damage>0).length,3);
-  near(cluster.nodes[1].hp,160-55/2);near(distant.nodes[1].hp,160);near(burner.charge,104);
+  near(cluster.nodes[1].hp,160-64/2);near(distant.nodes[1].hp,160);near(burner.charge,103);
 
   // Equal horizontal momentum on the same hard surface. Measure lateral
   // velocity, not just the coefficient reported by the wheel.
@@ -316,20 +317,20 @@ try{
     step(100);
     const grip=c.tires[0].grip;
     if(freeze){
-      fired();near(c.frostTime,2.5);assert.equal(seen('frozen').length,1);
+      fired();near(c.frostTime,3);assert.equal(seen('frozen').length,1);
       assert.equal(c.integrity,1);
     }
     c.rb.setLinvel(new V(8,0,0),true);c.read();step(18);
-    near(c.tires[0].grip,grip*(freeze?.38:1));
+    near(c.tires[0].grip,grip*(freeze?.36:1));
     const sliding=c.vel.x;
-    step(281);if(freeze)assert.ok(c.frostTime>0);
+    step(341);if(freeze)assert.ok(c.frostTime>0);
     step();near(c.frostTime,0);near(c.tires[0].grip,grip);
     return sliding;
   }
   const dry=slide(false),icy=slide(true);
   assert.ok(icy>dry+1.5,`frost ${icy} vs dry ${dry}`);
   arena.world.removeCollider(slab,true);
-  console.log('Beam obstruction, shield, ballistic recoil + splash, flame cap, frost 2.5 s · dry/ice lateral m/s',dry.toFixed(2),icy.toFixed(2));
+  console.log('Beam obstruction, shield, ballistic recoil + splash, flame cap, frost 3 s · dry/ice lateral m/s',dry.toFixed(2),icy.toFixed(2));
 
   clear();
   const launcher=add(gun('missile','fire_90'));
@@ -337,16 +338,17 @@ try{
   moving.rb.setLinvel(new V(5,0,0),true);moving.read();
   step();fired();assert.equal(launcher.lock.car,moving);
   const rocket=arena.projectiles[0],initial=rocket.v.clone();
-  near(initial.length(),58);step(12);
-  assert.ok(rocket.v.x>initial.x+4);assert.ok(initial.angleTo(rocket.v)<=12*STEP*2.4+1e-6);
+  near(initial.length(),52);step(12);
+  assert.ok(rocket.v.x>initial.x+4);assert.ok(initial.angleTo(rocket.v)<=12*STEP*2.5+1e-6);
   step(60);assert.equal(seen('explosion').length,1);
   assert.ok(moving.integrity<.5&&moving.vel.z<-5);
-  console.log('Missile bent toward moving target, limited to 2.4 rad/s, detonated OK');
+  console.log('Missile bent toward moving target, limited to 2.5 rad/s, detonated OK');
 
   clear();
-  const shooter=add(gun('beam'));
+  // 135 HP now takes almost four seconds, longer than a stock 120 Wh seat.
+  const shooter=add([...gun('beam'),packs[0]]);
   const cells=add([seat,part('battery',0,0,0)],new V(0,0,-14));
-  fired(240);assert.equal(cells.maxEnergy,120);assert.equal(seen('battery_break',cells).length,1);
+  fired(480);assert.equal(cells.maxEnergy,120);assert.equal(seen('battery_break',cells).length,1);
   assert.equal(seen('destroy',shooter).length,1);
   clear();
   const sniper=add([...gun('beam'),...packs]);
@@ -361,12 +363,12 @@ try{
   near(joint.children[2].userData.muzzle.getWorldPosition(new V()).distanceTo(turret.guns[0].tip),0);
   disposeTree(joint);
   turret.powers.energy=arena.time+5;
-  fired(294);assert.equal(turret.heads.length,0);assert.equal(turret.lock,null);
+  fired(588);assert.equal(turret.heads.length,0);assert.equal(turret.lock,null);
   assert.equal(turret.guns.length,1);near(turret.guns[0].direction.z,-1);
   near(turret.guns[0].aimYaw,0);near(turret.guns[0].aimPitch,0);
   assert.equal(seen('destroy',sniper).length,1);
   sniper.rb.setTranslation(origin.clone().add(new V(1,0,0)),true);sniper.read();
-  fired(240);assert.equal(turret.weapons,0);assert.equal(turret.guns.length,0);
+  fired(480);assert.equal(turret.weapons,0);assert.equal(turret.guns.length,0);
   assert.equal(turret.firing,false);assert.equal(seen('destroy',sniper).length,2);
   clear();
   const armour=add([...target,part('bumper',1,0,0)]);
@@ -414,7 +416,7 @@ try{
   assert.equal(model.name,'左纳乌武装战车');
   assert.ok(validPlan(model.parts)&&connected(model.parts)&&roadworthy(model.parts));
   assert.ok(Math.abs(m.frontWeightRatio-.5)<.05&&Math.abs(m.center.x)<.05&&m.cruiseSeconds>30);
-  assert.deepEqual([m.fireWatts,m.pulseCost,m.maxEnergy,m.weapons],[122,104,600,3]);near(m.fireSeconds,3.2,.02);
+  assert.deepEqual([m.fireWatts,m.pulseCost,m.maxEnergy,m.weapons],[116,106,600,3]);near(m.fireSeconds,3.41,.02);
   clear();
   const tank=add(model.parts);
   const dummy=add([...target,part('frame',1,0,0)],new V(0,1,-15));
@@ -542,9 +544,9 @@ try{
   };
   race.time=5;
   position(12,8);assert.equal(tacticalFire(bot,race),false);
-  position(0,-70);assert.equal(tacticalFire(bot,race),false);
+  position(0,-93);assert.equal(tacticalFire(bot,race),false);
   position(0,-16);assert.ok(acquire(c,h,[race.car]));
-  c.energy=.45;assert.equal(tacticalFire(bot,race),false);c.energy=1;
+  c.energy=.26;assert.equal(tacticalFire(bot,race),false);c.energy=1;
   const cycles=[];let last=false;
   for(let i=0;i<700;i++){
     const trigger=tacticalFire(bot,race);
@@ -553,8 +555,8 @@ try{
     simulate(race.arena,[{car:c,input:{fire:trigger}},{car:race.car}]);
   }
   assert.ok(cycles.length>=3);
-  assert.ok(cycles[1]>=.7&&cycles[1]<=1.1+STEP);
-  assert.ok(cycles[2]-cycles[1]>=2.4&&cycles[2]-cycles[1]<=3.6+STEP);
+  assert.ok(cycles[1]>=1.25&&cycles[1]<=1.85+STEP);
+  assert.ok(cycles[2]-cycles[1]>=.85&&cycles[2]-cycles[1]<=1.45+STEP);
   const rival=race.bots.find(b=>b!==bot).car;
   race.car.rb.setEnabled(false);rival.rb.setEnabled(true);
   rival.rb.setTranslation(h.world.clone().add(new V(0,0,-18)),true);rival.read();

@@ -4,7 +4,7 @@ import * as THREE from '../vendor/three.module.min.js';
 const automotive={wheel:true,curve:3,traction:1.5,sideGrip:1.87,frontStiffness:100,referenceGrip:1};
 export const PARTS = {
   frame:    { name:'木板车架', desc:'承重拼接', mass:2.4, hp:160, size:[1,.64,1] },
-  seat:     { name:'操纵杆座椅', desc:'驾驶核心', mass:3.2, hp:999, size:[.9,1,.96], capacity:120, recharge:8 },
+  seat:     { name:'操纵杆座椅', desc:'驾驶员 150 HP', mass:3.2, hp:999, driverHp:150, size:[.9,1,.96], capacity:120, recharge:8 },
   wheel:    { ...automotive, name:'越野全地形轮', desc:'加大强通过', mass:3.8, hp:215, size:[.78,.86,.94],
     radius:.60, width:.72, restOff:.14, strokeOff:.11, kMult:1.20, gripMult:1.12, ratedKg:11.5,
     peak:198, brake:310, maxSpeed:38, watts:1.62, rolling:.011 },
@@ -33,16 +33,19 @@ export const PARTS = {
     fcs:true, angle:90, halfRad:Math.PI/4, range:80, turnRate:6.2, watts:28 },
   fire_180: { name:'全向半球火控', desc:'180° 半球索敌', mass:5.2, hp:185, size:[.96,.94,.96],
     fcs:true, angle:180, halfRad:Math.PI/2, range:70, turnRate:5.4, watts:52 },
-  beam:     { name:'激光龙头', desc:'远距高能射线', mass:3.2, hp:130, size:[.8,.8,.96],
-    weapon:true, range:95, dps:68, watts:42, recoil:18, muzzle:.57 },
-  cannon:   { name:'加农炮', desc:'重炮高爆击飞', mass:4.8, hp:175, size:[.88,.86,1],
-    weapon:true, range:95, speed:78, damage:135, radius:3.8, splash:75, cooldown:1.4, cost:48, recoil:240, muzzle:.72 },
-  flame:    { name:'火焰龙头', desc:'近战范围灼烧', mass:2.8, hp:125, size:[.86,.78,.96],
-    weapon:true, range:26, halfRad:Math.PI/10, dps:55, watts:32, recoil:25, muzzle:.55 },
-  frost:    { name:'冰霜龙头', desc:'极寒急冻打滑', mass:2.8, hp:125, size:[.84,.88,.96],
-    weapon:true, range:30, halfRad:16*Math.PI/180, dps:24, watts:30, recoil:0, muzzle:.55 },
-  missile:  { name:'追踪弹巢', desc:'制导脉冲导弹', mass:4.4, hp:155, size:[.98,.75,1],
-    weapon:true, range:105, speed:58, turnRate:2.4, damage:95, radius:2.8, splash:55, cooldown:1.8, cost:56, recoil:110, muzzle:.61 }
+  beam:     { name:'激光龙头', desc:'超远低伤无溅射', mass:3.2, hp:130, size:[.8,.8,.96],
+    weapon:true, range:120, dps:34, watts:36, recoil:12, shockwave:.25, muzzle:.57 },
+  cannon:   { name:'加农炮', desc:'慢弹巨爆强后坐', mass:4.8, hp:175, size:[.88,.86,1],
+    weapon:true, range:92, speed:54, damage:195, radius:5.8, splash:110, cooldown:1.75, cost:52,
+    recoil:460, shockwave:2.40, blast:540, muzzle:.72 },
+  flame:    { name:'火焰龙头', desc:'近战灼烧三件', mass:2.8, hp:125, size:[.86,.78,.96],
+    weapon:true, range:24, halfRad:20*Math.PI/180, dps:64, watts:34, recoil:48, shockwave:.70, muzzle:.55 },
+  frost:    { name:'冰霜龙头', desc:'急冻打滑 3 秒', mass:2.8, hp:125, size:[.84,.88,.96],
+    weapon:true, range:34, halfRad:18*Math.PI/180, dps:16, watts:28, freeze:3, grip:.36,
+    recoil:18, shockwave:.45, muzzle:.55 },
+  missile:  { name:'追踪弹巢', desc:'远距追踪爆破', mass:4.4, hp:155, size:[.98,.75,1],
+    weapon:true, range:110, speed:52, turnRate:2.5, damage:105, radius:3.6, splash:62, cooldown:1.8, cost:54,
+    recoil:210, shockwave:1.35, blast:260, muzzle:.61 }
 };
 export const isWheel=p=>Boolean(PARTS[p.type]?.wheel);
 export const PART_KEYS='1234567890-=[]UIOJKLNM';
@@ -62,7 +65,8 @@ export const isAimed=p=>!!(PARTS[p.type].fcs||PARTS[p.type].weapon);
 export const aimQuaternion=p=>new THREE.Quaternion().setFromAxisAngle(Y,yaw(p))
   .multiply(new THREE.Quaternion().setFromAxisAngle(X,AIM_ANGLES[p.pitch]));
 export const aimForward=p=>new THREE.Vector3(0,0,-1).applyQuaternion(aimQuaternion(p));
-export const facingText=p=>['前','右','后','左'][p.rot]+' · '+AIM_PITCH[p.pitch];
+const DIRECTIONS=['前','右','后','左'];
+export const facingText=p=>DIRECTIONS[p.rot]+' · '+AIM_PITCH[p.pitch];
 export const thrustOf=p=>p.pitch===1?860:PARTS.thruster.thrust;
 export const exhaust=p=>new THREE.Vector3(0,-Math.sin(ANGLES[p.pitch]),Math.cos(ANGLES[p.pitch])).applyAxisAngle(Y,yaw(p));
 export const inGrid=({x,y,z})=>[x,y,z].every(Number.isInteger)&&Math.abs(x)<=3&&y>=0&&y<=4&&Math.abs(z)<=4;

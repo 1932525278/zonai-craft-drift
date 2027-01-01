@@ -7,6 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { PARTS,PART_KEYS,PITCH,AIM_PITCH,isAimed,facingText,makePart,disposeTree,wheelInfo } from './parts.js';
 import { PRESETS,part } from './presets.js';
 import { measure,GRAVITY } from './physics.js';
+import {AI_DIFFICULTIES} from './ai.js';
 
 import {STAGES,TOTAL,CHECKS,ROWS,opening} from './track.js';
 export const clockText=seconds=>{
@@ -14,6 +15,8 @@ export const clockText=seconds=>{
   return String(Math.floor(t/600)).padStart(2,'0')+':'+String(Math.floor(t/10)%60).padStart(2,'0')+'.'+t%10;
 };
 const paths={
+  heading:'M12 21V4M5 11l7-7 7 7',
+  helmet:'M3 14v-2a9 9 0 1 1 18 0v4l-5 5H8l-5-5z M6 11h12l-1 4-5 1-5-1z M10 20h4',
   target:'M12 1v6m0 10v6M1 12h6m10 0h6M12 4a8 8 0 1 1 0 16 8 8 0 1 1 0-16M12 11v2',
   summit:'M2 20 9 7l3 5 3-7 7 15z M6 13l3 2 2-2m2-2 3 1 2-1',
   cloud:'M6 19a5 5 0 1 1 1-10 6 6 0 0 1 12 2 4 4 0 0 1-1 8Z',
@@ -223,6 +226,12 @@ export class UI{
       b.setAttribute('aria-pressed',String(ai));
       b.textContent=valley?(ai?'越野陪跑 · 2 台':'越野陪跑 · 关闭'):ai?(climbing?'人机陪跑 · 2 台':'人机对手 · 5 台'):'人机对手 · 关闭';
     }
+    const level=AI_DIFFICULTIES[save.difficulty];
+    for(const b of document.querySelectorAll('[data-act=difficulty]')){
+      b.disabled=!ai;b.dataset.level=save.difficulty;
+      b.textContent='难度 · '+level.name;
+      b.title=ai?'切换人机难度 · 速度 ×'+level.speed.toFixed(2):'开启人机对手后可切换难度';
+    }
     const park=map!=='coast',time=valley?save.highlandTime:climbing?save.trialTime:save.bestTime;
     $('bestTitle').textContent=climbing||valley?'最快登顶':park?'最快通关':'最远行驶';
     $('best').textContent=park?(time?clockText(time):'待挑战'):Math.floor(save.bestDistance)+' 米';
@@ -233,7 +242,7 @@ export class UI{
     document.body.classList.toggle('continuing',!resume.hidden);
   }
   state(mode,save,run){
-    clearTimeout(this.timer);$('toast').classList.remove('show');
+    clearTimeout(this.timer);this.toastPriority=0;$('toast').classList.remove('show');
     for(const name of ['title','build','drive','pause']) $(name).hidden=true;
     const end=mode==='FINISHED';
     document.querySelector('[data-act=resume]').hidden=end;
@@ -285,12 +294,16 @@ export class UI{
       kind==='closing'?'后方「'+name+'」逼近！':'被「'+name+'」反超！';
     this.show(phrase,1280);
   }
-  show(text,ms=1550){
+  show(text,ms=1550,priority=0){
+    if(this.toastPriority>priority)return;
+    this.toastPriority=priority;
     const el=$('toast');
     // A narrow phone may wrap between figures, never inside a measurement.
     el.textContent=text.replace(/(\d) (?=(?:N|m|kg|km\/h|W|Wh)\b)/g,'$1\u00a0');
     el.classList.add('show');
-    clearTimeout(this.timer);this.timer=setTimeout(()=>el.classList.remove('show'),ms);
+    clearTimeout(this.timer);this.timer=setTimeout(()=>{
+      el.classList.remove('show');this.toastPriority=0;
+    },ms);
   }
   chargeFlash(){
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -357,7 +370,7 @@ export class UI{
     $('undo').disabled=!b.history.length;
     for(const btn of document.querySelectorAll('#parts button,#presets button,#tools button')){
       const {act,value}=btn.dataset;
-      const on=act==='part'?value===b.type&&b.tool==='place':act==='preset'?
+      const on=act==='direction'?Number(value)===b.rot:act==='part'?value===b.type&&b.tool==='place':act==='preset'?
         JSON.stringify(b.plan)===JSON.stringify(PRESETS[value].parts):act===b.tool;
       const selected=on&&!btn.classList.contains('active')&&act==='part';
       if(selected&&btn.hidden)this.filter(category(value));
@@ -403,8 +416,8 @@ export class UI{
   drive(body,run,save){
     this.instruments(body);
     const combat=$('combat'),frozen=body.frostTime>0,lock=body.lock;
-    $('fire').hidden=!body.weapons;
-    combat.hidden=!body.weapons&&!frozen;
+    $('fire').hidden=!body.weapons||body.driverDead;
+    combat.hidden=body.driverDead||!body.weapons&&!frozen;
     if(!combat.hidden){
       combat.dataset.status=frozen?'ice':body.depleted?'empty':lock?'lock':body.firing?'active':'ready';
       combat.textContent=frozen?'❄ 车身结霜打滑 · '+body.frostTime.toFixed(1)+' s':
@@ -466,6 +479,13 @@ export class UI{
     $('fuel').classList.toggle('hurt',integrity<1);
     $('energy').firstElementChild.style.transform='scaleX('+energy+')';
     $('integrity').firstElementChild.style.transform='scaleX('+integrity+')';
+    const life=body.driverHp/body.driverMaxHp,hp=Math.ceil(body.driverHp);
+    $('driverHealth').firstElementChild.style.transform='scaleX('+life+')';
+    $('driverHealth').setAttribute('aria-valuenow',hp);
+    $('driverHp').textContent=hp;
+    $('driverLabel').textContent=body.driverDead?'驾驶员阵亡':'驾驶员';
+    $('fuel').dataset.life=life<=.25?'critical':life<=.5?'low':'healthy';
+    $('drive').style.setProperty('--hit',String(body.driverDead?1:body.driverHitFlash));
     const percent=Math.round(energy*100),health=Math.floor(100*integrity);
     $('energy').setAttribute('aria-valuenow',percent);
     $('integrity').setAttribute('aria-valuenow',health);

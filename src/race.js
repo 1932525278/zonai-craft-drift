@@ -1,5 +1,5 @@
 import {Arena,STEP} from './arena.js';
-import {fleet,COAST_FINISH} from './ai.js';
+import {fleet,COAST_FINISH,AI_DIFFICULTIES} from './ai.js';
 import {PRESETS} from './presets.js';
 import * as highland from './highland.js';
 import * as trials from './trials.js';
@@ -10,7 +10,8 @@ import {GATES,SEA,roadX,sampleWorldHeight} from './world.js';
 
 const modelName=plan=>modelNames.get(plan)??PRESETS.find(p=>JSON.stringify(p.parts)===JSON.stringify(plan))?.name??'自制怪车';
 export class Race{
-  constructor(plan,map,fragile=true,tune='balanced',opponents=map!=='trials'&&map!=='highland',seed=Math.floor(Math.random()*2**32),start=0){
+  constructor(plan,map,fragile=true,tune='balanced',opponents=map!=='trials'&&map!=='highland',seed=Math.floor(Math.random()*2**32),start=0,difficulty='normal'){
+    this.difficulty=Object.hasOwn(AI_DIFFICULTIES,difficulty)?difficulty:'normal';
     this.map=map;this.park=map==='parkour';
     this.highland=map==='highland';this.trials=map==='trials';this.arena=new Arena(map);this.arena.random=generator(seed^7345);
     this.total=this.highland?highland.TOTAL:this.trials?trials.TOTAL:TOTAL;
@@ -91,9 +92,20 @@ export class Race{
       emit(t,d);
     }});
     simulate(this.arena,drivers);
-    for(const bot of this.bots)bot.after(this);
+    for(const bot of this.bots){
+      if(!bot.delay&&bot.car.driverDead){
+        bot.car.rb.setEnabled(false);bot.delay=Math.round(.8/STEP);
+        if(bot.car.driverKiller===car){
+          this.score+=250;
+          emit('rival_ko',{name:bot.name,pos:bot.pos.clone()});
+        }
+      }else bot.after(this);
+    }
     if(this.rescue){
       if(!--this.rescue){this.reset();emit('respawn');}
+    }else if(car.driverDead){
+      car.rb.setEnabled(false);this.faults++;
+      this.rescue=Math.round(.45/STEP);
     }else this.updatePlayer(emit);
     this.rank();this.duel(emit);
   }

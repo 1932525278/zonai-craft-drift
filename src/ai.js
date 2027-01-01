@@ -11,6 +11,13 @@ import {section,at,widthAt,headingAt,LOOPS,WALLS,BEAMS,JUMPS,SLOPES,ROWS,HAMMER_
 import {roadX,roadYaw,sampleWorldHeight,SEA} from './coast.js';
 
 const {clamp,lerp}=MathUtils;
+export const AI_DIFFICULTIES={
+  easy:  {name:'休闲',speed:.88,chase:.82,range:72, reserve:.35,burst:[.90,1.35],cooldown:[1.50,2.20]},
+  normal:{name:'标准',speed:1,  chase:1,  range:88, reserve:.26,burst:[1.25,1.85],cooldown:[.85,1.45]},
+  hard:  {name:'狂暴',speed:1.12,chase:1.2,range:108,reserve:.16,burst:[1.70,2.50],cooldown:[.35,.75]}
+};
+const difficulty=race=>Object.hasOwn(AI_DIFFICULTIES,race?.difficulty)?
+  AI_DIFFICULTIES[race.difficulty]:AI_DIFFICULTIES.normal;
 const names=['涡轮铁憨憨','云朵大盗','阿布快跑','弹簧队长','风中土豆','彩虹小满','追风团子','暴走小葵','山顶老王','闪电芒果'];
 export const GRID=[[-7,0],[-11.65,-8],[-5.75,-8],[7,0],[5.65,-8]];
 export const COAST_FINISH=1000;
@@ -37,6 +44,7 @@ export function carProfile(car){
 }
 export function pacing(bot,race){
   const {s,park,pace,id}=bot,player=race.car,lead=s-player.s;
+  const level=difficulty(race);
   const prof=bot.profile??carProfile(bot.car);
   // Cross-fade a pair of roles periodically, biased by real vehicle class so
   // nimble lightweight builds naturally battle ahead of heavy juggernauts.
@@ -47,7 +55,7 @@ export function pacing(bot,race){
   const excess=lead-slotOffset;
   const fade=park ? .35+.65*clamp((LENGTH-Math.max(player.s,s))/420,0,1):1;
   const chase=(park?Math.max(mix(-lead,18,72),mix(-excess,0,68)*.88)
-    :Math.max(mix(-lead,30,135),mix(-excess,0,105)*.85))*fade;
+    :Math.max(mix(-lead,30,135),mix(-excess,0,105)*.85))*fade*level.chase;
   const wait=park?Math.max(mix(lead,28,90),mix(excess,10,92)*.84)
     :Math.max(mix(lead,40,123),mix(excess,12,132)*.82);
   const base=park?pace:(bot.car?clamp(pace*.82,21,37):29);
@@ -60,6 +68,8 @@ export function pacing(bot,race){
     const pursuit=Math.min(88,Math.max(park?64:52,player.speed+24+id*2));
     speed=lerp(speed,Math.max(base,34)+(pursuit-Math.max(base,34))*fade,mix(-lead,220,280));
   }
+  speed*=level.speed;
+  // Even a casual driver needs the minimum launch speed to cross a gap.
   if(stunt)speed=Math.max(speed,stunt.s?64:stunt[3]);
   return {slotOffset,lead,excess,fade,chase,wait,speed,stunt};
 }
@@ -194,10 +204,11 @@ export function laneFor(bot,s,speed=bot.pace){
   if(bot.race&&!bot.far&&s>145&&!banked.some(b=>s>b.s-160&&s<b.end+45)&&!special(s)&&s<9880){
     const road=section(s),x=bot.car.pos.clone().sub(road.c).dot(road.r);
     const busy=ROWS.some(r=>r.s>=s-6&&r.s<s+65)||BEAMS.some(([a,b])=>s>a-85&&s<b+8)||s>1790&&s<2110;
+    const pressure=difficulty(bot.race).chase;
     for(const other of [bot.race.player,...bot.race.bots]){
       if(other===bot||other.far||other.delay||other.time!=null)continue;
       const ahead=other.car||bot.race.car,d=ahead.s-s;
-      if(d<3||d>24||bot.car.speed<ahead.speed+1.5)continue;
+      if(d<3||d>24*pressure||bot.car.speed<ahead.speed+1.5/pressure)continue;
       const frame=section(ahead.s),y=ahead.pos.clone().sub(frame.c).dot(frame.r);
       const room=bot.half+widthOf(ahead)+.45;
       if(Math.abs(x-y)>room||Math.abs(plan.lane-y)>room)continue;
@@ -265,6 +276,7 @@ function frame(bot,s){
 }
 export function pilot(bot){
   const {car:c,park,s,race}=bot;
+  const level=difficulty(race);
   const p=race?(bot.pacing=pacing(bot,race)):{speed:bot.pace,stunt:park&&special(s),chase:0,wait:0};
   if(race)bot.slotOffset=p.slotOffset;
   const bank=park&&banked.find(b=>s>b.s-40&&s<b.end+48);
@@ -307,7 +319,8 @@ export function pilot(bot){
   const throttle=coast||preserveGrip||sprint&&p.lead>45?0:hard||delta>1?1:delta< -3?-1:0;
   const clear=!hard&&Math.abs(turn)<(small ? .26 : .42)&&c.grounded&&(!park||s>225);
   const prof=bot.profile??carProfile(c);
-  const boost=!!(clear&&!coast&&(c.infinite||c.charge>reserve)&&p.wait<.12&&!(p.lead>45)&&delta>1.8-p.chase*1.6);
+  const boost=!!(clear&&!coast&&(c.infinite||c.charge>reserve/level.chase)&&p.wait<.12&&
+    !(p.lead>45)&&delta>1.8/level.chase-p.chase*1.6);
   const topDraftSpeed=c.wheelSpeed+(c.thrust>600?11:5);
   const assist=clear&&p.chase>0&&speed>Math.min(36,topDraftSpeed-2)&&c.speed<topDraftSpeed&&delta>0?
     p.chase*Math.min(8,delta*2)*prof.draftScale:0;
@@ -336,20 +349,27 @@ export function pilot(bot){
 // A separate deterministic stream keeps tactical decisions out of the
 // checkpoint reward, chassis and racing-line random sequences.
 export function tacticalFire(bot,race){
-  const c=bot.car,t=race.time;
-  if(!c.weapons||!c.heads.length||bot.far||bot.delay||bot.time!=null||!c.rb.isEnabled())return false;
+  const c=bot.car,t=race.time,level=difficulty(race);
+  if(!c.weapons||!c.heads.length||c.driverDead||bot.far||bot.delay||bot.time!=null||!c.rb.isEnabled())return false;
+  const random=bot.combatRandom??=generator(race.seed^(0x71b4+bot.id*997));
+  if(bot.burstEnd&&t>=bot.burstEnd-1e-8){
+    bot.nextBurst=bot.burstEnd+lerp(...level.cooldown,random());bot.burstEnd=0;
+  }
   if(t<(bot.nextBurst??0))return false;
   // Wait for a stable gun platform on rough ground. Airborne boats and
   // gliders can still make diving attacks.
   const unsteady=!c.lift&&!c.wings&&
     (c.terrainHint==='rock'||(c.contacts<c.wheels&&c.air<.08)||c.debris.some(d=>d.n.wheel));
-  const random=bot.combatRandom??=generator(race.seed^(0x71b4+bot.id*997));
-  if(bot.burstEnd&&t>=bot.burstEnd-1e-8||!c.powered||c.energy<=.45){
-    if(bot.burstEnd){bot.nextBurst=t+2.4+random()*1.2;bot.burstEnd=0;}
+  if(!c.powered||c.energy<=level.reserve){
+    if(bot.burstEnd){bot.nextBurst=t+lerp(...level.cooldown,random());bot.burstEnd=0;}
     return false;
   }
   const targets=race.bots.filter(b=>b!==bot&&!b.far&&!b.delay&&b.time==null).map(b=>b.car);
   if(!race.rescue)targets.push(race.car);
+  // A heavy off-road rig can consume most of a pack climbing one stage.
+  // Budget for the remaining uphill drive before committing a whole shell.
+  const leg=race.highland?(highland.CHECKS[c.cp+1]-c.s)/Math.max(14,c.speed):0;
+  const shellReserve=race.highland?Math.max(level.reserve*c.maxEnergy,leg*c.cruiseW):0;
   // Test the live cone of each sensor against the range of its own guns.
   // A distant contact on a short-range rear guard cannot trigger the bow guns.
   const locks=bot.locks??=new Map();
@@ -357,15 +377,22 @@ export function tacticalFire(bot,race){
   for(const h of c.heads){
     const guns=c.guns.filter(n=>n.controllers.includes(h)&&(!unsteady||n.p.type!=='cannon'));
     if(!guns.length)continue;
-    const range=Math.min(race.trials?20:65,Math.max(...guns.map(n=>PARTS[n.p.type].range)));
+    const range=Math.min(level.range,Math.max(...guns.map(n=>PARTS[n.p.type].range)));
     const lock=acquire(c,h,targets,range,true);
     if(!lock||lock.distance<=5)continue;
-    locks.set(h,lock);
-    for(const n of guns)if(lock.distance<=PARTS[n.p.type].range)locks.set(n,lock);
+    const closeGun=guns.some(n=>n.p.type==='flame'&&lock.distance<PARTS.flame.range);
+    for(const n of guns){
+      const s=PARTS[n.p.type];
+      // Use the flamethrower in its effective range. Leave room for the
+      // nose to clear the blast front when only a launcher is available.
+      if(lock.distance>s.range)continue;
+      if(s.blast&&(closeGun||lock.distance<s.radius+1+c.speed*.2||
+         !c.infinite&&c.charge-s.cost<shellReserve))continue;
+      locks.set(h,lock);locks.set(n,lock);
+    }
   }
   if(!locks.size)return false;
-  // On the single-file climbing track, use short close-range bursts.
-  if(!bot.burstEnd)bot.burstEnd=t+(race.trials ? .22+random()*.18 : .7+random()*.4);
+  if(!bot.burstEnd)bot.burstEnd=t+Math.ceil(lerp(...level.burst,random())/STEP)*STEP;
   return true;
 }
 // Submit exactly the contacts that passed the tactical checks this tick.
@@ -376,8 +403,18 @@ function rivalEvent(race,bot,type,data){
     bot.score=(bot.score||0)+(type==='smash'?150:data==='coins'?500:0);
     bot.pickup={kind:type==='cell'?'arc':data==='coins'?'ring':'sparks',time:race.time};
   }
-  if(['impact','break','invalid','item','smash','cell','depleted','cannon','missile','explosion','destroy','frozen','shield_hit','lock'].includes(type))
+  if(['impact','break','invalid','item','smash','cell','depleted','cannon','missile','muzzle','explosion','destroy','frozen','shield_hit','lock','driver_ko'].includes(type))
     race.onRivalEvent?.(bot,type,data);
+}
+// Measure a lack of forward progress separately from a crawl. Combat stops
+// both clocks but never delays a real fall or a missed checkpoint.
+function stalled(bot,timeout,progress=1,crawlTimeout=Infinity){
+  const c=bot.car;
+  const dt=c.frostTime>0||c.arena.time-c.lastCombatHit<2.5?0:STEP;
+  if(bot.s>bot.best+progress){bot.best=bot.s;bot.stuck=0;}
+  else bot.stuck+=dt;
+  bot.crawl=c.speed<3.5?(bot.crawl??0)+dt:0;
+  return bot.stuck>=timeout-1e-8||bot.crawl>=crawlTimeout-1e-8;
 }
 class Rival{
   constructor(race,id,model,name,jitter){
@@ -447,7 +484,7 @@ class Rival{
     for(const d of c.debris)d.rb.setEnabled(true);
     c.read();c.target.copy(c.up);c.lastTarget.copy(c.up);
     c.s=this.s;c.cp=this.cp;c.air=0;c.jumpStart=null;c.steer=0;c.lastPad=null;
-    this.best=this.s;this.stuck=0;this.far=false;this.plan=this.gap=null;this.pos=c.origin;this.q=c.q;
+    this.best=this.s;this.stuck=this.crawl=0;this.far=false;this.plan=this.gap=null;this.pos=c.origin;this.q=c.q;
   }
   cruise(race){
     const p=this.pacing=pacing(this,race);this.slotOffset=p.slotOffset;
@@ -527,11 +564,8 @@ class Rival{
     if(this.time!=null||this.far||this.delay)return;
     this.s=this.car.s;this.check(race);
     if(this.time!=null)return;
-    if(this.s>this.best+1.5){this.best=this.s;this.stuck=0;}
-    else this.stuck+=STEP;
-    if(this.car.speed<3.5)this.crawl+=STEP;else this.crawl=0;
     const missed=this.park&&this.s>CHECKS[this.cp+1]+10;
-    if(this.stuck>=3.2||this.crawl>3||missed||this.car.pos.y<(this.park?section(this.s).c.y-27:SEA+.35)){
+    if(stalled(this,9,1.5,7.5)||missed||this.car.pos.y<(this.park?section(this.s).c.y-27:SEA+.35)){
       this.delay=Math.round(.25/STEP);this.car.rb.setEnabled(false);
     }
   }
@@ -555,16 +589,18 @@ class Climber {
     c.read();this.q=c.q;this.pos=c.origin;this.best=this.s=c.s-=5;
     // Space all three riders evenly as they merge onto the single beam.
     this.wait=first?(this.id+1)*1.5:0;this.delay=this.stuck=0;
+    this.nextBurst=this.burstEnd=0;
   }
   before(race,drivers){
     if(this.time!=null)return;
     if(this.delay){if(!--this.delay)this.spawn();return;}
     const c=this.car;c.fragile=race.car.fragile;
     this.wait-=STEP;
-    this.controls=this.wait>0?{}:climb(c,this.pace);
+    const level=difficulty(race);
+    this.controls=this.wait>0?{}:climb(c,this.pace*level.speed);
     // On a narrow beam the rider needs both tyres planted before shooting.
     if(this.wait<=0&&c.contacts===2&&!this.controls.spring)this.controls.fire=fireOrder(this,race);
-    if(this.wait<=0&&c.s>=1355&&c.s<1435&&c.speed<27&&c.energy>.35)this.controls.boost=true;
+    if(this.wait<=0&&c.s>=1355&&c.s<1435&&c.speed<27*level.speed&&c.energy>.35/level.chase)this.controls.boost=true;
     drivers.push({car:c,input:this.controls,emit:(t,d)=>rivalEvent(race,this,t,d)});
   }
   after(race){
@@ -574,9 +610,7 @@ class Climber {
       c.cp=++this.cp;c.recharge(1);
       if(this.cp===trials.TOTAL){this.time=race.time;c.rb.setEnabled(false);return;}
     }
-    if(this.s>this.best+1){this.best=this.s;this.stuck=0;}
-    else this.stuck+=STEP;
-    if(this.stuck>3.5||trials.fallen(this.cp,c)){
+    if(stalled(this,8.5)||trials.fallen(this.cp,c)){
       this.delay=Math.round(.25/STEP);c.rb.setEnabled(false);
     }
   }
@@ -584,7 +618,9 @@ class Climber {
 }
 // Look ahead along the contour. Use ordinary steering, gas and brakes
 // throughout the valley, even for cars outside the render distance.
-export function trailInput(car,lane=0,pace=1){
+export function trailInput(car,lane=0,pace=1,race){
+  const level=difficulty(race);
+  pace*=level.speed;
   const s=car.s,row=highland.section(s),v=car.vel.dot(row.f);
   const side=car.pos.clone().sub(row.c).dot(row.r)-lane;
   const yaw=Math.atan2(car.forward.dot(row.r),car.forward.dot(row.f));
@@ -595,7 +631,13 @@ export function trailInput(car,lane=0,pace=1){
   else if(s>240&&s<465||s>1920&&s<2150)speed=19*pace;
   else if(s>985&&s<1070||s>765&&s<925||s>1690&&s<1825)speed=21*pace;
   speed=Math.min(speed,Math.sqrt(6.3/Math.max(.001,Math.abs(bend))));
-  return {throttle:v<speed?1:v>speed+1.5?-1:0,turn};
+  // Accelerate out of a pursuer's firing lane on clear straights. Keep
+  // enough energy to climb the next section.
+  const escape=race&&car.arena.time-car.lastCombatHit<2.5&&car.energy>.55&&
+    car.grounded&&!car.terrainHint&&Math.abs(turn)<.2&&speed>22;
+  if(escape)speed+=6*level.chase;
+  const coast=race&&car.energy<.18&&v>14;
+  return {throttle:v<speed&&!coast?1:v>speed+1.5?-1:0,turn,boost:!!escape&&v<speed-1};
 }
 class TrailDriver{
   constructor(race,id,name,armed){
@@ -617,16 +659,22 @@ class TrailDriver{
     c.rb.setTranslation(highland.point(s,lane,clearance),true);
     c.read();this.pos=c.origin;this.q=c.q;this.s=this.best=c.s=s;
     this.delay=this.stuck=0;
+    // Give the staggered grid the same launch clearance as the road racers.
+    this.nextBurst=c.arena.time+2.4+this.id*.22;this.burstEnd=0;
   }
   before(race,drivers){
     if(this.time!=null)return;
     if(this.delay){if(!--this.delay)this.spawn();return;}
     const c=this.car;
     c.fragile=race.car.fragile;
-    const lane=lerp(this.id?6:-6.5,this.lane,MathUtils.smoothstep(c.s,10,62));
+    let lane=lerp(this.id?6:-6.5,this.lane,MathUtils.smoothstep(c.s,10,62));
+    // The rock steps flank the centre line. With an exposed hub, merge
+    // towards the smoother middle before the ascent and fan out at the top.
+    if(c.debris.some(d=>d.n.wheel))
+      lane*=1-MathUtils.smoothstep(c.s,1170,1230)*(1-MathUtils.smoothstep(c.s,1405,1465));
     // Light all-terrain cruiser carries higher flat speed; heavy monster truck
     // runs slower on smooth flats yet claws steadily through mud and rocks.
-    this.controls=trailInput(c,lane,this.id?1.08:.93);
+    this.controls=trailInput(c,lane,this.id?1.08:.93,race);
     this.controls.fire=fireOrder(this,race);
     drivers.push({car:c,input:this.controls,emit:(t,d)=>rivalEvent(race,this,t,d)});
   }
@@ -637,9 +685,7 @@ class TrailDriver{
       c.cp=++this.cp;c.recharge(1);
       if(this.cp===highland.TOTAL){this.time=race.time;c.rb.setEnabled(false);return;}
     }
-    if(c.s>this.best+1){this.best=c.s;this.stuck=0;}
-    else this.stuck+=STEP;
-    if(this.stuck>4||highland.fallen(this.cp,c)){
+    if(stalled(this,10)||highland.fallen(this.cp,c)){
       this.delay=Math.round(.35/STEP);c.rb.setEnabled(false);
     }
   }

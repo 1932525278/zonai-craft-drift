@@ -118,6 +118,7 @@ export class Vehicle{
     this.localFront=new V(0,0,-1).applyAxisAngle(Y,this.seatYaw);
     this.localRight=new V(1,0,0).applyAxisAngle(Y,this.seatYaw);
     this.fragile=true;this.debris=[];this.float=true;
+    this.driverMaxHp=PARTS.seat.driverHp;
     this.reset(cp);
   }
   dispose(){
@@ -155,6 +156,8 @@ export class Vehicle{
       .setTranslation(pos.x,pos.y+clearance,pos.z).setRotation(this.q)
       .setCanSleep(false).setAngularDamping(.36).setLinearDamping(.018));
     this.nodes=this.plan.map((p,i)=>node(p,i,this));
+    this.driverHp=this.driverMaxHp;this.driverDead=false;this.driverHitFlash=0;
+    this.driverKiller=null;this.lastCombatHit=-Infinity;
     this.lock=null;this.firing=false;this.weaponW=this.nextAmmo=this.nextLock=this.nextShield=this.frostTime=0;
     this.initialHp=this.nodes.reduce((sum,n)=>sum+(n.p.type==='seat'?0:n.maxHp),0);
     this.hits=new Map();
@@ -397,6 +400,7 @@ export class Vehicle{
     const {rb,arena,vel,up,forward,pos}=this;
     const {turn=0}=input,throttle=Math.abs(input.throttle)>.05?input.throttle:0;
     rb.resetForces(false);rb.resetTorques(false);
+    this.driverHitFlash=Math.max(0,this.driverHitFlash-STEP*3.5);
     this.cooldown=Math.max(0,this.cooldown-STEP);this.padTime-=STEP;
     this.steer+=(turn-this.steer)*(1-Math.exp(-STEP*10));
     if(this.lift&&typeof input.float==='boolean')this.float=input.float;
@@ -502,6 +506,11 @@ export class Vehicle{
     this.lean+=.09*(clamp((vel.dot(forward)-oldSpeed)*.49,-.23,.23)-this.lean);
     if(this.hits.size){
       for(const [n,amount] of this.hits){
+        if(n.p.type==='seat'){
+          n.hitTimer=.35;
+          this.hurtDriver(amount,n,null,emit);
+          continue;
+        }
         n.hp=Math.max(0,n.hp-amount);
         n.damage=1-n.hp/n.maxHp;n.hitFlash=1;n.hitTimer=.14;
         if(n.hp>0)emit('damage',{part:n.p.type,index:n.index,hp:n.hp,maxHp:n.maxHp,pos:n.world.clone()});
@@ -560,8 +569,12 @@ export class Vehicle{
       this.rb.applyImpulse(impulse.negate(),true);
     }
     if(impulse>1&&(!landing||vClose>8))emit('impact',{kind,impulse,index:n.index,pos,vClose});
-    if(!this.fragile||n.hitTimer>0||n.p.type==='seat'||kind==='box')return;
-    const heavy=hazards.has(kind),threshold=landing?16:heavy?5.5:9.5;
+    if(!this.fragile||n.hitTimer>0||kind==='box')return;
+    const heavy=hazards.has(kind),cockpit=n.p.type==='seat';
+    // Only a forceful contact on the cockpit itself can injure its occupant.
+    // Allow extra travel for ordinary upright landings and reject glancing taps.
+    if(cockpit&&impulse<this.mass*1.5)return;
+    const threshold=cockpit?(landing?(this.up.y<0?18:26):heavy?12:17):landing?16:heavy?5.5:9.5;
     if(vClose<=threshold)return;
     const massFactor=clamp(Math.sqrt(this.mass/36),.72,1.95);
     const hazardMult=landing?1:heavy?1.5:kind==='car'?1.1:2.08;
@@ -573,16 +586,35 @@ export class Vehicle{
     this.armour(n,rawDmg,record);
   }
   armour(n,rawDmg,record){
-    if(n.p.type==='bumper')record(n,rawDmg*.52);
+    if(n.p.type==='seat'){
+      // Each kind of cover counts once. A destroyed guard no longer protects
+      // the driver, and the seat never shares the driver's health pool.
+      const guard=this.nodes.some(k=>k.p.type==='bumper'&&k.base.distanceToSquared(n.base)<=2.25);
+      const frame=this.nodes.some(k=>k.p.type==='frame'&&k.base.distanceToSquared(n.base)===1);
+      record(n,rawDmg*(guard?.46:1)*(frame?.68:1));
+    }else if(n.p.type==='bumper')record(n,rawDmg*.52);
     else{
       const guard=this.nodes.find(k=>k.p.type==='bumper'&&k.base.distanceToSquared(n.base)<=2.25);
       record(n,rawDmg*(guard?.58:1));
       if(guard)record(guard,rawDmg*.30);
     }
   }
-  applyWeaponDamage(n,dmg,impulseVec,impulsePos,kind,emit=empty){
+  hurtDriver(amount,seat,killer,emit){
+    if(!this.fragile||this.driverDead||amount<=0)return;
+    this.driverHp=Math.max(0,this.driverHp-amount);
+    this.driverHitFlash=1;
+    if(!this.driverHp)this.knockOut(killer,seat.world,emit);
+  }
+  knockOut(killer,pos,emit){
+    if(this.driverDead)return;
+    this.driverHp=0;this.driverDead=true;this.driverKiller=killer;
+    this.firing=this.boost=false;this.lock=null;
+    emit('driver_ko',{killer,pos:pos.clone()});
+  }
+  applyWeaponDamage(n,dmg,impulseVec,impulsePos,kind,emit=this.listener??empty,killer=null){
     if(!this.nodes.includes(n))return;
     const now=this.arena.time;
+    this.lastCombatHit=now;
     if(this.powers.shield>now){
       if(now>=(this.nextShield??0)){
         emit('shield_hit',(impulsePos??n.world).clone());this.nextShield=now+.16;
@@ -595,11 +627,15 @@ export class Vehicle{
     }
     if(kind==='frost'){
       if(!this.frostTime)emit('frozen',n.world.clone());
-      this.frostTime=2.5;
+      this.frostTime=PARTS.frost.freeze;
     }
-    if(!this.fragile||n.p.type==='seat'||!(dmg>0))return;
+    if(!this.fragile||!(dmg>0))return;
     const broken=[];
     this.armour(n,dmg,(part,amount)=>{
+      if(part.p.type==='seat'){
+        this.hurtDriver(amount,part,killer,emit);
+        return;
+      }
       part.hp=Math.max(0,part.hp-amount);
       part.damage=1-part.hp/part.maxHp;
       if(!part.hp)broken.push(part);
@@ -688,6 +724,13 @@ export class Vehicle{
 // All drivers submit forces before a single world step. Read both sides of
 // each contact while the event is valid, defer detachment until after draining.
 export function simulate(arena,drivers){
+  // A depleted driver cannot submit another input, even if the final hit
+  // arrived between ticks. Race owns the checkpoint timers.
+  if(drivers.some(d=>d.car.driverHp<=0))drivers=drivers.filter(({car,emit})=>{
+    if(car.driverHp>0)return true;
+    car.knockOut(null,car.pos,emit??empty);
+    car.rb.setEnabled(false);return false;
+  });
   arena.beforeStep(drivers.map(d=>d.car));
   for(const {car,emit} of drivers)car.listener=emit??empty;
   for(const {car,input,emit} of drivers)car.prepare(input,emit);

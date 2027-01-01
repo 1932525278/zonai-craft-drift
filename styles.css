@@ -801,7 +801,7 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
 #fuel.low #energy span{background:#ffb642}
 #fuel.critical :is(#health,#damage,[data-i=shield]){color:#ffad86}
 #fuel.critical #integrity span{background:#ff945a}
-#drive #ready{grid-column:5;grid-row:1/3;white-space:nowrap}
+#drive #ready{grid-column:5;grid-row:1/4;white-space:nowrap}
 #drive #flight{bottom:133px}
 .touch #drive #flight{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 65px)}
 @media(max-width:1120px){
@@ -825,7 +825,7 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
   #build #parts b{font-size:11px}
   #stats strong em{display:none}
   #drive #fuel{font-size:11px;grid-template-columns:13px 1fr 32px minmax(7.4em,auto);gap:2px 4px}
-  #drive #ready{grid-column:1/-1;grid-row:3;width:100%;text-align:center;border:0;padding:0}
+  #drive #ready{grid-column:1/-1;grid-row:4;width:100%;text-align:center;border:0;padding:0}
   .touch #drive #fuel{width:min(39vw,255px)}
 }
 @media(max-width:660px) and (orientation:portrait){
@@ -833,8 +833,8 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
     padding:5px 6px;width:44vw;max-width:196px;grid-template-columns:12px minmax(12px,1fr) 29px auto;gap:2px 3px}
   .touch #drive #fuel b{font-size:10px}
   .touch #drive #fuel small{font-size:clamp(9px,2.45vw,11px)}
-  #drive .orient{top:calc(var(--top) + 118px)}
-  #drive #power{top:calc(var(--top) + 196px)}
+  #drive .orient{top:calc(var(--top) + 134px)}
+  #drive #power{top:calc(var(--top) + 212px)}
   .touch #drive #flight{bottom:calc(max(var(--edge),env(safe-area-inset-bottom)) + 196px)}
 }
 @media(max-height:560px) and (orientation:landscape){
@@ -894,7 +894,7 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
 #terrain[data-kind=mud]{background:#482c20ed;color:#ffdf9e}
 #terrain[data-kind=water]{background:#045b6cef;color:#d7ffff;border-color:#97fff6}
 .maps [data-value=highland] i{font-style:normal}
-@media(min-width:961px) and (max-width:1560px){
+@media(min-width:961px) and (max-width:1700px){
   #build .setting .maps button{padding-inline:8px;font-size:12px}
   #build .setting .tuning{position:absolute;top:calc(100% + 5px);left:0}
   #build .buildhint{top:calc(var(--top) + 153px)}
@@ -1018,7 +1018,7 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
 #aimBanner[data-kind=weapon] :is(i,b){color:#ffdb86}
 #aimFacing{padding-left:10px;border-left:1px solid #fff6}
 #tools button:has([data-i=target]){color:#85ffe1}
-@media(max-width:1560px){
+@media(max-width:1700px){
   #aimBanner{top:calc(var(--top) + 160px)}
 }
 @media(max-width:1180px),(max-height:700px){
@@ -1034,12 +1034,89 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
   #aimFacing{border:0;padding:0}
 }
 @media(orientation:landscape) and (max-height:560px){
-  #aimBanner{top:calc(var(--top) + 90px);left:50%;transform:translateX(-50%);
-    padding:4px 8px;font-size:11px}
+  #aimBanner{top:calc(var(--top) + 125px);left:max(var(--edge),env(safe-area-inset-left));
+    display:grid;grid-template-columns:auto 1fr;border-radius:13px;gap:3px 6px;
+    padding:6px 9px;font-size:11px}
+  #aimBanner i{grid-row:span 2}
+  #aimFacing{border:0;padding:0}
 }
 @media(orientation:landscape) and (max-width:800px) and (max-height:560px){
   #aimBanner{top:calc(var(--top) + 130px)}
 }
 @media(orientation:landscape) and (max-width:660px){
   #aimBanner{top:calc(var(--top) + 164px);left:auto;right:var(--edge);transform:none}
+}
+
+/* Match the heading selector to the jade direction indicator on the grid. */
+@media(orientation:landscape){h1{top:2.5%}}
+#directions{display:flex;align-items:center;background:#042f32a6;border:1px solid #6fe4cb99;
+  padding:2px;gap:2px;border-radius:14px}
+#tools #directions button{min-width:50px;min-height:36px;padding:0 8px;gap:4px;border-radius:10px}
+#directions [data-i=heading]{width:1em;height:1em;color:#86fce0}
+#directions [data-value="1"] i{transform:rotate(90deg)}
+#directions [data-value="2"] i{transform:rotate(180deg)}
+#directions [data-value="3"] i{transform:rotate(270deg)}
+#tools #directions .active{color:#053f3c;background:#81ffda;box-shadow:inset 0 2px #d3ffeb,0 0 10px #48e7be77}
+#directions .active i{color:inherit}
+#tools [data-act=pitch]{min-width:132px}
+#tools :focus-visible{outline-offset:0}
+.difficulty{color:#99ffe0;border-color:currentColor;min-height:39px;font-size:14px;border-radius:22px}
+.difficulty:after{content:"";width:.46em;height:.46em;border:solid currentColor;
+  border-width:2px 2px 0 0;transform:rotate(45deg)}
+.difficulty[data-level=easy]{color:#d6ff91}
+.difficulty[data-level=hard]{color:#ffda85;background:#702e19ed}
+.difficulty:disabled{color:#e6eee5;background:#294947}
+#title .titleOptions button{min-height:36px;font-size:13px}
+@media(max-width:1180px),(max-height:660px){
+  #tools button{padding-inline:7px;gap:4px}
+  #tools #directions button{min-width:44px;padding-inline:5px;gap:3px}
+  #tools [data-act=pitch]{min-width:98px}
+}
+@media(max-width:960px),(max-height:560px){
+  #tools{padding:3px;gap:1px;font-size:12px}
+  #tools button{min-height:36px;padding-inline:6px}
+  #tools [data-act=left],#tools [data-act=right]{min-width:36px}
+  #tools [data-act=pitch]{min-width:84px}
+  #tools #directions button{font-size:13px;min-height:40px}
+  #title .titleOptions button{min-height:32px;font-size:12px;padding:0 10px}
+  #categories button{min-height:36px}
+}
+@media(max-width:760px){
+  #tools{gap:0}
+  #tools span,#tools [data-act=place] i,#tools [data-act=delete] i{display:none}
+  #tools #directions button{min-width:37px;padding:0 4px;gap:2px}
+  #categories button{padding-inline:6px;font-size:11px}
+}
+@media(max-width:660px) and (orientation:portrait){
+  #title .titleOptions{display:grid;grid-template-columns:1fr 1fr}
+  #build .setting .difficulty{padding:0 6px;gap:4px}
+  #tools{width:calc(100vw - 14px);justify-content:space-evenly}
+  #tools button{font-size:11px;padding-inline:4px}
+  #tools #directions button{flex-direction:column;min-width:clamp(27px,8.5vw,38px);gap:0;font-size:12px}
+  #tools [data-act=left],#tools [data-act=right]{min-width:27px}
+  #tools [data-act=pitch]{min-width:54px}
+  #tools [data-act=pitch] i{display:none}
+}
+
+/* Let the three readouts stack naturally as combat and flight come and go. */
+@media(min-width:761px),(orientation:landscape){
+  #readouts{position:absolute;left:50%;bottom:67px;transform:translateX(-50%);
+    display:flex;flex-direction:column;align-items:center;gap:8px}
+  #drive #readouts :is(#flight,#combat,#fuel){position:static;transform:none;margin:0}
+  .touch #readouts{bottom:max(12px,env(safe-area-inset-bottom))}
+}
+@media(orientation:landscape) and (max-height:560px){
+  #readouts,.touch #readouts{bottom:max(7px,env(safe-area-inset-bottom));gap:5px}
+  #drive .keytip{display:none}
+}
+#drive::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:var(--hit,0);
+  background:radial-gradient(ellipse at center,transparent 47%,#f427173d 80%,#bd110ba8)}
+#fuel{--life:#aaff87;--life-base:#25d698}
+#fuel[data-life=low]{--life:#ffdc63;--life-base:#ffa42c}
+#fuel[data-life=critical]{--life:#ff947c;--life-base:#ff413a}
+#fuel :is([data-i=helmet],#driverHp,#driverLabel){color:var(--life)}
+#fuel #driverHealth span{background:linear-gradient(90deg,var(--life-base),var(--life))}
+#drive #fuel #driverHealth{box-shadow:0 0 0 1px #bafffa4a,0 0 9px 2px rgb(255 53 42 / var(--hit,0))}
+@media(prefers-reduced-motion:reduce){
+  #drive::after{opacity:calc(var(--hit,0) * .45)}
 }

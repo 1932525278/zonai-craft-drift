@@ -42,7 +42,7 @@ export class Particles{
       aura:batch(new THREE.CylinderGeometry(.139,.139,1,8),0x13ffc7,.35),
       cannon:batch(new THREE.IcosahedronGeometry(.215,1),0xffce47),
       missile:batch(new THREE.ConeGeometry(.15,.69,7),0x65ffde),
-      wave:batch(new THREE.TorusGeometry(1,.026,6,38),0xffc352,.9)
+      wave:batch(new THREE.TorusGeometry(1,.029,6,56).rotateX(-Math.PI/2),0xffffff,.94)
     };
     const diamond=this.diamond=new THREE.Group();
     for(const [r,t,color,opacity] of [[1,.065,0x004d45,.83],[1,.032,0xa1ffdc,1]]){
@@ -50,7 +50,7 @@ export class Particles{
         color,transparent:true,opacity,depthWrite:false,depthTest:false,toneMapped:false}));
       ring.renderOrder=opacity===1?11:10;diamond.add(ring);
     }
-    diamond.visible=false;scene.add(diamond);this.waves=[];
+    diamond.visible=false;scene.add(diamond);this.waves=[];this.waveColor=new THREE.Color();
   }
   clear(){
     this.pool.forEach(a=>a.life=0);this.lines.forEach(l=>l.life=0);
@@ -58,9 +58,20 @@ export class Particles{
     this.diamond.visible=false;this.waves.length=0;
     for(const m of Object.values(this.combatMeshes))m.count=0;
   }
-  explosion({pos,radius}){
-    this.waves.push({pos,radius,age:0});
-    this.burst('ember',pos,42);this.burst('sparks',pos,25);this.burst('soot',pos,9);
+  ring(pos,axis,radius,color,life,drift=0){
+    this.waves.push({pos:pos.clone(),axis:axis.clone().normalize(),radius,
+      color:new THREE.Color(color),life,drift,age:0});
+  }
+  muzzle({kind,pos,dir}){
+    const power=PARTS[kind].shockwave;
+    this.ring(pos,dir,power,kind==='cannon'?0xffb632:0x70ffed,.17+.04*power,3);
+  }
+  explosion({pos,radius,kind}){
+    const heavy=kind==='cannon',power=PARTS[kind].shockwave;
+    this.ring(pos,Y,radius,0xffbc30,.29+.09*power);
+    this.ring(pos,new THREE.Vector3(1,.38,.45),radius*.91,heavy?0xffd867:0xff8b27,.34);
+    if(heavy)this.ring(pos,new THREE.Vector3(-.28,.5,1),radius*.82,0xff8f24,.43);
+    this.burst('ember',pos,Math.round(power*28));this.burst('sparks',pos,25);this.burst('soot',pos,9);
   }
   jet(ray,dt){
     const {kind,dir,p,end}=ray,s=PARTS[kind],r=Math.random;
@@ -80,7 +91,7 @@ export class Particles{
     const draw=(m,p,dir,x,y=x)=>{
       if(m.count>=m.instanceMatrix.count)return;
       o.position.copy(p);o.scale.set(x,y,x);
-      if(dir)o.quaternion.setFromUnitVectors(Y,dir);else o.quaternion.copy(camera.quaternion);
+      o.quaternion.setFromUnitVectors(Y,dir);
       o.updateMatrix();m.setMatrixAt(m.count++,o.matrix);
     };
     const {arena,car}=run;
@@ -92,7 +103,13 @@ export class Particles{
       }
       for(const n of c.guns){
         const ray=n.stream;
-        if(!ray)continue;
+        if(!ray?.end)continue;
+        if(arena.time>=(n.nextRipple??0)&&(ray.kind!=='beam'||ray.hit)){
+          const scale=PARTS[ray.kind].shockwave;
+          if(ray.kind==='beam')this.ring(ray.end,ray.dir,scale,0x72ffdc,.16);
+          else this.ring(ray.p,ray.dir,scale*1.6,ray.kind==='flame'?0xff7622:0x70cfff,.27,7);
+          n.nextRipple=arena.time+.18;
+        }
         if(ray.kind==='beam'){
           const mid=this.tip.lerpVectors(ray.p,ray.end,.5),length=ray.p.distanceTo(ray.end);
           draw(meshes.beam,mid,ray.dir,1,length);draw(meshes.aura,mid,ray.dir,1,length);
@@ -107,9 +124,14 @@ export class Particles{
     }
     for(const w of this.waves){
       w.age+=dt;
-      draw(meshes.wave,w.pos,null,w.radius*(1-(1-w.age/.34)**2));
+      const t=w.age/w.life,m=meshes.wave;
+      if(t>=1||m.count>=m.instanceMatrix.count)continue;
+      w.pos.addScaledVector(w.axis,w.drift*dt);
+      m.setColorAt(m.count,this.waveColor.copy(w.color).multiplyScalar(1-t*t));
+      draw(m,w.pos,w.axis,w.radius*(1-.92*(1-t)**2));
     }
-    this.waves=this.waves.filter(w=>w.age<.34);
+    if(meshes.wave.count)meshes.wave.instanceColor.needsUpdate=true;
+    this.waves=this.waves.filter(w=>w.age<w.life);
     for(const m of Object.values(meshes))if(m.count)m.instanceMatrix.needsUpdate=true;
     const lock=car.lock;
     this.diamond.visible=!!lock&&!run.rescue;

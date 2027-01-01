@@ -10,17 +10,19 @@ import {makeWorld,RivalsView} from './world.js';
 import {SUSPENSION} from './suspension.js';
 import {STEP} from './physics.js';
 import {Race} from './race.js';
+import {AI_DIFFICULTIES} from './ai.js';
 import {Particles} from './particles.js';
 import {Sound} from './audio.js';
 import {UI} from './ui.js';
 
 const canvas=document.getElementById('stage'),help=document.getElementById('help'),fsTip=document.getElementById('fsTip');
-const save={highlandTime:0,highlandScore:0,highlandAI:false,trialTime:0,trialScore:0,trialAI:false,quality:true,gyro:false,sensitivity:1,opponents:true,suspension:'balanced',touchMode:'stick',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
+const save={difficulty:'normal',highlandTime:0,highlandScore:0,highlandAI:false,trialTime:0,trialScore:0,trialAI:false,quality:true,gyro:false,sensitivity:1,opponents:true,suspension:'balanced',touchMode:'stick',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
 const storageKey=k=>k==='bestTime'||k==='parkScore'?'v6.'+k:k;
 try{
   for(const key of Object.keys(save)){
     const value=JSON.parse(localStorage.getItem(storageKey(key)));
     if(key==='suspension'?typeof value==='string'&&Object.hasOwn(SUSPENSION,value):
+      key==='difficulty'?typeof value==='string'&&Object.hasOwn(AI_DIFFICULTIES,value):
       key==='touchMode'?(value==='stick'||value==='pad'):
       key==='sensitivity'?[0,1,2].includes(value):
       key==='savedBlueprint'?validPlan(value):typeof save[key]==='boolean'?typeof value==='boolean':Number.isFinite(value)&&value>=0)save[key]=value;
@@ -53,6 +55,7 @@ ui.sound(save.muted);
 ui.setTouchMode(save.touchMode);
 let mode='TITLE',map='parkour',fragile=true,car,run,clock=0,accumulator=0,showtime=0;
 let pan=0,tilt=0,drag=null,jump=false,pausedDrawn=false,fireworks=0;
+let shake=0;
 const V=THREE.Vector3,Q=THREE.Quaternion;
 const eye=new V(),look=new V(),orbit=new Q(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const control={throttle:0,turn:0,drift:false,boost:false,spring:false,fire:false};
@@ -98,6 +101,14 @@ function driveView(dt,snap=false){
   if(obstruction)eye.setLength(Math.max(1.35,obstruction.timeOfImpact-.28));
   camera.position.copy(eye).add(pos);
   camera.up.copy(Y).applyQuaternion(view);
+  // Offset the boom, never the orbit or horizon. Each frame starts from
+  // the unshaken pose, including through a checkpoint camera cut.
+  if(snap)shake=0;
+  if(shake>.001&&!reduced){
+    camera.position.addScaledVector(camera.up,shake*Math.sin(clock*69))
+      .addScaledVector(body.right,.45*shake*Math.cos(clock*53));
+    shake*=Math.exp(-dt*13);
+  }
   look.set(0,run.highland?.98:.51-extra,run.highland?-3.7:-2.32+extra).applyQuaternion(view).add(pos);camera.lookAt(look);
   const fov=(run.highland?62:56)+Math.min(speed*.18,10)+(body.boost?3:0)+(body.padTime>0&&!reduced?7:0);
   camera.fov=snap?fov:THREE.MathUtils.lerp(camera.fov,fov,1-Math.exp(-dt*6));
@@ -123,7 +134,9 @@ function podiumView(){
   camera.lookAt(p.clone().add(portrait?new V(0,-2.2,0):new V(1.45,.68,2.62)));
   camera.updateProjectionMatrix();
 }
+const trailerMode=new URLSearchParams(location.search).get('trailer')==='1';
 function resize(){
+  if(trailerMode)return;
   pausedDrawn=false;
   const w=Math.round(window.visualViewport?.width||innerWidth),h=Math.round(window.visualViewport?.height||innerHeight);
   renderer.setPixelRatio(save.quality?Math.min(devicePixelRatio||1,ui.touch?1.5:2):Math.min(.86,(devicePixelRatio||1)*.83));
@@ -162,7 +175,7 @@ function launch(plan,continuing=false,start=0,practice=false){
   if(continuing&&run&&run.map===map&&!run.finished){
     run.rebuild(plan);
   }else{
-    run?.free();run=new Race(plan,map,fragile,save.suspension,map==='highland'?save.highlandAI:map==='trials'?save.trialAI:save.opponents,undefined,start);
+    run?.free();run=new Race(plan,map,fragile,save.suspension,map==='highland'?save.highlandAI:map==='trials'?save.trialAI:save.opponents,undefined,start,save.difficulty);
     if(practice&&run.highland)run.practice=true;
     world.reset();
   }
@@ -229,6 +242,12 @@ function action(act,value){
     if(run)run.car.tune=SUSPENSION[value];
     ui.settings(map,fragile,save,run);return;
   }
+  if(act==='difficulty'){
+    const levels=Object.keys(AI_DIFFICULTIES);
+    store('difficulty',levels[(levels.indexOf(save.difficulty)+1)%levels.length]);
+    if(run)run.difficulty=save.difficulty;
+    ui.settings(map,fragile,save,run);return;
+  }
   if(act==='ai'){
     const key=map==='highland'?'highlandAI':map==='trials'?'trialAI':'opponents';store(key,!save[key]);
     if(run&&run.map===map){
@@ -259,6 +278,7 @@ function action(act,value){
   else if(act==='resume')state('DRIVE');
   else if(act==='restart')launch(run.car.plan);
   else if(act==='reset'){
+    if(run.car.driverDead)return;
     control.float=undefined;run.reset(true);tilt=pan=0;fx.clear();driveView(0,true);ui.show('已修复 · 返回检查点',970);
   }else if(act==='float'&&run?.car.lift){
     control.float=!(control.float??run.car.float);
@@ -324,7 +344,23 @@ canvas.addEventListener('pointermove',e=>{
 canvas.addEventListener('lostpointercapture',e=>{if(e.pointerId===drag)drag=null;});
 
 function combatEffect(type,data,body,gain=1){
-  if(type==='explosion')fx.explosion(data);
+  if(type==='muzzle'){
+    fx.muzzle(data);
+    if(body===run.car)shake=Math.max(shake,.075*PARTS[data.kind].shockwave);
+    return true;
+  }
+  if(type==='explosion'){
+    fx.explosion(data);
+    const strength=PARTS[data.kind].shockwave;
+    const near=Math.max(0,1-data.pos.distanceTo(run.car.pos)/(data.radius*1.5));
+    shake=Math.max(shake,.09*strength*near);
+    gain*=Math.min(1,.45+strength*.25);
+  }
+  else if(type==='driver_ko'){
+    fx.burst('ember',data.pos,40);
+    if(body===run.car)ui.show('驾驶员阵亡 · 返回检查点！',1450,2);
+  }
+  else if(type==='rival_ko')ui.show('击倒对手：'+data.name+'！+250',1450,1);
   else if(type==='frozen')fx.burst('frost',data,28);
   else if(type==='shield_hit')fx.burst('arc',data,12);
   else if(type==='cannon'||type==='missile')fx.burst('ember',data,18);
@@ -431,7 +467,7 @@ function drive(dt){
     if(Math.floor(run.distance)>save.bestDistance)store('bestDistance',Math.floor(run.distance));
     if(run.score>save.bestScore)store('bestScore',run.score);
   }
-  body.sync(car,dt);fx.trail(body,dt);audio.drive(run.rescue?null:body,control.throttle);
+  body.sync(car,dt);if(!run.rescue)fx.trail(body,dt);audio.drive(run.rescue?null:body,control.throttle);
   driveView(dt);rivals.update(run,camera,fx,dt);fx.combat(run,camera,dt);ui.drive(body,run,save);
   if(run.finished){state('FINISHED');podiumView();}
 }
@@ -469,4 +505,9 @@ function frame(now){
   if(mode!=='PAUSED'||!pausedDrawn)renderer.render(scene,camera);
   pausedDrawn=mode==='PAUSED';requestAnimationFrame(frame);
 }
-resize();title();requestAnimationFrame(frame);
+if(trailerMode){
+  const {direct}=await import('./trailer-hook.js');
+  window.__TRAILER__=direct({renderer,scene,camera,world,fx});
+}else{
+  resize();title();requestAnimationFrame(frame);
+}

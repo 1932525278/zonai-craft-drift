@@ -231,6 +231,9 @@ export class Sound{
       g.exponentialRampToValueAtTime(.0001,t+duration);src.stop(t+duration+.02);
     };
     switch(event){
+      case 'driver_ko':tone('noise',920,90,.34,.54);tone('triangle',390,56,.42,.58);
+        tone('sine',155,42,.31,.52,.09);break;
+      case 'rival_ko':tone('noise',1800,450,.16,.33);tone('triangle',255,1090,.26,.47);break;
       case 'lock':tone('sine',760,790,.13,.27);tone('sine',1140,1190,.32,.26,.092);break;
       case 'frozen':for(const [i,f] of [1480,970,1780,1230].entries())tone('sine',f,f*.87,.23,.13,.036*i);
         tone('noise',3100,510,.29,.51);break;
