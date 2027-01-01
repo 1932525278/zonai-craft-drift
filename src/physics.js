@@ -23,7 +23,7 @@ function velocityAt(state,point){
 // Blueprint preview uses exactly the centres and masses supplied to Rapier.
 export function measure(plan){
   let mass=0,wheels=0,lift=0,thrust=0,bumpers=0,gyros=0,springs=0,batteries=0,totalHp=0;
-  let wheelW=0,balloons=0;
+  let wheelW=0,balloons=0,ratedCapacity=0,wheelSpeed=0,maxRadius=0;
   const center=new V(),net=new V(),moment=new V(),axle=new V();
   const forward=new V(0,0,-1).applyAxisAngle(Y,yaw(plan.find(p=>p.type==='seat')));
   const right=forward.clone().cross(Y);
@@ -36,6 +36,8 @@ export function measure(plan){
     if(isWheel(p)){
       const v=location(p),z=v.dot(forward);
       wheels++;wheelW+=spec.watts;axle.add(v);tires.push(v.dot(right));
+      ratedCapacity+=spec.ratedKg;wheelSpeed+=spec.maxSpeed;
+      maxRadius=Math.max(maxRadius,spec.radius);
       front=Math.max(front,z);rear=Math.min(rear,z);
     }
     if(p.type==='battery')batteries++;
@@ -52,8 +54,8 @@ export function measure(plan){
   const frontWeightRatio=front-rear>.01?clamp((center.dot(forward)-rear)/(front-rear),0,1):.5;
   // Static load estimate for the workshop only. Share on the outermost
   // axles is referenced to the driver's heading, even for rotated seats.
-  const ratedKg=mass*(1+Math.abs(2*frontWeightRatio-1))/(wheels||1);
-  const loadRating=!wheels?'无悬架':ratedKg<8?'轻盈':ratedKg<14?'均衡':ratedKg<20?'偏重':'过载触底';
+  const loadRatio=mass*(1+Math.abs(2*frontWeightRatio-1))/(ratedCapacity||1);
+  const loadRating=!wheels?'无悬架':loadRatio<.8?'轻盈':loadRatio<1.4?'均衡':loadRatio<2?'偏重':'过载触底';
   const weightAdvice=frontWeightRatio>.60?'车头偏重 · 前悬下压':frontWeightRatio<.40?'车尾偏重 · 易翘头':'';
   const maxEnergy=PARTS.seat.capacity+batteries*PARTS.battery.capacity;
   const rechargeRate=PARTS.seat.recharge+batteries*PARTS.battery.recharge;
@@ -71,7 +73,7 @@ export function measure(plan){
     Math.abs(offset.dot(right))>.35?'重心偏'+(offset.dot(right)>0?'右':'左'):weightAdvice||
     (gyros?'陀螺平衡已启用':'重心平衡');
   return {...aeroBalance(plan,center),mass,center,wheels,lift,thrust,bumpers,gyros,springs,balance,net,moment,
-    frontWeightRatio,weightAdvice,loadRating,totalHp,batteries,maxEnergy,rechargeRate,weightFactor,
+    frontWeightRatio,weightAdvice,loadRating,maxRadius,wheelSpeed:wheelSpeed/(wheels||1),totalHp,batteries,maxEnergy,rechargeRate,weightFactor,
     gyroW,balloonW,jetW,springCost,cruiseW,fullW,cruiseSeconds,boostSeconds,highPower};
 }
 function cuboid(p){
@@ -126,24 +128,34 @@ export class Vehicle{
   reset(cp=0){
     const {pos,angle,bank}=this.arena.start(cp);
     this.dispose();this.cp=cp;this.s=this.arena.map==='parkour'?CHECKS[cp]:this.arena.map==='trials'?trials.CHECKS[cp]:cp;this.baseHeight=pos.y;
-    // Preload narrow tyres at spawn so their suspension rays start on the road.
-    const sag=Math.min(.13,10*GRAVITY/this.tune.k);
-    const clearance=Math.max(...this.plan.map(p=>(isWheel(p)?this.tune.rest+(p.type==='moto_wheel'?.09-.025-sag:0):.52)-p.y));
+    // Preload only the lowest axle(s). Respect the solid chassis envelope
+    // even with raised sockets, mixed tyre sizes or a wheel-less build.
+    const load=this.plan.reduce((kg,p)=>kg+PARTS[p.type].mass,0)*GRAVITY/(this.plan.filter(isWheel).length||1);
+    const clearance=Math.max(...this.plan.map(p=>{
+      const spec=PARTS[p.type];
+      if(!spec.wheel)return .545-p.y;
+      const sag=Math.min(.13,load/(this.tune.k*spec.kMult));
+      return this.tune.rest+spec.restOff-sag-p.y;
+    }));
     this.q.setFromAxisAngle(Y,angle-this.seatYaw);
     if(bank){
       // A restart on the mountain section must follow the bank, even when
       // the seat has been turned relative to the chassis in the workshop.
       this.q.setFromAxisAngle(Y,angle).multiply(new Q().setFromAxisAngle(new V(0,0,-1),bank))
         .multiply(new Q().setFromAxisAngle(Y,-this.seatYaw));
-      pos.addScaledVector(Y.clone().applyQuaternion(this.q).sub(Y),clearance+.025);
+      pos.addScaledVector(Y.clone().applyQuaternion(this.q).sub(Y),clearance);
     }
     this.rb=this.world.createRigidBody(R.RigidBodyDesc.dynamic().setCcdEnabled(true)
-      .setTranslation(pos.x,pos.y+clearance+.025,pos.z).setRotation(this.q)
+      .setTranslation(pos.x,pos.y+clearance,pos.z).setRotation(this.q)
       .setCanSleep(false).setAngularDamping(.36).setLinearDamping(.018));
     this.nodes=this.plan.map((p,i)=>node(p,i,this));
     this.initialHp=this.nodes.reduce((sum,n)=>sum+(n.p.type==='seat'?0:n.maxHp),0);
     this.hits=new Map();
     this.recalculate();
+    for(const n of this.tires){
+      n.compression=clamp(n.rest-clearance-n.base.y,0,n.stroke);
+      n.travel=n.wheelSpec.radius-n.rest+n.compression;
+    }
     // A buoyant design needs tyre contact to engage the bank's run-up pads.
     if(this.lift>this.mass*GRAVITY&&this.arena.map==='parkour'&&[...LOOPS,...WALLS].some(l=>l.s>this.s&&l.s-this.s<165))this.float=false;
     this.target.copy(Y).applyQuaternion(this.q);this.lastTarget.copy(this.target);

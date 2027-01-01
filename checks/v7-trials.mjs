@@ -11,7 +11,7 @@ const bike=PRESETS[5].parts;
 const samples=Array.from({length:tower.LENGTH+1},(_,i)=>tower.section(i));
 assert.equal(tower.TOTAL,14);assert.equal(tower.gates.length,15);
 assert.equal(tower.gates[0].c.y,24);
-assert.ok(tower.peak>=340&&tower.peak-24>=280);
+assert.equal(tower.peak,342);
 let length=0,min=Infinity,pair,grade=0;
 for(let i=0;i<samples.length;i++){
   const a=samples[i].c;
@@ -93,7 +93,7 @@ try{
     summit:car.pos.y,high,maxTilt,steering,gradeTicks,score:race.score,attached:car.nodes.length,minPct:+(100*minEnergy).toFixed(2)}));
   assert.ok(!events.depleted&&events.cell>=7);
   assert.deepEqual(cp,tower.CHECKS.slice(1).map((_,i)=>i+1));
-  assert.ok(car.pos.y>=340&&race.finished&&race.faults===0&&events.smash===3&&events.bounce===6&&
+  assert.ok(car.pos.y>=tower.peak&&race.finished&&race.faults===0&&events.smash===3&&events.bounce===6&&
     events.finish===1&&!events.break&&gradeTicks>30&&steering>300);
 }finally{race.free();}
 
@@ -136,24 +136,35 @@ try{
 // balloon valve and elevator inputs. No start skips or alternate fixtures.
 function equipment(c){
   const input=climb(c),s=c.s;
+  const truck=c.tires.some(n=>n.p.type==='monster_wheel');
   if(s>=1370&&s<1435&&c.speed<32)input.boost=true;
   if(!c.narrow&&c.springs&&s>=1200&&s<1280){
     input.spring=[1226,1266].some(x=>s>x-14&&s<x-11);
     if(input.spring||c.air>.05)input.boost=c.speed<22;
   }
   if(c.lift)input.float=s>1101&&s<1124||s>=1210&&s<1226||s>=1250&&s<1266||s>=1924&&s<1939;
-  // The extra central pack changes the truck's arrival at the lift. Jump
-  // both platforms and use a short burst on the steeper second approach.
+  // Jump the moving platforms. Heavy builds and low-slung racers need a
+  // short burst on the steeper second approach to clear the sliding deck.
   if(!c.narrow&&s>=1050&&s<1200){
     if(c.wings)input.spring=input.spring&&s<1084;
+    else if(c.fins){
+      input.spring=input.spring&&s>1084;
+      input.boost=s>=1101.15&&s<1109;
+    }
     else if(c.bumpers)input.boost=s>=1100&&s<1115;
-    else input.spring=input.spring&&s>1084;
   }
   if(c.wings&&(s>450&&s<600||s>=1500&&s<1642||s>2020)){
     input.spring=tower.fungi.some(x=>s>x&&s<x+1);
-    if(c.air>0){input.turn=0;input.pitch=-.8;}
+    if(c.air>0){input.turn=0;input.pitch=-1;}
   }
   if(c.wings&&s>1800&&s<1950&&c.air>0){input.turn=0;input.pitch=1;}
+  // The loaded truck cannot clear the whole pendulum arc in one jump.
+  // Time its approach, then launch later over the translating blocker.
+  if(truck&&s>1838&&s<1855){
+    const v=c.vel.dot(tower.section(s).f);
+    input.throttle=v<12?1:v>13?-1:0;
+  }
+  if(truck&&s>1900&&s<1950)input.spring=s>1932.35&&s<1933.35;
   return input;
 }
 for(const {name,parts} of PRESETS.slice(0,5)){
@@ -167,7 +178,7 @@ for(const {name,parts} of PRESETS.slice(0,5)){
       });
       min=Math.min(min,test.car.energy);
     }
-    assert.ok(test.finished&&test.faults===0&&test.car.pos.y>=340,name+' stopped at '+test.car.s);
+    assert.ok(test.finished&&test.faults===0&&test.car.pos.y>=tower.peak,name+' stopped at '+test.car.s);
     assert.deepEqual(gates,cp);
     console.log(name,gates.length+'/14, faults',test.faults,test.time.toFixed(3)+'s',test.car.pos.y.toFixed(2)+'m, min',(min*100).toFixed(2)+'%');
   }finally{test.free();}

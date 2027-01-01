@@ -5,7 +5,7 @@ import {PARTS} from './parts.js';
 
 const {clamp}=MathUtils;
 // Each corner has its own spring (N/m), dampers (N s/m) and travel (m).
-const RATED_LOAD=10*GRAVITY, MAX_LOAD=6800, MAX_ROLLING_POWER=1350;
+const MAX_LOAD=6800, MAX_ROLLING_POWER=1350;
 export const SUSPENSION={
   soft:     {name:'越野软悬',rest:1.15,stroke:.69,k:820, bump:85, rebound:138,bar:105},
   balanced: {name:'均衡运动',rest:1.04,stroke:.58,k:1280,bump:118,rebound:185,bar:295},
@@ -25,7 +25,12 @@ export function axles(car){
     if(n.rel)continue;
     n.rel=new V();n.tangent=new V();n.side=new V();n.force=new V();
     n.normalLoad=n.loadRatio=n.compression=0;
-    n.travel=n.moto?.53-car.tune.rest-.09:.5-car.tune.rest;
+    const spec=n.wheelSpec=PARTS[n.p.type];
+    setTravel(n,car.tune);
+    n.ratedLoad=spec.ratedKg*GRAVITY;
+    n.travel=spec.radius-n.rest;
+    n.offset=spec.radius>=.58?.42*spec.radius:0;
+    n.arcRise=spec.radius-Math.sqrt(spec.radius**2-n.offset**2);
   }
   const xs=car.tires.map(n=>n.lateral);
   car.narrow=car.wheels<=2||Math.max(...xs)-Math.min(...xs)<1;
@@ -37,35 +42,71 @@ export function axles(car){
   }
 }
 
+function setTravel(n,tune){
+  n.tune=tune;
+  n.rest=tune.rest+n.wheelSpec.restOff;
+  n.stroke=tune.stroke+n.wheelSpec.strokeOff;
+  n.k=tune.k*n.wheelSpec.kMult;
+}
+
+// The rays sample a circular envelope. Keep the actual world contact for
+// torque and moving surfaces, but measure spring travel at the wheel centre.
+const probeNormal=new V(),average=new V();
+function footprint(car,n,side,groups,portal=null){
+  const {ray,world,rb,down,up}=car;
+  const offsets=n.offset&&!portal?3:1;
+  let best=null,distance=Infinity;
+  for(let i=0;i<offsets;i++){
+    const rise=portal?n.wheelSpec.radius-portal.drop-portal.radius:i?n.arcRise:0;
+    ray.origin.copy(n.world).addScaledVector(up,.21);
+    if(side)ray.origin.addScaledVector(portal?car.right:n.side,side);
+    if(i)ray.origin.addScaledVector(n.tangent,i===1?n.offset:-n.offset);
+    const hit=world.castRayAndGetNormal(ray,n.rest+.21-rise,true,R.QueryFilterFlags.EXCLUDE_SENSORS,groups,undefined,rb);
+    if(!hit||probeNormal.copy(hit.normal).dot(up)<.28)continue;
+    const d=hit.timeOfImpact-.21+rise;
+    if(d<distance){
+      if(best&&distance-d<.12)average.multiplyScalar(.35).add(probeNormal);
+      else average.copy(probeNormal);
+      best=hit;distance=d;
+      n.point.copy(ray.origin).addScaledVector(down,hit.timeOfImpact);
+    }else if(d-distance<.12)average.addScaledVector(probeNormal,.35);
+  }
+  if(!best)return false;
+  n.normal.copy(average);
+  if(offsets>1)n.normal.normalize();
+  n.compression=clamp(n.rest-distance,0,n.stroke);
+  n.other=best.collider.parent();n.hitHandle=best.collider.handle;
+  return true;
+}
+
 function sample(car,n,throttle){
-  const {ray,world,rb,down,up,tune}=car;
+  const {ray,rb,down,up,tune}=car;
+  if(n.tune!==tune)setTravel(n,tune);
   const {bump,rebound}=tune;
-  const rest=tune.rest+(n.moto?.09:0),stroke=tune.stroke+(n.moto?.09:0),k=tune.k*(n.moto?.92:1),radius=n.moto?.53:.5;
-  ray.origin.copy(n.world).addScaledVector(up,.21);ray.dir.copy(down);
+  const {rest,stroke,k,wheelSpec:{radius,width}}=n;
+  ray.dir.copy(down);
   const groups=car.shield?0x0001fff8:0x0001fffd;
-  let hit=world.castRayAndGetNormal(ray,rest+.21,true,R.QueryFilterFlags.EXCLUDE_SENSORS,groups,undefined,rb);
   n.contact=false;n.motor=n.brake=n.load=n.loadRatio=n.normalLoad=n.compression=0;
   n.steer=n.front?-car.steer*(n.moto?clamp(12/(car.speed+4),.25,.59):clamp(10/(car.speed+4),.205,.53)):0;
+  n.tangent.copy(car.forward).applyAxisAngle(up,n.steer);
+  let hit=footprint(car,n,0,groups);
   // On the edge of a beam a wide tyre may still touch on one shoulder.
   // Use the actual contact point for load transfer and reaction torque.
   if(!hit&&!n.moto){
     n.side.copy(car.right).applyAxisAngle(up,n.steer);
-    for(const offset of [-.34,.34]){
-      ray.origin.copy(n.world).addScaledVector(up,.21).addScaledVector(n.side,offset);
-      hit=world.castRayAndGetNormal(ray,rest+.21,true,R.QueryFilterFlags.EXCLUDE_SENSORS,groups,undefined,rb);
-      if(hit)break;
-    }
+    hit=footprint(car,n,-width*.48,groups)||footprint(car,n,width*.48,groups);
+    // A wide portal axle can straddle a beam. Its inboard drive drum is
+    // smaller and only bears weight after the outside tread loses support.
+    const {portal}=n.wheelSpec;
+    if(!hit&&portal&&Math.abs(n.lateral)>=2)
+      hit=footprint(car,n,-Math.sign(n.lateral)*portal.inset,groups,portal);
   }
-  if(!hit||n.normal.copy(hit.normal).dot(up)<.28){
+  if(!hit){
     n.travel=Math.max(radius-rest,n.travel-STEP*6);
-    if(car.powered)n.spin-=throttle*STEP*8;
+    if(car.powered)n.spin-=throttle*STEP*4/radius;
     return;
   }
-  const dist=hit.timeOfImpact-.21;
-  n.compression=clamp(rest-dist,0,stroke);
   n.travel=radius-rest+n.compression;
-  n.point.copy(ray.origin).addScaledVector(down,hit.timeOfImpact);
-  n.other=hit.collider.parent();n.hitHandle=hit.collider.handle;
   n.rel.copy(rb.velocityAtPoint(n.point));
   if(n.other)n.rel.sub(n.other.velocityAtPoint(n.point));
   const rate=-n.rel.dot(n.normal),r=n.compression/stroke;
@@ -82,38 +123,44 @@ function sample(car,n,throttle){
 // Use the contact patch velocity relative to the road (including moving
 // platforms) for both the brake/drive decision and the electrical load.
 function demand(car,n,throttle){
-  n.tangent.copy(car.forward).applyAxisAngle(car.up,n.steer).projectOnPlane(n.normal).normalize();
+  n.tangent.projectOnPlane(n.normal).normalize();
   const speed=n.roadSpeed=n.rel.dot(n.tangent);
-  const max=throttle<0?14:38;
-  const peak=throttle<0?285:n.moto?235:170;
+  const {brake,peak,maxSpeed,watts,curve}=n.wheelSpec;
+  const max=throttle<0?14:maxSpeed;
   // Tiny velocities from suspension settling are not a braking request.
   const braking=speed*throttle<0&&Math.abs(speed)>.05;
-  if(braking)n.brake=throttle*285;
-  else if(car.powered&&n.load>0)n.motor=throttle*(peak*clamp(1-(speed/max)**2,0,1));
-  return n.motor?PARTS[n.p.type].watts:0;
+  if(braking)n.brake=throttle*brake;
+  else if(car.powered&&n.load>0){
+    const ratio=Math.abs(speed)/max;
+    n.motor=throttle*peak*clamp(1-ratio**curve,0,1);
+  }
+  return n.motor?watts:0;
 }
 
 function apply(car,n,throttle,power){
   const {mass,grip,drifting,forward,rb}=car;
   const {normal,point,rel,tangent,side,force,other,load,roadSpeed:speed}=n;
-  n.normalLoad=load;n.loadRatio=load/RATED_LOAD;
+  const {radius,gripMult,referenceGrip,rolling:loss,traction,sideGrip,frontStiffness,ratedKg}=n.wheelSpec;
+  n.normalLoad=load;n.loadRatio=load/n.ratedLoad;
   side.crossVectors(tangent,normal);
   const slip=rel.dot(side);
-  n.spin-=speed*STEP*2;
+  n.spin-=speed/(2*radius)*STEP;
   n.motor*=power;
   const motor=n.motor+n.brake;
-  const rolling=-speed*(.011*n.normalLoad);
+  const rolling=-speed*(loss*n.normalLoad);
   // Load sensitivity and combined slip: lateral capacity left after braking.
-  const gripLoad=RATED_LOAD*Math.pow(n.loadRatio,.86);
-  const driveLimit=gripLoad*((n.moto?1.85:1.5)-.36*Math.abs(car.steer));
+  // The original narrow tyre's measured compound (1.22) is the reference
+  // for its longitudinal and lateral curves. Preserve its wheelie balance.
+  const gripLoad=n.ratedLoad*Math.pow(n.loadRatio,.86)*(gripMult/referenceGrip);
+  const driveLimit=gripLoad*(traction-.36*Math.abs(car.steer));
   const corner=throttle>0&&speed>=0?1-.32*Math.abs(car.steer):1;
   // Tyre hysteresis saturates under sustained high-speed compression.
   // Limit dissipated power per tyre, including during high-g banking.
   const lossLimit=MAX_ROLLING_POWER/Math.max(1,Math.abs(speed));
   const longitudinal=clamp(motor*corner+clamp(rolling,-lossLimit,lossLimit),-driveLimit,driveLimit)*grip;
-  const usage=gripLoad?longitudinal/((n.moto?1.85:1.5)*gripLoad*grip):0;
-  const limit=(n.moto?2.26:1.87)*gripLoad*Math.sqrt(Math.max(0,1-usage*usage));
-  const stiffness=(n.front?(n.moto?185:100):320)*Math.pow(n.loadRatio,.52);
+  const usage=gripLoad?longitudinal/(traction*gripLoad*grip):0;
+  const limit=sideGrip*gripLoad*Math.sqrt(Math.max(0,1-usage*usage));
+  const stiffness=(n.front?frontStiffness:320)*Math.pow(n.loadRatio,.52)*Math.max(1,ratedKg/10);
   const lateral=clamp(-slip*stiffness,-limit,limit)*grip*(drifting?(n.front ? .9:.085):1);
   force.copy(normal).multiplyScalar(load).addScaledVector(tangent,longitudinal)
     .addScaledVector(side,lateral);

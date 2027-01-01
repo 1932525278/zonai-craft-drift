@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { PARTS,makePart,makeCar,disposeTree,overlap,inGrid,exhaust,yaw,Y } from './parts.js';
+import { PARTS,makePart,makeCar,displayCar,displayWheel,disposeTree,overlap,inGrid,exhaust,yaw,Y,wheelInfo } from './parts.js';
 import { part,copyPlan,PRESETS } from './presets.js';
 import {workshopRolls} from './randomizer.js';
 import { measure } from './physics.js';
@@ -65,29 +65,36 @@ export class Builder{
   }
   rebuild(changed=true){
     if(this.car) disposeTree(this.car);
-    this.car=makeCar(this.plan);this.car.position.y=.555;this.root.add(this.car);
+    this.car=makeCar(this.plan);displayCar(this.car,this.plan,.04);this.root.add(this.car);
+    const lift=this.car.position.y;
     this.map.clear();
     for(const [i,p] of this.plan.entries()){
       const proxy=new THREE.Mesh(this.box,this.mat);
-      const height=p.type==='balloon'?2:1;
-      proxy.position.set(p.x,p.y+.555+(height-1)/2,p.z);
+      const spec=PARTS[p.type],height=p.type==='balloon'?2:1;
+      proxy.position.set(p.x,p.y+lift+(height-1)/2,p.z);
       proxy.scale.set(.998,height-.002,.998);proxy.userData.index=i;
+      if(spec.wheel){
+        proxy.position.y+=this.car.children[i].userData.steer.position.y;
+        const diameter=spec.radius*2;
+        proxy.scale.set(p.rot%2?diameter:spec.width,diameter,p.rot%2?spec.width:diameter);
+      }
       this.map.add(proxy);
     }
     this.map.updateMatrixWorld(true);this.base.updateMatrixWorld(true);
     const {center,col}=measure(this.plan);
     this.col.visible=!!col;
-    if(col){this.col.position.copy(col);this.col.position.y+=.555;}
-    this.dot.position.copy(center);this.dot.position.y+=.555;
+    if(col){this.col.position.copy(col);this.col.position.y+=lift;}
+    this.dot.position.copy(center);this.dot.position.y+=lift;
     const dir=v(0,0,-1).applyAxisAngle(Y,yaw(this.plan.find(p=>p.type==='seat')));
     this.arrow.setDirection(dir);
     this.arrow.position.copy(dir).multiplyScalar(Math.abs(dir.z)>0.5?3.25:2.4);this.arrow.position.y=.07;
-    this.hide();this.change(this,changed);
+    this.hide();this.change(this,changed);this.cameraView();
   }
   preview(){
     if(this.ghost) disposeTree(this.ghost);
     const p=part(this.type,0,0,0,this.rot,this.pitch);
     this.ghost=makePart(p);
+    this.ghostDepth=PARTS[p.type].wheel?displayWheel(this.ghost.userData,PARTS[p.type]):0;
     if(p.type==='battery'&&this.plan.some(k=>k.type==='moto_wheel')&&this.plan.every(k=>!k.x))
       this.ghost.scale.set(.72,.95,.8);
     this.ghost.traverse(obj=>{
@@ -107,9 +114,10 @@ export class Builder{
   }
   cameraView(){
     const ratio=this.camera.aspect;
-    const compact=ratio>1&&innerHeight<510&&innerWidth<=760;
-    const radius=compact?14*this.zoom:clamp(10/Math.min(1,ratio*1.28),9,20)*this.zoom;
-    const y=compact?1.05:ratio<.85?clamp((900-innerHeight)*.0036,.22,1.26):innerHeight<530 ? .14 : .34;
+    const compact=ratio>1&&innerHeight<560;
+    const large=this.car.position.y>1.2;
+    const radius=(compact?(large?16.8:14):clamp((large?12.8:10.7)/Math.min(1,ratio*1.28),9,30))*this.zoom;
+    const y=this.car.position.y+(compact?.2:ratio<.85?.46:-.35);
     const dist=radius*Math.cos(this.tilt);
     this.camera.position.set(dist*Math.sin(this.angle),y+radius*Math.sin(this.tilt),dist*Math.cos(this.angle));
     this.camera.fov=47;this.camera.updateProjectionMatrix();this.camera.lookAt(0,y,0);
@@ -136,7 +144,7 @@ export class Builder{
       const other=this.plan[index],d=hit.face.normal;
       p.x=other.x+Math.round(d.x);p.z=other.z+Math.round(d.z);
       p.y=other.y+Math.round(d.y);
-      if(other.type==='balloon'&&(d.y>0||(!d.y&&hit.point.y>other.y+1.055))) p.y++;
+      if(other.type==='balloon'&&(d.y>0||(!d.y&&hit.point.y>other.y+this.car.position.y+.5))) p.y++;
       if(this.type==='balloon'&&d.y<0) p.y--;
     }else{
       const floor=this.ray.intersectObject(this.base,false)[0];
@@ -144,7 +152,10 @@ export class Builder{
       p.x=Math.round(floor.point.x);p.z=Math.round(floor.point.z);
     }
     this.target=p;this.valid=inGrid(p)&&!this.plan.some(q=>overlap(q,p));
-    this.ghost.position.set(p.x,p.y+.555,p.z);this.ghost.visible=true;
+    if(this.ghostDepth&&!this.ghost.userData.moto)
+      this.ghost.scale.x=Math.round(p.x*Math.cos(yaw(p))-p.z*Math.sin(yaw(p)))<0?-1:1;
+    this.ghost.position.set(p.x,Math.max(p.y+this.car.position.y,this.ghostDepth+.04),p.z);
+    this.ghost.visible=true;
     this.ghost.traverse(o=>{if(o.material?.emissive) o.material.emissive.setHex(this.valid?0x00d496:0xff371c);});
     this.cursor.position.copy(this.ghost.position);
     if(this.type!=='thruster')this.cursor.position.y+=.58;
@@ -220,6 +231,7 @@ export class Builder{
     }else{
       if(act==='part'){
         this.type=value;this.tool='place';
+        if(PARTS[value].wheel)this.notify(wheelInfo(PARTS[value]));
         if(value==='battery')this.notify('电池 +'+PARTS.battery.capacity+' Wh · '+PARTS.battery.mass+' kg');
       }
       if(act==='delete'||act==='place')this.tool=act;

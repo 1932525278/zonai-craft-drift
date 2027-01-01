@@ -123,10 +123,10 @@ function surfaces(car,n,flight,pitch,roll){
 export function aerodynamics(car,input){
   car.aoa=car.stall=car.aeroLift=car.aeroDrag=car.sampleArea=0;
   car.spoilerRelief=0;
-  if(car.fins&&car.contacts&&car.speed>38){
+  if(car.fins&&car.contacts&&car.speed>car.wheelSpeed){
     let travel=0;
-    for(const n of car.tires)travel=Math.max(travel,n.compression/(car.tune.stroke+(n.moto?.09:0)));
-    car.spoilerRelief=smoothstep(car.speed,38,52)*smoothstep(travel,.6,.85);
+    for(const n of car.tires)travel=Math.max(travel,n.compression/n.stroke);
+    car.spoilerRelief=smoothstep(car.speed,car.wheelSpeed,car.wheelSpeed+14)*smoothstep(travel,.6,.85);
   }
   const flight=car.contacts?0:smoothstep(car.air,0,.15);
   const pitch=input.pitch??(input.throttle<0?1:input.throttle>0?-.19*smoothstep(car.air,.35,.67):0);

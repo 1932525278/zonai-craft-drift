@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import RAPIER from '../vendor/rapier.mjs';
-import {makeCar,moveWheel,disposeTree,validPlan,PARTS,Y} from './parts.js';
+import {makeCar,displayCar,disposeTree,validPlan,PARTS,PART_KEYS,Y} from './parts.js';
 import {PRESETS,copyPlan} from './presets.js';
 import {Builder} from './builder.js';
 import {Gyro} from './gyro.js';
@@ -57,9 +57,10 @@ const V=THREE.Vector3,Q=THREE.Quaternion;
 const eye=new V(),look=new V(),orbit=new Q(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const control={throttle:0,turn:0,drift:false,boost:false,spring:false};
 function titleView(){
-  const distance=Math.max(map==='trials'?8.68:8.06,6.75/camera.aspect);
+  const wide=map!=='trials'&&save.savedBlueprint.some(p=>p.type==='monster_wheel');
+  const distance=Math.max(map==='trials'?8.68:wide?11.7:9.2,(wide?9.5:7.8)/camera.aspect);
   camera.position.set(-distance*Math.sin(1.06),1.28+distance*.15,distance*Math.cos(1.06));
-  camera.fov=45;camera.updateProjectionMatrix();camera.lookAt(0,1.25,0);
+  camera.fov=45;camera.updateProjectionMatrix();camera.lookAt(0,wide?1.14:1.25,0);
 }
 function driveView(dt,snap=false){
   const body=run.car,{pos,speed,up,forward}=body;
@@ -80,7 +81,8 @@ function driveView(dt,snap=false){
   const view=orbit.clone().multiply(new Q().setFromAxisAngle(Y,pan));
   const steep=1-THREE.MathUtils.clamp(up.y,0,1);
   const pull=1+(run.bots.length ? .32*Math.max(0,1-run.time/3):0)+steep*.085+Math.min(.15,body.air*.23);
-  const dist=(9.1+Math.min(speed,70)*.024)*pull*Math.max(1,.85/camera.aspect);
+  const extra=Math.max(0,body.maxRadius-.6);
+  const dist=(9.1+extra*4+Math.min(speed,70)*.024)*pull*Math.max(1,.85/camera.aspect);
   const rise=4.28+steep*1.8+tilt+Math.max(0,dist-10)*.43;
   eye.set(body.moto?.84:0,rise,dist).applyQuaternion(view);
   // Retract the boom if a real road face would hide the driver.
@@ -89,7 +91,7 @@ function driveView(dt,snap=false){
   if(obstruction)eye.setLength(Math.max(1.35,obstruction.timeOfImpact-.28));
   camera.position.copy(eye).add(pos);
   camera.up.copy(Y).applyQuaternion(view);
-  look.set(0,.51,-2.32).applyQuaternion(view).add(pos);camera.lookAt(look);
+  look.set(0,.51-extra,-2.32+extra).applyQuaternion(view).add(pos);camera.lookAt(look);
   const fov=56+Math.min(speed*.18,10)+(body.boost?3:0)+(body.padTime>0&&!reduced?7:0);
   camera.fov=snap?fov:THREE.MathUtils.lerp(camera.fov,fov,1-Math.exp(-dt*6));
   camera.updateProjectionMatrix();
@@ -131,8 +133,8 @@ function clearCar(){
 function title(){
   clearCar();run?.free();run=null;
   state('TITLE');world.reset();showtime=0;titleView();
-  car=makeCar(PRESETS[map==='trials'?5:0].parts);scene.add(car);car.position.y=.68;
-  for(const p of car.children)if(p.userData.steer)moveWheel(p.userData,-.166,1,0,0);
+  const plan=map==='trials'?PRESETS[5].parts:save.savedBlueprint;
+  car=makeCar(plan);scene.add(car);displayCar(car,plan,.014);
 }
 function garage(){
   clearCar();
@@ -266,9 +268,11 @@ addEventListener('keydown',e=>{
     if(e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();action('undo');}
     else if(e.code==='Enter')action(run?.map===map?'continue':'go');
     else if(buildActions[e.code])action(buildActions[e.code]);
-    else if(e.code==='Minus')action('part','moto_wheel');
-      else if(!e.ctrlKey&&(e.code==='Equal'||e.key==='='))action('part','battery');
-    else if(/^Digit[0-9]$/.test(e.code))action('part',Object.keys(PARTS)[(Number(e.code.slice(-1))+9)%10]);
+    else if(!e.ctrlKey){
+      const symbol={Minus:'-',Equal:'=',BracketLeft:'[',BracketRight:']'}[e.code];
+      const index=PART_KEYS.indexOf(symbol??(/^Digit[0-9]$/.test(e.code)?e.code.slice(-1):e.key));
+      if(index>=0)action('part',Object.keys(PARTS)[index]);
+    }
   }else if(e.code==='Enter')action('build');
 });
 addEventListener('keyup',e=>keys.delete(e.code));

@@ -841,3 +841,43 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
   .touch #drive #flight{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 62px)}
   #build #parts b{font-size:10px}
 }
+
+/* The whole parts tray stays in view, including both bracket keys. */
+#build #parts{
+  display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:clamp(4px,.48vw,9px);
+  width:min(calc(var(--safe-width) - 28px),1940px);max-width:none;padding:0;overflow:visible
+}
+#build #parts button{width:100%;min-width:0;height:100%;padding:5px 1px 7px;gap:1px}
+#build #parts b{font-size:clamp(11px,.93vw,15px);white-space:nowrap}
+#build #parts small{font-size:clamp(10px,.8vw,12px)}
+#build #parts img{height:clamp(42px,7.5vh,85px)}
+#build #parts kbd{display:block;top:1px;left:1px;padding:1px;min-width:16px;font-size:11px}
+#parts [data-value=small_wheel]:not(.active){background:linear-gradient(#eefffc,#97e1ed)}
+#parts [data-value=monster_wheel]:not(.active){background:linear-gradient(#fff7e2,#ffb976)}
+#stats strong{position:sticky;top:0;z-index:1;background:#fff9e9}
+@media(max-width:1160px){
+  #build #parts b{display:none}
+  #build #parts button::after{content:attr(data-short);font-size:12px}
+  #build #parts small{display:none}
+  #build #parts button{border-width:2px;border-radius:12px;padding:3px 0 5px}
+}
+@media(max-width:960px),(pointer:coarse){
+  #build #parts kbd{display:none}
+}
+@media(max-width:760px) and (orientation:portrait){
+  #build #parts{grid-template-columns:repeat(7,minmax(0,1fr));gap:7px 5px;width:calc(var(--safe-width) - 18px)}
+  #build #parts button{padding:1px 0 3px}
+  #build #parts img{height:clamp(25px,4.5vh,42px)}
+  #build #parts button::after{font-size:clamp(10px,2.75vw,12px)}
+  #build .shelf{gap:8px;bottom:max(10px,env(safe-area-inset-bottom))}
+  #build #stats:not(.folded){max-height:calc(100dvh - 378px)}
+  [data-state=BUILD] #toast{top:calc(var(--top) + 211px);font-size:12px;padding:6px 12px;line-height:1.5;text-wrap:balance}
+}
+@media(max-height:560px) and (orientation:landscape){
+  #build .shelf{gap:6px;bottom:max(8px,env(safe-area-inset-bottom))}
+  #build #parts{width:calc(var(--safe-width) - 20px);gap:4px}
+  #build #parts button{height:clamp(42px,13vh,56px);padding:0 0 2px;min-height:0}
+  #build #parts img{height:clamp(22px,7.5vh,32px)}
+  #build #parts button::after{font-size:10px}
+  [data-state=BUILD] #toast{font-size:12px;padding:5px 12px;top:calc(var(--top) + 90px)}
+}

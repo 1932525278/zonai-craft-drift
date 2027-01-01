@@ -600,10 +600,15 @@ export function makeWorld(scene){
 // vertex-colour mesh preserves the silhouette of this particular blueprint (including battery!).
 function silhouette(plan){
   const b=batch(),colors={frame:0xd8903b,moto_wheel:0x142c38,wheel:0x1c343a,wing:0xfff2d0,fin:0xe67030,
+    small_wheel:0x243540,monster_wheel:0x14222d,
     seat:0x27d9b1,thruster:0x10645b,balloon:0xff8045,bumper:0x158d88,spring:0xe18d27,stabilizer:0x17c788,battery:0x00ddb8};
   for(const p of plan){
     const size=PARTS[p.type].size;
     if(p.type==='balloon')b.ball(colors.balloon,p.x,p.y+.64,p.z,.55,1,.55);
+    else if(p.type==='small_wheel'||p.type==='monster_wheel'){
+      const {radius,width,restOff}=PARTS[p.type];
+      b.cyl(colors[p.type],p.x,p.y+radius-.88-restOff,p.z,radius,width,radius,12,0,-p.rot*PI/2,PI/2);
+    }
     else b.box(colors[p.type]??0x88bbaa,p.x,p.y,p.z,...size);
   }
   const mesh=b.mesh();mesh.castShadow=mesh.receiveShadow=false;

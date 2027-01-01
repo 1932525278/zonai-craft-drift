@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="左纳乌怪车">
   <link rel="manifest" href="./manifest.webmanifest">
-  <title>左纳乌怪车工坊 V8.1 能量与配重升级版</title>
+  <title>左纳乌怪车工坊 V8.2 多尺寸轮胎与怪兽卡车</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Ccircle cx='25' cy='25' r='25' fill='%23027064'/%3E%3Cpath d='M25 4 42 25 25 46 8 25Z' fill='%23ffcb45'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -44,7 +44,7 @@
           <use href="#star" x="49" y="74"/><use href="#star" x="817" y="152"/>
           <path fill="#ffdc64" stroke="#095444" stroke-width="4" d="M155 201 430 193 705 201 430 214Z"/>
           <path fill="#075749" stroke="#ffdc64" stroke-width="3" d="M244 188H616L603 204 608 223H252L257 204Z"/>
-          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="25" letter-spacing="2" font-weight="900">V8.1 能量与配重升级版</text>
+          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="24" letter-spacing="2" font-weight="900">V8.2 巨轮越野版</text>
         </svg>
       </h1>
       <div class="launch"><div class="maps glass" aria-label="地图">
@@ -90,7 +90,7 @@
           <button data-act="right" title="向右旋转"><i data-i="redo"></i><kbd>E</kbd></button>
           <button data-act="pitch" title="切换到推进器并调整喷射朝向"><i data-i="jet"></i><b id="pitch"></b><kbd>F</kbd></button>
         </div>
-        <div id="parts"></div>
+        <div id="parts" role="group" aria-label="14 种拼装零件"></div>
       </div>
       <div class="buildhint glass">单击拼接 · 右键拆除 · 拖动环视 · 滚轮缩放</div>
     </section>
@@ -189,7 +189,8 @@
       <div class="panel modal">
         <h2>工坊手册</h2>
         <p><b>拼装</b>　选好零件，点网格或已有零件的任意一面。拖动环视，滚轮或双指缩放。右键拆除，触屏可选删除工具。</p>
-        <p><b>方向</b>　按 1～9、0、减号、等号选零件，Q / E 旋转，F 切换喷口。金色箭头指车头，绿色箭头指喷气方向。气球占两格高。金球标质心，青球标气动中心，建议青球略靠后。</p>
+        <p><b>方向</b>　按 1～9、0、-、=、[、] 选零件，Q / E 旋转，F 切换喷口。金色箭头指车头，绿色箭头指喷气方向。气球占两格高。金球标质心，青球标气动中心，建议青球略靠后。</p>
+        <p><b>轮胎</b>　3 越野轮适合过坎，- 窄胎适合攀登。[ 竞速小轮省电、极速高，] 怪兽巨轮扭力强，同侧轮心至少相隔两格。轮驱极速按电机标称值估算，实际车速受载重、风阻和坡度影响。</p>
         <p><b>电池</b>　座椅自带 120 Wh。按 = 选电池组，每块重 4.4 kg，增加 160 Wh。松油停喷超过 0.55 秒，每秒回充 8 Wh，每块电池再加 5 Wh。断电后仍可转向和刹车，约 2 秒充到 25% 恢复动力。</p>
         <p><b>功耗</b>　驱动轮、喷射、不倒翁、充气气球和弹射都用电。车越重、坡越陡，驱动越费电。体检按平路全轮驱动、气球充气估算，全开时计入全部喷口。每次弹射另扣 12 Wh 乘以弹簧数的平方根。</p>
         <p><b>补给</b>　过检查点或里程拱门满电。翠绿结晶回充 45%，20 秒刷新。金环回充 25%，加速带和氮气门回充 15%。问号箱开出无限电量时立刻充满，5 秒内所有零件免费用电。</p>

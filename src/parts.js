@@ -1,10 +1,13 @@
 import {paint,finish} from './finish.js';
 import * as THREE from '../vendor/three.module.min.js';
 
+const automotive={wheel:true,curve:3,traction:1.5,sideGrip:1.87,frontStiffness:100,referenceGrip:1};
 export const PARTS = {
   frame:    { name:'木板车架', desc:'承重拼接', mass:2.4, hp:160, size:[1,.64,1] },
   seat:     { name:'操纵杆座椅', desc:'驾驶核心', mass:3.2, hp:999, size:[.9,1,.96], capacity:120, recharge:8 },
-  wheel:    { name:'大号驱动轮', desc:'独立悬架', mass:2.8, hp:185, size:[.78,.86,.94], watts:1.45 },
+  wheel:    { ...automotive, name:'越野全地形轮', desc:'加大强通过', mass:3.2, hp:215, size:[.78,.86,.94],
+    radius:.60, width:.72, restOff:.14, strokeOff:.11, kMult:1.14, gripMult:1.12, ratedKg:10,
+    peak:198, brake:310, maxSpeed:38, watts:1.62, rolling:.011 },
   thruster: { name:'涡轮推进器', desc:'空格喷射', mass:2.4, hp:140, size:[.94,.94,.98], thrust:295, wattsPerN:.044 },
   balloon:  { name:'浮力气球', desc:'升空滑翔', mass:.7, hp:75, size:[1,1.95,1], lift:225, watts:1.55 },
   bumper:   { name:'防撞保险杠', desc:'缓冲保护', mass:3.2, hp:310, size:[1,.7,.94] },
@@ -12,10 +15,25 @@ export const PARTS = {
   spring:   { name:'弹射弹簧', desc:'E 键弹射', mass:2, hp:165, size:[.94,.95,.94], cost:12 },
   wing:     { name:'左纳乌滑翔翼', desc:'升力与滚转', mass:1.5, hp:95, size:[.98,.24,.86], area:2.6, span:2.4 },
   fin:      { name:'气动尾翼', desc:'压地与配平', mass:1.1, hp:105, size:[.86,.96,.82], area:1.12, span:1.72 },
-  moto_wheel:{ name:'摩托窄胎', desc:'压弯攀登', mass:2, hp:165, size:[.32,.86,.99], watts:1.18 },
-  battery:  { name:'左纳乌电池组', desc:'扩容高续航', mass:4.4, hp:135, size:[.88,.98,.88], capacity:160, recharge:5 }
+  moto_wheel:{ name:'摩托窄胎', desc:'压弯攀登', mass:2, hp:165, size:[.32,.86,.99], wheel:true,
+    curve:2, traction:1.85, sideGrip:2.26, frontStiffness:185, referenceGrip:1.22,
+    radius:.53, width:.32, restOff:.09, strokeOff:.09, kMult:.92, gripMult:1.22, ratedKg:10,
+    peak:235, brake:285, maxSpeed:38, watts:1.18, rolling:.011 },
+  battery:  { name:'左纳乌电池组', desc:'扩容高续航', mass:4.4, hp:135, size:[.88,.98,.88], capacity:160, recharge:5 },
+  small_wheel:{ ...automotive, name:'竞速小轮', desc:'低耗高极速', mass:1.7, hp:145, size:[.64,.74,.80],
+    radius:.40, width:.62, restOff:-.10, strokeOff:-.08, kMult:.94, gripMult:1.04, ratedKg:7,
+    peak:135, brake:250, maxSpeed:44, watts:.88, rolling:.005 },
+  monster_wheel:{ ...automotive, name:'怪兽卡车巨轮', desc:'高扭慢速巨胎', mass:6.8, hp:320, size:[.88,.92,.96],
+    radius:.88, width:.90, restOff:.44, strokeOff:.26, kMult:1.62, gripMult:1.30, ratedKg:17,
+    peak:335, brake:410, maxSpeed:28, watts:3.35, rolling:.014,
+    portal:{inset:1.36,drop:.35,radius:.31} }
 };
-export const isWheel=p=>p.type==='wheel'||p.type==='moto_wheel';
+export const isWheel=p=>Boolean(PARTS[p.type]?.wheel);
+export const PART_KEYS='1234567890-=[]';
+export function wheelInfo(spec){
+  return spec.name+' · 直径 '+(2*spec.radius).toFixed(2)+' m · 扭力 '+spec.peak+' N · 极速 '+
+    Math.round(spec.maxSpeed*3.6)+' km/h · '+spec.mass.toFixed(1)+' kg · '+spec.watts.toFixed(2)+' W';
+}
 export const PITCH=['水平后喷','垂直下喷','斜下 45°','向前倒喷'];
 export const ANGLES=[0,Math.PI/2,Math.PI/4,Math.PI];
 export const Y=new THREE.Vector3(0,1,0);
@@ -108,57 +126,213 @@ export function disposeTree(root){
 const dark=0x19323b,tire=0x182632,brass=0xec992b,gold=0xffcd56,jade=0x008674,
   green=0x00bb8b,glow=0x79ffde,ivory=0xfff1c9,red=0xf24921,wood=0xcd6a29,H=Math.PI/2;
 const sub=parent=>{const o=new THREE.Group();parent.add(o);return o;};
-// The fork stays fixed to the chassis. A pair of pivoted links and the
-// concentric shock meet on the sliding upright, outside the steering envelope.
+// Revolve a section around the axle. The recessed spoke bed, flared
+// beadlock lip and tyre shoulders have distinct depths, including the back.
+const polar=(x,r,t)=>[x,r*Math.cos(t),r*Math.sin(t)];
+function revolve(b,profile,count=36){
+  for(let i=0;i<count;i++){
+    const t=i*2*Math.PI/count,u=(i+1)*2*Math.PI/count;
+    for(let k=1;k<profile.length;k++){
+      const [x,r]=profile[k-1],[y,s,c]=profile[k];
+      b.quad(c,polar(x,r,t),polar(x,r,u),polar(y,s,u),polar(y,s,t));
+    }
+  }
+}
+// Closed, tapered tread blocks. Interpolating the chevrons in polar space
+// keeps even the tips of the shoulder lugs on the nominal rolling radius.
+function lug(b,side,x0,x1,r0,r1,t,sweep,span,c){
+  const point=(x,r,a)=>polar(x*side,r,t+a*side);
+  const layer=(r,h)=>[point(x0,r,-h),point(x0,r,h),point(x1,r,sweep+h),point(x1,r,sweep-h)];
+  const lo=layer(r0,span*.58),hi=layer(r1,span*.46);
+  b.quad(c,...hi);
+  for(let i=0;i<4;i++){
+    const j=(i+1)%4;
+    b.quad(i%2?tire:0x293947,lo[i],lo[j],hi[j],hi[i]);
+  }
+}
+function tireMesh(type,roll){
+  const {radius:r,width}=PARTS[type],half=width/2,w=batch(true);
+  const race=type==='small_wheel',heavy=type==='monster_wheel';
+  const rim=r*(race?.76:heavy?.49:.56),belt=r*(race?.973:heavy?.845:.89);
+  const silver=0xb9d2d9,steel=0x415666;
+  const sidewall=[[0,belt],[half*.83,belt,tire],[half*.96,belt*.966,0x293947],
+    [half,belt*.9,tire],[half,belt*.82,0x293947],[half*.96,rim*1.06,tire],
+    [half*.94,rim,steel],[half*.93,rim*.89,brass],[half*.87,rim*.85,gold],
+    [half*.55,rim*.78,steel],[half*.49,rim*.72,dark],[half*.49,0,0x14232e]];
+  const count=race?36:heavy?16:20;
+  for(const j of [-1,1]){
+    // Reversing the profile on the left also reverses the vertex normals.
+    const profile=sidewall.map(([x,y,c],i)=>[j*x,y,j>0?c:sidewall[i+1]?.[2]]);
+    revolve(w,j>0?profile:profile.reverse(),count*2);
+    for(let i=0;i<count;i++){
+      const t=2*Math.PI*i/count,c=i%2?0x304353:0x293947;
+      if(heavy){
+        // Twin halves meet at the raised centre ridge. Staggered secondary
+        // teeth wrap over the shoulder, leaving deep open mud channels.
+        lug(w,j,0,.23,belt-.03,r,t,-j*.119,.157,c);
+        lug(w,j,.228,half,belt-.058,r-.012,t-.119,-j*.155,.157,c);
+        lug(w,j,.31,half+.012,belt-.09,r-.069,t+.012,-j*.086,.089,0x304353);
+      }else if(race){
+        lug(w,j,.012,.13,belt-.012,r,t,0,.165,0x293947);
+        lug(w,j,.151,.28,belt-.024,r-.003,t,-j*.12,.147,c);
+      }else{
+        lug(w,j,.006,.158,belt-.016,r,t,-j*.054,.208,c);
+        lug(w,j,.152,.365,belt-.045,r-.006,t+.112,-j*.096,.18,0x304353);
+      }
+    }
+    const outer=j*half;
+    const cap=(color,depth,rad,len,k=16)=>w.cyl(color,outer*depth,0,0,rad,len,rad,k,0,0,H);
+    // Recessed brake rotor and alternating forged spokes.
+    cap(steel,.523,rim*.68,.025,28);
+    cap(dark,.573,rim*.55,.023,24);
+    const spokes=race?10:heavy?6:8;
+    for(let i=0;i<spokes;i++){
+      const t=i*2*Math.PI/spokes;
+      const rib=(c,x,d,depth,length,width,lean=0)=>w.box(c,...polar(outer*x,rim*d,t),depth,rim*length,rim*width,t+lean);
+      rib(heavy?steel:jade,.708,.555,half*.35,.69,heavy?.28:.154);
+      rib(race?gold:green,.895,.556,.025,.63,race?.066:.105,.15*j);
+      if(race)rib(glow,.914,.57,.021,.58,.039,-.21*j);
+      if(heavy)rib(brass,.923,.685,.022,.17,.197);
+      rib(silver,.963,.342,.064,.096,.095);
+    }
+    // Brass beadlock and individual steel hex bolts around the lip.
+    w.ring(heavy?brass:gold,outer*.961,0,0,rim*.948,rim*(heavy?.078:.045),H);
+    w.ring(race?glow:jade,outer*.966,0,0,rim*.872,rim*.031,H);
+    const bolts=heavy?20:12;
+    for(let i=0;i<bolts;i++){
+      const t=i*2*Math.PI/bolts;
+      w.cyl(heavy?silver:brass,...polar(outer*1.026,rim*.948,t),rim*.047,.032,rim*.047,6,0,0,H);
+      if(heavy)w.box(0x304353,...polar(outer,belt*.81,t),.026,.109,.061,t+.28);
+    }
+    cap(brass,.84,rim*.309,.087,spokes);
+    cap(jade,.93,rim*.239,.071,12);
+    cap(glow,.995,rim*.155,.045,8);
+    if(race)w.ring(gold,outer,0,0,belt*.877,.006,H);
+  }
+  w.mesh(roll);
+}
+
+// Upright, steering knuckle and two pivoted control arms. All distances
+// are socket-local metres. The fork clears the tyre even at the bump stop.
 function wheelRig(p,root,b){
-  const a=root.userData,j=p.x<0?-1:1,x=j*.57,shockX=j*.729;
-  a.outward=j;
-  b.box(dark,-j*.47,.29,0,.078,.64,.19);
-  b.box(brass,-j*.47,.11,0,.1,.082,.24);
-  b.box(jade,j*.055,.611,0,1.09,.083,.43);
-  b.box(green,j*.04,.658,0,.19,.017,.43);
-  b.box(dark,x,.59,0,.118,.106,.84);
-  const hub=a.hub=sub(root),h=batch();
+  const lateral=Math.round(p.x*Math.cos(yaw(p))-p.z*Math.sin(yaw(p)));
+  const a=root.userData,s=PARTS[p.type],j=lateral<0?-1:1;
+  const heavy=!!s.portal,race=p.type==='small_wheel',r=s.radius;
+  const x=j*(s.width/2+(heavy?.285:race?.14:.21));
+  const gauge=heavy?1.28:race?.77:1,span=.72*r;
+  const roof=2*r-.46-s.restOff+s.strokeOff+.091;
+  const hinge=roof*.37,shockX=x+j*.17*gauge;
+  a.outward=j;a.stub=s.width*.5;
+  a.steer=sub(root);a.roll=sub(a.steer);tireMesh(p.type,a.roll);
+  const hub=a.hub=sub(root),h=batch(true);
   hub.position.x=x;
-  h.cyl(dark,0,0,0,.154,.078,.154,10,0,0,H);
-  h.cyl(brass,j*.05,0,0,.118,.038,.118,10,0,0,H);
-  h.cyl(jade,j*.076,0,0,.087,.034,.087,8,0,0,H);
-  h.cyl(glow,j*.097,0,0,.052,.01,.052,6,0,0,H);
-  const shaft=batch();
-  shaft.cyl(0xe8f6e3,0,.5,0,.029,1,.029,10);
-  a.rod=shaft.mesh(hub);a.rod.position.set(shockX-x,.1,0);
-  h.box(dark,j*.108,.065,0,.174,.076,.103);
-  h.cyl(gold,shockX-x,.109,0,.103,.047,.103,12);
-  h.mesh(hub);
-  b.box(jade,j*.64,.58,0,.284,.105,.159);
-  b.cyl(dark,shockX,.409,0,.052,.318,.052,12);
-  b.cyl(brass,shockX,.516,0,.106,.062,.106,12);
-  b.cyl(green,shockX,.266,0,.062,.042,.062,12);
-  const link=batch();
-  link.cyl(brass,0,.5,0,.047,1,.047,10);
+  const cap=(c,d,size,w)=>h.cyl(c,j*d*gauge,0,0,size*gauge,w*gauge,size*gauge,12,0,0,H);
+  cap(dark,0,.146,.112);cap(brass,.063,.123,.044);
+  cap(jade,.094,.096,.04);cap(glow,.118,.067,.015);
+  cap(gold,.128,.035,.014);
+  const link=batch(true);
+  link.cyl(0x415666,0,.5,0,.057*gauge,1,.057*gauge,12);
+  link.cyl(brass,0,.48,0,.067*gauge,.32,.067*gauge,12);
   a.axle=link.mesh(root);
+  // Top yoke is braced back to the adjacent frame cell.
+  const mount=heavy?.67:.49;
+  b.box(dark,-j*mount,roof/2,0,.1,roof,.29);
+  b.box(brass,-j*mount,.13,0,.122,.082,.34);
+  b.box(jade,(x-j*mount)/2,roof,0,Math.abs(x)+mount+.09,.078*gauge,.36);
+  b.box(dark,x,roof,0,.14*gauge,.093*gauge,span*2+.065);
+  for(const side of [-1,1]){
+    b.box(gold,(x-j*mount)/2,roof+.02,side*.165,Math.abs(x)+mount+.08,.081*gauge,.036);
+    b.box(glow,x,roof+.058*gauge,side*span*.52,.086,.015,span*.45);
+    if(heavy){
+      // Folded fender over the twin shock towers. Leave the entire leading
+      // face of the chevrons exposed. The red lamps face the rear.
+      const z=side*.365;
+      b.box(dark,j*.045,roof-.029,z,1.36,.094,.402,side*.19);
+      b.box(jade,j*.054,roof+.024,z,1.26,.052,.382,side*.19);
+      b.box(brass,j*.051,roof-.023,side*.554,1.34,.083,.058,side*.19);
+      b.box(dark,j*.036,roof-.095,side*.51,.706,.128,.121,side*.19);
+      for(const dx of [-.215,0,.215]){
+        b.box(side<0?ivory:red,dx,roof-.092,side*.585,.159,.072,.046,side*.19);
+        b.box(dark,dx,roof+.058,z,.128,.017,.213,side*.19,0,-.29*j);
+      }
+      b.box(jade,-j*mount,roof*.58,side*.189,.12,.93,.081,side*.399);
+      b.box(brass,-j*mount,roof*.76,0,.155,.05,.51);
+      b.box(dark,x,roof-.131,side*.544,.154,.26,.128,-side*.6);
+      b.cyl(brass,x,roof,side*span,.12,.144,.12,8,0,0,H);
+      b.cyl(0xb9d2d9,x+j*.086,roof,side*span,.071,.035,.071,6,0,0,H);
+    }
+  }
+  if(heavy){
+    b.box(dark,0,roof+.056,0,.673,.067,.294);
+    for(const dx of [-.2,0,.2])b.box(glow,dx,roof+.094,0,.14,.018,.09,0,Math.PI/4);
+    b.box(jade,-j*.562,.06,0,.34,.27,.36);
+  }
   a.arms=[];
   for(const side of [-1,1]){
-    b.box(gold,j*.037,.614,side*.20,1.075,.096,.048);
-    b.box(jade,x,.395,side*.379,.094,.426,.081);
-    b.cyl(brass,x,.22,side*.379,.078,.135,.078,8,0,0,H);
-    b.cyl(glow,x+j*.076,.22,side*.379,.032,.028,.032,6,0,0,H);
-    const arm=batch();
-    arm.cyl(dark,0,.5,0,.044,1,.044,8);
-    arm.cyl(green,0,.292,0,.056,.527,.049,8);
-    arm.cyl(gold,0,.559,0,.055,.083,.055,8);
+    const z=side*span;
+    b.box(jade,x,(roof+hinge)/2,z,.098*gauge,roof-hinge,.086*gauge);
+    b.cyl(brass,x,hinge,z,.078*gauge,.14*gauge,.078*gauge,8,0,0,H);
+    b.cyl(glow,x+j*.079*gauge,hinge,z,.034*gauge,.024,.034*gauge,6,0,0,H);
+    const arm=batch(true);
+    arm.cyl(dark,0,.5,0,.043*gauge,1,.043*gauge,8);
+    arm.cyl(green,0,.293,0,.056*gauge,.46,.047*gauge,8);
+    arm.cyl(gold,0,.56,0,.058*gauge,.09,.058*gauge,8);
     const bar=arm.mesh(root);
-    bar.position.set(x,.22,side*.379);
-    a.arms.push(bar);
+    bar.position.set(x,hinge,z);a.arms.push(bar);
   }
-  const turns=[];
-  for(let i=0;i<=72;i++){
+  a.shocks=[];
+  const turns=race?5:heavy?9:7,points=[];
+  for(let i=0;i<=turns*12;i++){
     const t=i*Math.PI/6;
-    turns.push(new THREE.Vector3(.083*Math.sin(t),i/72,.083*Math.cos(t)));
+    points.push(new THREE.Vector3(.083*gauge*Math.sin(t),i/(turns*12),.083*gauge*Math.cos(t)));
   }
-  const coil=a.shock=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(turns),84,.018,6),
-    new THREE.MeshStandardMaterial({color:0xffb52c,roughness:.31,metalness:.36}));
-  coil.position.x=shockX;root.add(coil);
+  const helix=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),turns*14,.017*gauge,7);
+  const alloy=new THREE.MeshStandardMaterial({color:race?0x40eec9:0xffb52c,roughness:.29,metalness:.46});
+  const top=roof-.094*gauge,foot=.114*gauge;
+  for(const side of heavy?[-1,1]:[0]){
+    const z=side*.202,dx=shockX-x;
+    h.box(dark,dx*.5,.044,z*.5,Math.abs(dx)+.06,.073*gauge,Math.abs(z)+.094);
+    h.cyl(gold,dx,foot-.035,z,.098*gauge,.073,.098*gauge,12);
+    b.box(jade,x+dx*.5,roof,z,Math.abs(dx)+.111,.094*gauge,.149);
+    b.cyl(brass,shockX,top+.028,z,.112*gauge,.065,.112*gauge,12);
+    // Chrome piston slides into a fixed armoured sleeve at the top.
+    const sleeve=top*.48;
+    b.cyl(dark,shockX,top-sleeve/2,z,.052*gauge,sleeve,.052*gauge,12);
+    if(heavy){
+      b.cyl(jade,shockX,top-.177,z,.086,.305,.086,16);
+      for(const y of [.047,.297])b.cyl(brass,shockX,top-y,z,.102,.05,.102,16);
+      b.cyl(glow,shockX,top-.255,z,.09,.027,.09,16);
+    }
+    for(const y of [top-sleeve,top-.06])b.cyl(green,shockX,y,z,.064*gauge,.035,.064*gauge,12);
+    const piston=batch(true);
+    piston.cyl(0xe8f6e3,0,.5,0,.033*gauge,1,.033*gauge,10);
+    const rod=piston.mesh(hub);
+    rod.position.set(dx,foot,z);
+    const coil=new THREE.Mesh(helix,alloy);
+    root.add(coil);coil.position.set(shockX,0,z);coil.castShadow=true;
+    a.shocks.push({coil,rod,top,foot});
+  }
+  if(heavy&&Math.abs(lateral)>=2){
+    // The stepped gear housing and driven inboard roller share the wheel's
+    // vertical travel. The roller's lower tangent matches the beam probe.
+    const {inset,drop,radius}=s.portal;
+    const bridge=a.bridge=sub(root),housing=batch(true),drum=batch(true);
+    const inner=-j*(s.width/2+.13);
+    housing.cyl(0x415666,inner,-drop/2,0,.122,drop,.13,10);
+    for(const y of [0,-drop])housing.cyl(brass,inner,y,0,.146,.135,.146,10,0,0,H);
+    housing.cyl(dark,inner/2,0,0,.076,Math.abs(inner),.076,10,0,0,H);
+    housing.cyl(jade,(inner-j*inset)/2,-drop,0,.107,inset-Math.abs(inner),.107,10,0,0,H);
+    housing.mesh(bridge);
+    drum.cyl(tire,0,0,0,radius,.34,radius,24,0,0,H);
+    for(const sign of [-1,1]){
+      drum.cyl(brass,.17*sign,0,0,.205,.038,.205,12,0,0,H);
+      drum.cyl(dark,.196*sign,0,0,.126,.031,.126,8,0,0,H);
+    }
+    for(let i=0;i<12;i++)drum.box(0x415666,...polar(0,radius-.012,i*Math.PI/6),.326,.024,.045,i*Math.PI/6);
+    a.drum=drum.mesh(bridge);a.drum.position.set(-j*inset,-drop,0);
+    a.gear=r/radius;
+  }
+  h.mesh(hub);
   moveWheel(a,0,0,0,0);
 }
 function motoRig(p,root,b){
@@ -224,19 +398,20 @@ export function moveWheel(a,travel,load,steer,spin){
   }
   a.steer.position.y=a.hub.position.y=travel;
   a.steer.rotation.y=steer;a.roll.rotation.x=spin;
-  // Track the turned hub cap with a telescoping ball joint.
   a.axle.position.copy(a.hub.position);
-  shaft.set(.442*Math.cos(steer)-.57,0,-.442*Math.sin(steer)).multiplyScalar(a.outward);
+  shaft.set(a.outward*a.stub,travel,0).applyAxisAngle(Y,steer).sub(a.axle.position);
   a.axle.scale.y=shaft.length();a.axle.quaternion.setFromUnitVectors(Y,shaft.normalize());
   for(const arm of a.arms){
     shaft.copy(a.hub.position).sub(arm.position);
     arm.scale.y=shaft.length();arm.quaternion.setFromUnitVectors(Y,shaft.normalize());
   }
-  a.rod.scale.y=.26-travel;
-  a.shock.position.y=travel+.126;
-  a.shock.scale.y=.378-travel;
   const k=THREE.MathUtils.clamp((load-.85)*.23,0,.95);
-  a.shock.material.emissive.setRGB(k*k,.56*k,.18*k*(1-k));
+  for(const {coil,rod,top,foot} of a.shocks){
+    coil.position.y=travel+foot;
+    coil.scale.y=rod.scale.y=top-coil.position.y;
+    coil.material.emissive.setRGB(k*k,.56*k,.18*k*(1-k));
+  }
+  if(a.bridge){a.bridge.position.y=travel;a.drum.rotation.x=spin*a.gear;}
 }
 
 // Build an aerofoil as a closed, cambered section. The gold leading edge and
@@ -415,37 +590,7 @@ export function makePart(p){
     battery(root,b);
   }else if(p.type==='moto_wheel'){
     motoRig(p,root,b);
-  }else if(p.type==='wheel'){
-    const steer=a.steer=sub(root),roll=a.roll=sub(steer);
-    const w=batch(true);
-    const axle=(c,x,r,h,k=20)=>w.cyl(c,x,0,0,r,h,r,k,0,0,-H);
-    axle(tire,0,.455,.57);
-    for(let i=0;i<16;i++){
-      const t=i*Math.PI/8;
-      for(const j of [-1,1]) w.box(i%2?0x304353:0x293947,j*.146,.466*Math.cos(t),.466*Math.sin(t),.303,.067,.115,t,j*.21);
-    }
-    for(const j of [-1,1]){
-      axle(tire,.292*j,.425,.053);
-      axle(0x415666,.321*j,.36,.018);
-      axle(dark,.335*j,.332,.022);
-      axle(brass,.347*j,.298,.022);
-      axle(jade,.361*j,.253,.028);
-      for(let i=0;i<8;i++){
-        const t=i*Math.PI/4;
-        w.box(green,j*.38,.183*Math.cos(t),.183*Math.sin(t),.04,.15,.064,t+.23);
-        w.box(gold,j*.367,.276*Math.cos(t),.276*Math.sin(t),.034,.035,.037,t);
-      }
-      w.ring(0xb9d2d9,.389*j,0,0,.197,.02,H);
-      for(let k=0;k<16;k++){
-        const a=k*Math.PI/8;
-        w.box(tire,.41*j,.198*Math.sin(a),.198*Math.cos(a),.008,.025,.021,-a);
-      }
-      axle(dark,.388*j,.154,.055,8);
-      axle(glow,.419*j,.122,.02,8);
-      axle(brass,.437*j,.087,.026,6);
-      axle(gold,.455*j,.061,.022,6);
-    }
-    w.mesh(roll);
+  }else if(isWheel(p)){
     wheelRig(p,root,b);
   }else if(p.type==='wing'||p.type==='fin'){
     airframe(p,root,b);
@@ -586,6 +731,23 @@ export function makePart(p){
   }
   b.mesh(root,p.type==='frame'?finish('wood'):{});
   return root;
+}
+// Static display uses a lightly compressed balanced suspension. Adjust
+// travel for the small gap between tread tips on a stationary wheel.
+export function displayWheel(rig,spec){
+  const depth=.88+spec.restOff;
+  rig.treadY??=new THREE.Box3().setFromObject(rig.roll,true).min.y;
+  moveWheel(rig,-rig.treadY-depth,1,0,0);
+  return depth;
+}
+export function displayCar(car,plan,floor){
+  let height=.51;
+  for(const [i,p] of plan.entries()){
+    if(!isWheel(p))continue;
+    const depth=displayWheel(car.children[i].userData,PARTS[p.type]);
+    height=Math.max(height,depth-p.y);
+  }
+  car.position.y=floor+height;
 }
 export function makeCar(plan){
   const car=new THREE.Group();

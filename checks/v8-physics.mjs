@@ -1,12 +1,13 @@
 // Run with the vendored Rapier solver, fixed 120 Hz step and production car.
 import assert from 'node:assert/strict';
 import R from '../vendor/rapier.mjs';
-import {Vector3 as V,Quaternion,Scene} from '../vendor/three.module.min.js';
+import {Vector3 as V,Quaternion,Scene,Box3} from '../vendor/three.module.min.js';
 import {Vehicle,measure,STEP,GRAVITY} from '../src/physics.js';
 import {Arena} from '../src/arena.js';
-import {PARTS,validPlan,makeCar,disposeTree} from '../src/parts.js';
+import {PARTS,isWheel,validPlan,makeCar,displayCar,moveWheel,disposeTree} from '../src/parts.js';
+import {SUSPENSION} from '../src/suspension.js';
 import {part,PRESETS} from '../src/presets.js';
-import {connected,workshopRolls} from '../src/randomizer.js';
+import {connected,workshopRolls,roadworthy} from '../src/randomizer.js';
 import {Race} from '../src/race.js';
 import {layout,updateExtras} from '../src/interactions.js';
 import {gates,pads,section,COINS,coinHeight,at} from '../src/track.js';
@@ -43,12 +44,24 @@ function bench(plan,test){
 }
 
 assert.deepEqual(Object.values(PARTS).map(p=>[p.mass,p.hp]),[
-  [2.4,160],[3.2,999],[2.8,185],[2.4,140],[.7,75],[3.2,310],
-  [2.8,175],[2,165],[1.5,95],[1.1,105],[2,165],[4.4,135]]);
+  [2.4,160],[3.2,999],[3.2,215],[2.4,140],[.7,75],[3.2,310],
+  [2.8,175],[2,165],[1.5,95],[1.1,105],[2,165],[4.4,135],[1.7,145],[6.8,320]]);
 for(const [index,{parts}] of PRESETS.entries()){
   assert.ok(connected(parts)&&validPlan(parts));
   const m=measure(parts);
+  const tires=parts.filter(isWheel);
+  assert.deepEqual(tires.map(p=>p.type),Array([4,4,4,3,4,2][index]).fill(
+    ['wheel','small_wheel','monster_wheel','small_wheel','small_wheel','moto_wheel'][index]));
+  assert.deepEqual([m.thrust/295,m.gyros,m.springs,m.batteries,m.wings,m.fins,m.lift/225],[
+    [2,1,1,1,0,0,0],[3,1,1,1,0,1,0],[2,1,1,2,0,0,0],
+    [2,1,0,1,0,0,4],[2,1,1,1,2,1,0],[2,1,1,0,0,0,0]][index]);
+  if(index===2){
+    assert.ok(tires.every(p=>Math.abs(p.x)===2&&Math.abs(p.z)===2));
+    assert.deepEqual(parts.filter(p=>p.type==='battery').map(p=>[p.x,p.y,p.z]),[[-1,0,0],[1,0,0]]);
+    assert.ok(m.bumpers>0);
+  }
   assert.ok(Math.abs(m.frontWeightRatio-.5)<.12);
+  assert.notEqual(m.loadRating,'过载触底');
   assert.equal(m.totalHp,parts.reduce((s,p)=>s+PARTS[p.type].hp,0));
   if([0,1,3,4].includes(index)){
     assert.equal(m.batteries,1);assert.equal(m.maxEnergy,280);
@@ -74,7 +87,7 @@ for(const plan of [base,[...base,...packs],moto,loadedMoto]){
   bench(plan,(c,drive)=>{
     drive(240);drive(1,{throttle:1});
     const rear=c.tires.filter(n=>!n.front);
-    for(const n of c.tires)near(n.force.dot(n.tangent),n.moto?235:170,.1);
+    for(const n of c.tires)near(n.force.dot(n.tangent),n.moto?235:198,.1);
     near(c.rearDrive,rear.reduce((sum,n)=>sum+n.force.dot(n.tangent),0)/c.mass);
     if(c.moto){
       c.reset();drive(120,{throttle:1,pitch:1});
@@ -327,7 +340,7 @@ function endurance(jets,batteries){
     assert.equal(c.maxEnergy,cap);assert.equal(c.rechargeRate,rate);
     drive(120,{boost:true});
     const used=cap-c.charge;near(used,jet+aux);near(c.powerW,-used);
-    near(c.boostSeconds,cap/(used+4*1.45*wf));
+    near(c.boostSeconds,cap/(used+4*1.62*wf));
     let ticks=120;
     while(!c.depleted&&ticks<3000){
       drive(1,{boost:true});ticks++;
@@ -353,16 +366,16 @@ assert.ok(heavyChassis.cruiseSeconds<14&&heavyChassis.boostSeconds>2.5&&heavyCha
 console.log('jets / packs / capacity / drain per s / seconds / regen per s',power.map(r=>Object.values(r).map(round)));
 
 // 5. One paid motor per loaded contact. Match mass by replacing two
-// 2.8 kg stabilizers with tyres and subtract the measured auxiliary load.
+// 3.2 kg bumpers with tyres and subtract the measured auxiliary load.
 assert.deepEqual([PARTS.seat.capacity,PARTS.seat.recharge,PARTS.battery.capacity,PARTS.battery.recharge],[120,8,160,5]);
 near(measure([part('seat',0,0,0)]).weightFactor,.75);
 const ballast=Array.from({length:49},(_,i)=>part('battery',i%7-3,2,Math.floor(i/7)-3));
 near(measure([...platform,...ballast]).weightFactor,2.8);
-const axleLoads=[platform,[...platform,...packs],[...platform,...pair('stabilizer',0,0,2)],
+const axleLoads=[platform,[...platform,...packs],[...platform,...pair('bumper',0,0,2)],
   [...platform,...pair('wheel',0,0,2)],moto].map(plan=>bench(plan,(c,drive)=>{
   drive(240);
   const start=c.charge,wf=weight(c.mass),slope=1+.45*Math.max(0,c.forward.y);
-  const expected=c.wheels*(c.moto?1.18:1.45)*wf*slope;
+  const expected=c.wheels*(c.moto?1.18:1.62)*wf*slope;
   const gyro=c.gyros*.8*(.8+.2*wf);
   drive(1,{throttle:1});
   assert.equal(c.contacts,c.wheels);
@@ -393,7 +406,7 @@ bench(platform,(c,drive,a)=>{
   c.rb.setRotation(q,true);c.rb.setTranslation(new V(0,1.94,0).applyQuaternion(q).add(new V(0,40,0)),true);
   c.rb.setLinvel(new V(),true);c.rb.setAngvel(new V(),true);c.read();
   drive(1,{throttle:1});assert.equal(c.contacts,4);
-  near(-c.powerW,4*1.45*weight(c.mass)*1.225);
+  near(-c.powerW,4*1.62*weight(c.mass)*1.225);
   console.log('0.5 s forward Wh / reverse, brake, airborne OK / 30° uphill W',round(used),round(-c.powerW));
 });
 bench([...platform,part('battery',0,0,2),part('stabilizer',0,1,1)],(c,drive)=>{
@@ -521,6 +534,7 @@ for(const [map,count] of [['parkour',27],['trials',14],['coast',6]]){
   const r=new Race(platform,map,false,'balanced',false,1324),c=r.car;
   try{
     const stations=r.arena.extras.filter(o=>o.kind==='cell');
+    assert.equal(stations.length,{parkour:27,trials:9,coast:8}[map]);
     if(r.park)assert.ok(stations.length>=24&&stations.length<=30);
     if(r.trials){
       assert.ok(stations.length>=7&&stations.length<=10);
@@ -600,4 +614,212 @@ for(const map of ['parkour','trials','coast']){
     console.log(map,'rivals re-powered on first gate',r.bots.length);
   }finally{r.free();}
 }
-console.log('V8.1 physics OK');
+console.log('V8.0 + V8.1 physics OK');
+
+// 8. Wheel family. Isolate the tyre change on one symmetric, ballasted
+// long-wheelbase chassis. No jets, gyro, balloons or aerodynamic surfaces.
+const family=['small_wheel','wheel','monster_wheel'];
+const fields=['radius','mass','hp','peak','brake','maxSpeed','restOff','strokeOff','kMult','gripMult','watts'];
+const reference=[
+  [.4,1.7,145,135,250,44,-.10,-.08,.94,1.04,.88],
+  [.6,3.2,215,198,310,38,.14,.11,1.14,1.12,1.62],
+  [.88,6.8,320,335,410,28,.44,.26,1.62,1.30,3.35],
+  [.53,2,165,235,285,38,.09,.09,.92,1.22,1.18]
+];
+assert.deepEqual(PARTS.monster_wheel.size,[.88,.92,.96]);
+assert.equal(Object.values(PARTS).filter(p=>p.wheel).length,4);
+for(const [i,type] of [...family,'moto_wheel'].entries()){
+  assert.ok(isWheel({type}));
+  assert.deepEqual(fields.map(k=>PARTS[type][k]),reference[i]);
+}
+assert.ok(!isWheel({type:'frame'})&&!isWheel({type:'unknown'}));
+const comparisonPlan=type=>[...[-2,-1,0,1,2].map(z=>part('frame',0,0,z)),
+  ...pair('battery',0),...pair('bumper',0,1),part('seat',0,1,0),
+  ...[-2,2].flatMap(z=>[...pair('frame',z),...pair(type,z,0,2)])];
+const sorted=(rows,key)=>rows[0][key]<rows[1][key]&&rows[1][key]<rows[2][key];
+assert.ok(sorted(family.map(t=>PARTS[t]),'ratedKg'));
+const mixedPlan=comparisonPlan('monster_wheel');
+mixedPlan.find(isWheel).type='small_wheel';
+assert.ok(validPlan(mixedPlan)); // Old editor plans need not be random-car candidates.
+const monsterRoll=Array.from({length:50},workshopRolls(0)).find(m=>m.parts.some(p=>p.type==='monster_wheel'));
+assert.ok(monsterRoll&&roadworthy(monsterRoll.parts));
+for(const change of ['mix','crowd','single']){
+  const plan=monsterRoll.parts.map(p=>({...p}));
+  if(change==='single')plan.find(p=>p.type==='battery').type='frame';
+  else for(const p of plan.filter(p=>isWheel(p)&&p.z===2)){
+    if(change==='mix')p.type='wheel';else p.z=-1;
+  }
+  assert.ok(!roadworthy(plan));
+}
+
+// Check real mesh bounds at both decks and the kinematic endpoints from
+// full droop through the bump stop, including opposite steering locks.
+for(const {parts} of PRESETS){
+  for(const floor of [.014,.04]){
+    const rig=makeCar(parts);
+    try{
+      displayCar(rig,parts,floor);
+      near(new Box3().setFromObject(rig,true).min.y,floor,1e-5);
+      for(const [i,p] of parts.entries()){
+        if(!isWheel(p))continue;
+        const a=rig.children[i].userData,spec=PARTS[p.type];
+        const box=new Box3().setFromObject(a.roll,true);
+        near(box.min.y,floor);near(box.max.y-box.min.y,2*spec.radius,.01);
+        if(a.moto)continue;
+        near(box.max.x-box.min.x,spec.width,.06);
+        assert.equal(a.shocks.length,spec.portal?2:1);
+        for(const tune of Object.values(SUSPENSION))for(const f of [0,.25,.5,.75,1])for(const angle of [-.53,0,.53]){
+          const travel=spec.radius-tune.rest-spec.restOff+f*(tune.stroke+spec.strokeOff);
+          moveWheel(a,travel,f*3,angle,1.8);
+          near(a.steer.position.y,travel);near(a.hub.position.y,travel);near(a.roll.rotation.x,1.8);
+          const end=o=>new V(0,o.scale.y,0).applyQuaternion(o.quaternion).add(o.position);
+          for(const bar of a.arms)near(end(bar).distanceTo(a.hub.position),0);
+          near(end(a.axle).distanceTo(new V(a.outward*a.stub,travel,0).applyQuaternion(a.steer.quaternion)),0);
+          for(const {coil,rod,top} of a.shocks){
+            near(rod.position.clone().add(a.hub.position).distanceTo(coil.position),0);
+            near(coil.position.y+coil.scale.y,top);near(rod.scale.y,coil.scale.y);
+            assert.ok(coil.scale.y>0&&rod.scale.y>0);
+          }
+          if(a.bridge)near(a.drum.position.y+a.bridge.position.y-spec.portal.radius,
+            travel-spec.portal.drop-spec.portal.radius);
+        }
+      }
+    }finally{disposeTree(rig);}
+  }
+}
+for(const plan of [...family.map(comparisonPlan),mixedPlan]){
+  bench(plan,(c,drive)=>{
+    for(const tune of Object.values(SUSPENSION)){
+      c.tune=tune;c.reset();
+      near(Math.min(...c.tires.map(n=>c.origin.y+n.base.y+n.travel-n.wheelSpec.radius)),0);
+      let rise=0;
+      for(let i=0;i<240;i++){drive(1);rise=Math.max(rise,c.vel.y);}
+      assert.ok(c.grounded&&c.contacts>=2&&rise<1&&c.speed<.05&&c.up.y>.98&&!c.debris.length);
+    }
+  });
+}
+console.log('Display decks, full suspension travel, steering, mixed blueprint and all restart tunes OK');
+
+// A 1.8 m beam fits between the 4 m track's tyres. Only the visible portal
+// rollers can carry the load here. This fixture has no tower or route data.
+bench(comparisonPlan('monster_wheel'),(c,drive,a)=>{
+  const beam=a.world.createCollider(R.ColliderDesc.cuboid(.9,.25,50).setTranslation(0,3.75,0));
+  a.world.step();
+  c.rb.setTranslation(new V(0,4+c.origin.y,0),true);c.rb.setLinvel(new V(),true);c.read();
+  drive(300);
+  for(const n of c.tires){
+    const {inset,drop,radius}=n.wheelSpec.portal;
+    assert.ok(n.contact&&n.normalLoad>0&&n.hitHandle===beam.handle);
+    near(Math.abs(n.point.x),2-inset,.001);
+    near(n.world.y+n.travel-drop-radius,4,.001);
+  }
+  drive(120,{throttle:1});
+  assert.ok(c.contacts===4&&c.speed>8&&c.charge<c.maxEnergy&&c.integrity===1);
+  console.log('1.8 m beam · portal contact x m / 1 s speed m/s',round(c.tires[0].point.x),round(c.speed));
+});
+
+// Require an actual steady speed, not a speed cap or a transient peak.
+function steady(c,drive,direction){
+  let v=c.vel.dot(direction);
+  for(let seconds=1;seconds<=50;seconds++){
+    drive(120,{throttle:1});
+    const next=c.vel.dot(direction);
+    assert.ok(!c.boost&&!c.depleted&&!c.infinite&&c.contacts===4&&c.integrity===1);
+    if(seconds>=8&&Math.abs(next-v)<.02){
+      drive(120,{throttle:1});
+      near(c.vel.dot(direction),next,.025);
+      assert.ok(!c.depleted&&c.contacts===4);
+      return c.vel.dot(direction);
+    }
+    v=next;
+  }
+  assert.fail('wheel speed never settled');
+}
+const flatRuns=family.map(type=>bench(comparisonPlan(type),(c,drive)=>{
+  drive(360);
+  const spec=PARTS[type],n=c.tires[0];
+  const clearance=Math.min(...c.nodes.filter(n=>!n.wheel).map(n=>n.world.y-PARTS[n.p.type].size[1]/2));
+  const charge=c.charge,slope=1+.45*Math.max(c.forward.y,0);
+  drive(1,{throttle:1});
+  const watts=(charge-c.charge)/STEP;
+  near(watts,4*spec.watts*weight(c.mass)*slope);
+  near(n.motor,spec.peak,.001);near(n.loadRatio,n.normalLoad/(spec.ratedKg*GRAVITY));
+  drive(119,{throttle:1});
+  const spin=n.spin;drive(1,{throttle:1});
+  near(spin-n.spin,n.roadSpeed*STEP/(2*spec.radius));
+  const vmax=steady(c,drive,new V(0,0,-1));
+  assert.ok(vmax>spec.maxSpeed*.75&&vmax<spec.maxSpeed);
+  drive(1,{throttle:-1});near(n.brake,-spec.brake);near(c.powerW,0);
+  return {kg:c.mass,clearance,vmax,watts};
+}));
+assert.ok(sorted(flatRuns,'clearance')&&flatRuns[2].clearance-flatRuns[0].clearance>=.45);
+assert.ok(sorted(flatRuns,'watts')&&flatRuns[2].watts>flatRuns[0].watts*4);
+assert.ok(sorted(flatRuns.slice().reverse(),'vmax'));
+console.log('small / all-terrain / monster · kg, clearance m, wheel-only m/s, launch W',
+  flatRuns.map(row=>Object.values(row).map(round)));
+
+for(const angle of [25,28,30]){
+  const runs=family.map(type=>bench(comparisonPlan(type),(c,drive,a)=>{
+    drive(360);
+    const q=new Quaternion().setFromAxisAngle(new V(1,0,0),angle*Math.PI/180);
+    const base=new V(0,900,0),up=new V(0,1,0).applyQuaternion(q),along=new V(0,0,-1).applyQuaternion(q);
+    a.world.createCollider(R.ColliderDesc.cuboid(10,1,800).setTranslation(...base.toArray()).setRotation(q));
+    a.world.step();
+    // Reuse static sag, align to the physical ramp and start from zero.
+    c.rb.setRotation(q,true);c.rb.setTranslation(base.addScaledVector(up,1+c.origin.y),true);
+    c.rb.setLinvel(new V(),true);c.rb.setAngvel(new V(),true);c.read();
+    drive(1,{throttle:1});
+    near(-c.powerW,4*PARTS[type].watts*c.weightFactor*(1+.45*along.y));
+    drive(119,{throttle:1});
+    const accel=c.vel.dot(along),vmax=steady(c,drive,along);
+    assert.ok(c.up.dot(up)>.99&&c.pos.y>base.y+15&&accel>0);
+    return {accel,vmax};
+  }));
+  assert.ok(sorted(runs,'accel')&&sorted(runs,'vmax'));
+  assert.ok(runs[2].accel>runs[0].accel*2&&runs[2].vmax>runs[0].vmax*1.2);
+  console.log(angle+'° · first-second m/s², steady m/s',runs.map(row=>Object.values(row).map(round)));
+}
+
+// Same 8 m/s approach and 35% throttle on a solid 48 cm step and a
+// horizontal 48 cm diameter cylinder. Repeat backwards to test both arcs.
+for(const kind of ['step','log'])for(const sign of [1,-1]){
+  const rows=family.map(type=>bench(comparisonPlan(type),(c,drive,a)=>{
+    const step=kind==='step';
+    const shape=step?R.ColliderDesc.cuboid(5,.24,1):R.ColliderDesc.cylinder(5,.24)
+      .setRotation(new Quaternion().setFromAxisAngle(new V(0,0,1),Math.PI/2));
+    const obstacle=a.world.createCollider(shape.setTranslation(0,.24,-sign*(step?3.55:2.79)));
+    drive(300);
+    const y=c.origin.y;
+    c.rb.setLinvel(new V(0,0,-sign*8),true);c.read();
+    let minSpeed=8,rise=0,hits=0,early=false;
+    for(let i=0;i<300&&sign*c.s<10;i++){
+      const leading=c.tires.filter(n=>n.front===(sign>0));
+      const up=c.up.clone(),along=c.forward.clone().multiplyScalar(sign);
+      const origins=leading.map(n=>n.world.clone());
+      drive(1,{throttle:.35*sign},t=>{if(t==='impact')hits++;});
+      // Project on the *pre-step* wheel axis. A pitched centre ray can
+      // itself extend beyond the socket's vertical projection on the floor.
+      for(const [j,n] of leading.entries()){
+        if(!n.contact||n.hitHandle!==obstacle.handle)continue;
+        const delta=n.point.clone().sub(origins[j]),offset=delta.dot(along);
+        if(offset<.01)continue;
+        const {radius}=PARTS[type];
+        near(offset,.42*radius);
+        const rise=radius-Math.sqrt(radius**2-offset**2);
+        near(n.compression,Math.min(n.stroke,n.rest+delta.dot(up)-rise));
+        early=true;
+      }
+      assert.ok(!c.depleted&&!c.boost);
+      minSpeed=Math.min(minSpeed,-sign*c.vel.z);rise=Math.max(rise,c.origin.y-y);
+    }
+    const distance=sign*c.s;
+    if(type==='small_wheel')assert.ok(!early&&distance<5&&minSpeed<1&&hits>0);
+    else{
+      assert.ok(early&&distance>=10&&minSpeed>5&&rise>.15&&c.up.y>.95&&c.contacts>=2);
+      assert.equal(hits,0);assert.equal(c.integrity,1);assert.equal(c.debris.length,0);
+    }
+    return [round(distance),round(minSpeed),round(rise),hits];
+  }));
+  console.log('0.48 m',kind,sign>0?'forward':'reverse','· m, min m/s, rise m, impacts',rows);
+}
+console.log('V8.2 physics OK');

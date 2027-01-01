@@ -28,6 +28,10 @@ export function roadworthy(plan){
   if(!symmetric(of('battery')))return false;
   if(plan.some(p=>p.y>seat.y&&p.x===seat.x&&p.z<seat.z))return false;
   if(wheels.length<2||wheels.some(p=>p.y||p.rot)||!symmetric(wheels)||span(wheels,'z')<2)return false;
+  if(wheels.some(p=>p.type!==wheels[0].type))return false;
+  if(wheels[0].type==='monster_wheel'){
+    if(of('battery').length<2||wheels.some(p=>wheels.some(q=>p!==q&&p.x===q.x&&Math.abs(p.z-q.z)<2)))return false;
+  }
   if(wheels.length===2&&wheels.some(p=>p.x!==0))return false;
   if(!jets.length||jets.length>4||!symmetric(jets)||jets.some(p=>p.pitch||p.rot||p.z<=seat.z))return false;
   const m=measure(plan);
@@ -35,6 +39,8 @@ export function roadworthy(plan){
   if(m.frontWeightRatio<.23||m.frontWeightRatio>.77)return false;
   if(-m.net.z<.48*m.mass*GRAVITY||Math.abs(m.moment.y)>=25||m.lift>=.72*m.mass*GRAVITY)return false;
   const top=plan.some(p=>p.y>=2);
+  // Tall stacks need a longer base to resist pitch under the run-up pads.
+  if(plan.some(p=>p.y>=3)&&span(wheels,'z')<3)return false;
   if((top||m.center.y>.42||wheels.length<4||span(wheels,'x')<=2)&&m.gyros!==1)return false;
   if(wings.length&&(!symmetric(wings)||wings.some(p=>!p.x||p.rot)||m.col.z<=m.center.z||
     !of('fin').some(p=>p.z>m.center.z&&!p.rot)))return false;
@@ -56,8 +62,10 @@ function skeleton(type,rnd){
   const put=(t,x,y,z)=>plan.push(part(t,x,y,z));
   const pair=(t,w,y,z)=>{put(t,-w,y,z);put(t,w,y,z);};
   const rocket=type===1,stunt=type===2,plane=type===3,tower=type===4,boat=type===5;
-  const front=rocket||plane||coin()?2:1,rear=rocket||coin()?2:1;
-  const w=rocket||plane||type===0?2:coin()?2:1;
+  const monster=(type===0||tower)&&coin();
+  const tire=monster?'monster_wheel':rocket||plane||boat&&coin()?'small_wheel':'wheel';
+  const front=monster||rocket||plane||coin()?2:1,rear=monster||rocket||coin()?2:1;
+  const w=monster||rocket||plane||type===0?2:coin()?2:1;
   for(let z=-front;z<=rear;z++)put('frame',0,0,z);
   put('seat',0,1,0);put('stabilizer',0,1,1);
   if(stunt){
@@ -80,26 +88,28 @@ function skeleton(type,rnd){
   }
   const trike=boat&&coin();
   for(const z of [-front,rear]){
-    if(z>0&&trike){put('wheel',0,0,z+1);continue;}
+    if(z>0&&trike){put(tire,0,0,z+1);continue;}
     if(w===2)pair('frame',1,0,z);
-    pair('wheel',w,0,z);
+    pair(tire,w,0,z);
   }
-  if(type===0||plane||tower||boat||coin())pair('frame',1,0,0);
-  if(type===0&&coin())pair('wheel',2,0,0);
+  if(!monster&&(type===0||plane||tower||boat||coin()))pair('frame',1,0,0);
+  if(type===0&&!monster&&front===2&&rear===2&&coin())pair('wheel',2,0,0);
   if(!boat||coin()){
     put('bumper',0,0,-front-1);
-    if(type===0||tower||coin())pair('bumper',1,0,-front-1);
+    if(!monster&&(type===0||tower||coin()))pair('bumper',1,0,-front-1);
   }
   pair('thruster',1,0,rear+1);
   if(rocket&&coin())pair('thruster',2,0,rear+1);
-  else if(!trike&&(rocket||coin()))put('thruster',0,0,rear+1);
+  else if(!trike&&(monster||rocket||coin()))put('thruster',0,0,rear+1);
   if(plane||rocket){
     put('fin',0,1,rear+1);
     if(rear>1)put('frame',0,1,rear);
     if(plane){
       pair('frame',1,1,0);
       pair('wing',2,1,0);
-      if(coin())pair('wing',3,1,0);
+      // A second span and full-width armour together overload the small
+      // landing gear in a high-g turn. Keep the outboard panels on light builds.
+      if(coin()&&plan.filter(p=>p.type==='bumper').length<3)pair('wing',3,1,0);
     }
   }
   if(tower){
@@ -126,7 +136,7 @@ export function randomCar(seed=Math.floor(Math.random()*2**32),type){
     // Size the pack after all optional wheels, heaters and jets are known.
     // Replace the spine under the seat or its two neighbours symmetrically.
     const count=type=>parts.filter(p=>p.type===type).length;
-    const twin=type===4||parts.filter(isWheel).length>=6||count('thruster')>=3||count('balloon')>=2;
+    const twin=type===4||count('monster_wheel')||parts.filter(isWheel).length>=6||count('thruster')>=3||count('balloon')>=2;
     for(const p of parts)if(p.type==='frame'&&!p.x&&!p.y&&Math.abs(p.z)===(twin?1:0))p.type='battery';
     if(!roadworthy(parts))continue;
     if(type===3){

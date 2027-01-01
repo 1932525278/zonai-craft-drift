@@ -6,7 +6,7 @@ import {Vehicle,measure,GRAVITY,STEP} from '../src/physics.js';
 import {Arena} from '../src/arena.js';
 import {LOOPS,WALLS,LENGTH,CHECKS,TOTAL,section,gates,passed,strips,pads,JUMPS,LANES} from '../src/track.js';
 import {workshopRolls,connected,roadworthy} from '../src/randomizer.js';
-import {validPlan,PARTS} from '../src/parts.js';
+import {validPlan,PARTS,isWheel} from '../src/parts.js';
 import {PRESETS} from '../src/presets.js';
 
 const round=n=>+n.toFixed(2);
@@ -74,13 +74,20 @@ try{
     const model=next(),plan=model.parts,seed=model.seed;
     const m=measure(plan);
     assert.ok(validPlan(plan)&&connected(plan)&&roadworthy(plan));
+    const tires=plan.filter(isWheel);
+    assert.ok(!m.highPower&&m.batteries>=1&&m.batteries<=2);
+    assert.equal(new Set(tires.map(p=>p.type)).size,1);
+    if(tires[0].type==='monster_wheel'){
+      assert.equal(m.batteries,2);assert.equal(tires.length,4);
+      assert.ok(tires.every(p=>Math.abs(p.x)===2&&Math.abs(p.z)===2));
+    }
     assert.ok(m.thrust/(m.mass*GRAVITY)>=.48&&Math.abs(m.moment.y)<25&&m.lift<m.mass*GRAVITY*.72);
     if(m.wings)assert.ok(m.fins&&m.col.z>m.center.z);
     prototypes.add(model.type);plan.forEach(p=>parts.add(p.type));signatures.add(JSON.stringify(plan));rolls.push(model);
     console.log('seed',seed,model.name,'km/h, min turn, landed at m',...roadTest(model));
   }
   assert.equal(signatures.size,50);assert.equal(prototypes.size,6);
-  assert.equal(parts.size,12);assert.deepEqual(parts,new Set(Object.keys(PARTS)));
+  assert.equal(parts.size,14);assert.deepEqual(parts,new Set(Object.keys(PARTS)));
   console.log('50/50, types',prototypes.size,'parts',parts.size,'unique layouts',signatures.size);
   for(const l of LOOPS){
     let minContact=Infinity,minCrown=Infinity,maxEntry=0;
@@ -127,7 +134,7 @@ try{
       c.dispose();
     }
   }
-  console.log('83 degree walls, all three × six presets OK');
+  console.log('83 degree walls, 18/18 (three × six presets) OK');
   for(const tune of ['soft','stiff']){
     for(const model of PRESETS)for(const bank of [...WALLS,...LOOPS]){
       const cp=CHECKS.findLastIndex(s=>s<bank.s),c=new Vehicle(model.parts,arena,cp,tune);
@@ -140,6 +147,6 @@ try{
       assert.ok(contact>10&&pass,tune+' '+model.name+' CP '+cp);
       c.dispose();
     }
-    console.log(tune,'18 preset walls + 18 preset loops OK');
+    console.log(tune,'36/36 (18 preset walls + 18 preset loops) OK');
   }
 }finally{queue.free();flat.free();arena.free();}

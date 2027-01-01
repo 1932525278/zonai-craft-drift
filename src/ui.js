@@ -3,7 +3,7 @@ import * as trials from './trials.js';
 import {labels} from './interactions.js';
 import {SUSPENSION} from './suspension.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { PARTS,PITCH,makePart,disposeTree } from './parts.js';
+import { PARTS,PART_KEYS,PITCH,makePart,disposeTree,wheelInfo } from './parts.js';
 import { PRESETS,part } from './presets.js';
 import { measure,GRAVITY } from './physics.js';
 
@@ -52,14 +52,19 @@ function thumbnails(renderer){
     if(key==='wing'){o.scale.setScalar(.73);o.position.y=.075;}
     if(key==='fin')o.scale.setScalar(.88);
     if(key==='seat'||key==='bumper')o.rotation.y=-2.7;
-    cam.position.set(key==='moto_wheel'?8:key==='wheel'?5:3,3.4,5);cam.lookAt(0,0,0);scene.add(o);
+    if(spec.wheel&&key!=='moto_wheel'){
+      o.scale.setScalar(.83/(spec.radius+.26));o.position.y=-.11;
+    }
+    cam.position.set(key==='moto_wheel'?8:spec.wheel?6:3,3.4,5);cam.lookAt(0,0,0);scene.add(o);
     renderer.render(scene,cam);
     const url=renderer.domElement.toDataURL();
     const btn=document.createElement('button');btn.dataset.act='part';btn.dataset.value=key;
-    const hotkey='1234567890-='[$('parts').childElementCount];
-    btn.title=spec.name+' · '+spec.mass+' kg · '+spec.hp+' HP';
+    const hotkey=PART_KEYS[$('parts').childElementCount];
+    btn.title=(spec.wheel?wheelInfo(spec):spec.name+' · '+spec.mass+' kg')+' · '+spec.hp+' HP';
+    btn.setAttribute('aria-label',spec.name);
     btn.setAttribute('aria-keyshortcuts',hotkey);
     btn.innerHTML='<img alt="" src="'+url+'"><b>'+spec.name+'</b><small>'+spec.desc+'</small><kbd>'+hotkey+'</kbd>';
+    btn.dataset.short=['车架','座椅','越野轮','推进器','气球','保险杠','不倒翁','弹簧','滑翔翼','尾翼','窄胎','电池','竞速轮','怪兽轮'][$('parts').childElementCount];
     $('parts').append(btn);disposeTree(o);
   }
 }
@@ -77,7 +82,7 @@ export class UI{
     this.knobEl=$('stickKnob');
     PRESETS.forEach(({name},i)=>{
       const btn=document.createElement('button');btn.dataset.act='preset';btn.dataset.value=i;
-      btn.dataset.short=['越野车','火箭车','特技摩托','飞天艇','战机','攀登摩托'][i];btn.textContent=btn.title=name;$('presets').append(btn);
+      btn.dataset.short=['越野车','火箭车','怪兽车','飞天艇','战机','攀登摩托'][i];btn.textContent=btn.title=name;$('presets').append(btn);
     });
     this.stageMap=null;
     thumbnails(renderer);
@@ -203,6 +208,7 @@ export class UI{
     document.body.classList.toggle('continuing',!resume.hidden);
   }
   state(mode,save,run){
+    clearTimeout(this.timer);$('toast').classList.remove('show');
     for(const name of ['title','build','drive','pause']) $(name).hidden=true;
     const end=mode==='FINISHED';
     document.querySelector('[data-act=resume]').hidden=end;
@@ -250,7 +256,10 @@ export class UI{
     this.show(phrase,1280);
   }
   show(text,ms=1550){
-    const el=$('toast');el.textContent=text;el.classList.add('show');
+    const el=$('toast');
+    // A narrow phone may wrap between figures, never inside a measurement.
+    el.textContent=text.replace(/(\d) (?=(?:N|m|kg|km\/h|W|Wh)\b)/g,'$1\u00a0');
+    el.classList.add('show');
     clearTimeout(this.timer);this.timer=setTimeout(()=>el.classList.remove('show'),ms);
   }
   chargeFlash(){
@@ -263,7 +272,8 @@ export class UI{
     const m=measure(b.plan),ratio=m.thrust/(m.mass*GRAVITY),lift=m.lift/(m.mass*GRAVITY);
     const front=Math.round(100*m.frontWeightRatio);
     const rows=[['总重',m.mass.toFixed(1)+' kg'],['前后配重',m.wheels?'前 '+front+'% / 后 '+(100-front)+'%':'无车轴'],
-      ['悬架承重',m.loadRating],['结构总耐久',m.totalHp+' HP'],
+      ['悬架承重',m.loadRating],['轮驱极速',m.wheels?'约 '+Math.round(m.wheelSpeed*3.6)+' km/h':'无驱动轮'],
+      ['结构总耐久',m.totalHp+' HP'],
       ['电量',m.maxEnergy+' Wh · '+m.batteries+' 组'],['滑行微充','+'+m.rechargeRate+' Wh/s'],
       ['驱动轮',m.wheels+' 个'],['不倒翁',m.gyros+' 个'],['弹射弹簧',m.springs?m.springs+' 个 / '+Number(m.springCost.toFixed(1))+' Wh':'未装'],
       ['重心高度',m.center.y.toFixed(2)+' 米'],['推力',m.thrust+' N'],['推重比',ratio.toFixed(2)],['浮力',lift>1?'可升空':lift>0?'减重 '+Math.round(lift*100)+'%':'无']];
@@ -319,7 +329,7 @@ export class UI{
     this.corners.fill(0);
     for(const n of body.tires){
       const row=n.front?0:2;
-      const r=n.compression/(body.tune.stroke+(n.moto?.09:0));
+      const r=n.compression/n.stroke;
       for(let j=0;j<2;j++){
         if(n.lateral*(j?1:-1)<0)continue;
         this.corners[row+j]=Math.max(r,this.corners[row+j]);
