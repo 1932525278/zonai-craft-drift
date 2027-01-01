@@ -4,7 +4,7 @@ import { PARTS,PITCH,makePart,disposeTree } from './parts.js';
 import { PRESETS,part } from './presets.js';
 import { measure,GRAVITY } from './physics.js';
 
-import {STAGES,TOTAL,CHECKS} from './track.js';
+import {STAGES,TOTAL,CHECKS,ROWS,opening} from './track.js';
 export const clockText=seconds=>{
   const t=Math.floor(seconds*10+.00001);
   return String(Math.floor(t/600)).padStart(2,'0')+':'+String(Math.floor(t/10)%60).padStart(2,'0')+'.'+t%10;
@@ -212,6 +212,11 @@ export class UI{
       btn.title=on?'退出全屏':'全屏显示';btn.ariaLabel=btn.title;
     }
   }
+  duel({kind,name,rank}){
+    const phrase=kind==='pass'?'超车成功！升至第 '+rank+' 名':
+      kind==='closing'?'后方「'+name+'」逼近！':'被「'+name+'」反超！';
+    this.show(phrase,1280);
+  }
   show(text,ms=1550){
     const el=$('toast');el.textContent=text;el.classList.add('show');
     clearTimeout(this.timer);this.timer=setTimeout(()=>el.classList.remove('show'),ms);
@@ -279,7 +284,17 @@ export class UI{
     $('raceLine').firstElementChild.style.transform='scaleX('+Math.min(1,run.player.s/run.length)+')';
     if(run.park){
       $('cp').textContent='CP '+run.checkpoint+' / '+TOTAL;
-      $('stageName').textContent=STAGES[run.checkpoint]||'已通关';
+      const next=ROWS.find(r=>r.s>body.s&&r.s-body.s<100&&r.s>60);
+      let hint;
+      if(next){
+        const {kind,sign,parts,side}=next;
+        hint=kind==='wall'?(sign===1?'右切 ↗':'↖ 左切'):
+          kind==='arm'?(side?'守中线':body.springs?'弹射越杆':'看缝过杆'):
+          kind==='hammer'?'摆锤来袭':kind==='slider'?'绕推墙':kind==='pin'?'避弹柱':
+          kind==='island'?'居中跳':kind==='funnel'?'向中收':
+          opening(parts[0],run.arena.time)>.65?'闸门开':'闸门合';
+      }
+      $('stageName').textContent=hint?hint+' '+Math.ceil(next.s-body.s)+'m':STAGES[run.checkpoint]||'已通关';
       $('timer').textContent=clockText(run.time);$('faults').textContent=run.faults;
     }
     const ready=body.springs?(body.cooldown>0?body.cooldown.toFixed(1)+'s':'就绪'):'未装';

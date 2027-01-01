@@ -1,8 +1,8 @@
 import * as T from '../vendor/three.module.min.js';
 import {GRID} from './ai.js';
 import {batch} from './parts.js';
-import {at,section,surfaces,lips,gates,COINS,BRIDGES,BARRIERS,HAZARDS,pads,LOOP,LOOPS,WALLS,RADIUS,zone,CHUNK,LENGTH,TOTAL,JUMPS,SLOPES,ZONES} from './track.js';
-import {hazardPose,ARM,PLANK,BALL_RADIUS} from './arena.js';
+import {at,section,surfaces,lips,gates,AIR_RING,COINS,BRIDGES,BARRIERS,HAZARDS,FIXED,ROWS,HAMMER_R,ROD,coinHeight,opening,RIPPLES,pads,LOOP,LOOPS,WALLS,RADIUS,zone,CHUNK,LENGTH,TOTAL,JUMPS,SLOPES,ZONES} from './track.js';
+import {hazardPose,baseFrame,ramps,extents,PLANK,BALL_RADIUS} from './arena.js';
 const V=T.Vector3,PI=Math.PI,TAU=PI*2;
 const ink=0x183950,teal=0x008d96,mint=0x3bffd3,gold=0xffbb26,amber=0xff6b21,white=0xfffae5,purple=0x7144dc;
 const rainbow=[0xff4347,0xff8221,0xffbd19,0x13c294,0x0096ce,0x664ede,0xae49d3];
@@ -26,7 +26,7 @@ function ribbons(parent,startS,endS,display=false){
   for(const shape of surfaces){
     const {kind,rows,width,x}=shape.strip;
     if(!here(rows[0].s)||display&&kind!=='loop')continue;
-    const loop=kind==='loop',wall=kind==='wall',golden=kind==='gold',thin=golden||kind==='side';
+    const loop=kind==='loop',wall=kind==='wall',golden=kind==='gold',thin=golden||kind==='side'||kind==='approach';
     const start=rows[0].s;
     const accent=wall?purple:golden?gold:[amber,0x10cca6,0xfa5073,gold,0xb165ff,0x31f2ef][zone(start)];
     const circle=loop&&LOOPS.find(l=>start>=l.s&&start<l.end);
@@ -71,7 +71,7 @@ function ribbons(parent,startS,endS,display=false){
         for(let k=-26;k<26;k++)paint((k+stripe)%2?ink:white,k,k+1,.07);
       }
       const pad=pads.find(o=>Math.abs(mid-o.s)<o.length*.5);
-      if(pad){
+      if(pad&&kind!=='side'){
         const w=pad.width/2;
         for(let k=0;k<subdiv;k++){
           const l=Math.max(-w,(k/subdiv-.5)*width),r=Math.min(w,((k+1)/subdiv-.5)*width);
@@ -94,6 +94,22 @@ function ribbons(parent,startS,endS,display=false){
     for(const lip of lips)if(here(lip.strip.a))surface(parent,lip,gold);
     for(const pad of pads)if(here(pad.s))for(let i=-1;i<=1;i++)for(let j=-2;j<=2;j++)
       arrow(pad.s+i*pad.length*.27,j*pad.width*.192,pad.width*.078,i===1?white:mint,.185);
+    for(const k of RIPPLES)if(here(k))for(const j of [-1,1])
+      face(gold,...[[-.5,-.2],[.5,-.2],[.5,-19],[-.5,-19]].map(([ds,x])=>at(section(k+ds),x*j,.08)));
+    for(const {s,kind,sign,ramp,parts,side} of ROWS)if(here(s)){
+      const lanes=kind==='wall'?[sign*11]:kind==='shear'?[0]:kind==='island'?[-11,0,11]:
+        kind==='arm'?parts.length===2?[0]:[-6.7,6.7]:kind==='funnel'&&sign===1?[0]:[];
+      for(const lane of lanes)for(const ds of [17,24,31]){
+        if(s<60||ramp&&!lane)continue;
+        arrow(s-ds,lane,1.9,ds===17?white:mint,.17);
+      }
+      if(kind==='shear'||kind==='slider'||kind==='hammer'||kind==='arm'){
+        for(let i=-18;i<19;i+=2){
+          if(side&&Math.abs(i)===4)continue;
+          face(i%4?ink:gold,...[[-2,-.96],[-2,.96],[-1.1,.96],[-1.1,-.96]].map(([ds,x])=>at(section(s+ds),x+i,.12)));
+        }
+      }
+    }
     for(const [jump] of JUMPS)if(here(jump))for(let k=1;k<=3;k++)for(const x of [-9,0,9])arrow(jump-3*k,x,3,gold,.12);
     for(const wall of WALLS)for(let s=wall.s+2;s<wall.end;s+=6)if(here(s))
       for(const x of [0,Math.sign(wall.sign)*15])arrow(s,x,2.4,x?gold:white,.16);
@@ -145,47 +161,133 @@ function arch(parent,row,i){
   text.position.set(0,h+.08,.79);g.add(text);
   return {beam,light};
 }
-function machinery(group){
-  const hazards=HAZARDS.map((h,i)=>{
-    const b=batch(),{pivot,q}=hazardPose(h,0),parent=group(h.s),center=section(h.s).c;
-    const mount=batch();
-    if(h.x){
-      b.box(0xf13f3a,0,0,0,...ARM.map(x=>2*x));
-      for(let j=-11;j<=11;j+=2)b.box(white,j,0,0,.83,1.16,1.18);
-      for(const j of [-1,1])b.box(ink,j*11.66,0,0,.5,1.18,1.2);
-      b.cyl(ink,0,.12,0,1.11,1.52,1.11,12);b.cyl(gold,0,.87,0,.9,.25);
-      b.cyl(0xff353b,0,1.06,0,.58,.18);
-      mount.cyl(ink,h.x,.24,0,.98,.54);
-    }else{
-      for(const j of [-1,1]){
-        mount.box(ink,j*20,5.25,0,.86,13.3,1.07);
-        for(let t=0;t<6;t++)mount.box(gold,j*20,1+t*1.7,0,.91,.76,1.12);
-      }
-      mount.box(ink,0,11.45,0,41,1.24,1.11);
-      mount.box(amber,0,11.44,.57,39,.44,.14);
-      b.cyl(ink,0,5.34,0,.24,7.62);
-      for(let j=0;j<7;j++)b.cyl(gold,0,2.52+j,0,.255,.55);
-      b.orb(0xff362c,0,0,0,2.18,2.18,2.18);
-      b.cyl(ink,0,0,0,2.195,.7,2.195,20);
-      for(let j=0;j<12;j++){
-        const a=j*PI/6;
-        b.box(gold,Math.sin(a)*2.18,0,Math.cos(a)*2.18,.59,.69,.08,0,a,.35);
-      }
-      b.cyl(gold,0,9.05,0,.81,1.9,.81,12,PI/2);
+// Black faces with raked stripes and illuminated chevrons identify the
+// moving edge. Combine all details on a rigid body into one draw call.
+function barricade(b,h){
+  const [w,y,d]=extents(h),moving=!!h.rate,split=h.kind==='island';
+  const color=moving?0xffba09:h.x>0?0x00bbbd:0xff4930;
+  b.box(ink,0,0,0,2*w,2*y,2*d);
+  for(const sign of [-1,1]){
+    b.box(color,0,sign*(y-.16),0,2*w,.29,2*d+.07);
+    b.box(white,0,sign*(y-.38),d+.03,2*w,.078,.08);
+    b.box(color,sign*(w-.23),0,0,.45,2*y,2*d+.22);
+    b.box(mint,sign*(w-.2),0,d+.15,.22,2*y-.28,.13);
+  }
+  for(let x=1.35-w;x<w-1.1;x+=1.76){
+    if(moving)b.quad(color,[x-.95,-y+.46,d+.06],[x-.05,-y+.46,d+.06],
+      [x+1.12,y-.46,d+.06],[x+.22,y-.46,d+.06]);
+    else{
+      const direction=split?Math.sign(x):-Math.sign(h.x);
+      for(const j of [-1,1])b.box(color,x,j*y*.32,d+.082,.64,y*.93,.15,0,0,j*direction*.68);
     }
-    mount.mesh(parent).position.copy(center);
+  }
+  if(moving){
+    const sign=h.kind==='slider'?0:-Math.sign(h.x);
+    for(const k of sign?[sign]:[-1,1]){
+      const x=k*(w-2);
+      b.box(ink,x,0,d+.18,2.7,2.64,.21);
+      for(const j of [-1,1])b.box(mint,x,.49*j,d+.32,.43,1.6,.09,0,0,k*j*.68);
+    }
+  }
+}
+function machinery(group){
+  const signals=[];
+  for(const ramp of ramps){
+    const {start,s,half,height}=ramp,parent=group(s);
+    surface(parent,ramp,0xff9134);
+    const b=batch();
+    const point=(t,x)=>at(section(start+(s-start)*t),x,height*t*t+.13).toArray();
+    for(const sign of [-1,1]){
+      for(let i=0;i<12;i++){
+        const t=i/12,u=(i+1)/12,x=half*sign;
+        b.quad(i%2?ink:white,point(t,x),point(t,x-.66*sign),point(u,x-.66*sign),point(u,x));
+      }
+      for(const a of [.15,.4,.65])b.quad(mint,point(a,3*sign),point(a+.12,0),
+        point(a+.21,0),point(a+.09,3*sign));
+    }
+    b.mesh(parent,{side:T.DoubleSide});
+  }
+  for(const h of FIXED){
+    const b=batch(),{pivot,q}=hazardPose(h,0);
+    if(h.kind==='divider'){
+      b.box(ink,0,0,0,.72,2.35,2.48);
+      for(let i=0;i<3;i++)b.box(i===2?mint:gold,0,i*.78-.66,0,.75,.4,2.57);
+    }else if(h.kind==='pin'){
+      const [w,y]=extents(h);
+      b.box(purple,0,0,0,2*w,2*y,2*w);
+      for(const j of [-1,1]){
+        b.box(ink,0,j*(y-.37),0,2*w+.21,.75,2*w+.21);
+        b.box(mint,0,j*(y-.72),0,2*w+.28,.34,2*w+.28);
+        for(const k of [-1,1])b.box(gold,j*w,0,k*w,.28,2*y,.28);
+      }
+      b.box(0xff5273,0,0,0,2*w+.12,.48,2*w+.12);
+      b.cyl(gold,0,y+.1,0,1.58,.25,1.58,8);b.ball(mint,0,y+.76,0,.81,.91,.81);
+    }else barricade(b,h);
+    const mesh=b.mesh(group(h.s),h.kind==='pin'?{emissive:0x281254}:{});
+    mesh.position.copy(pivot);mesh.quaternion.copy(q);
+  }
+  for(const {kind,s,parts} of ROWS){
+    if(kind!=='shear'&&kind!=='hammer'&&kind!=='slider')continue;
+    const b=batch(),high=kind==='hammer',height=high?ROD+HAMMER_R-.12:7.45;
+    const {p,q}=baseFrame(parts[0]);
+    for(const j of [-1,1]){
+      b.box(ink,21.6*j,height/2,0,1.08,height+2,1.08);
+      for(let y=1;y<height;y+=2)b.box(gold,21.6*j,y,0,1.16,.94,1.16);
+      b.box(ink,j*19.4,height-2,0,.7,6.2,.9,0,0,-j*PI/4);
+    }
+    b.box(ink,0,height,0,44,1.35,1.38);
+    b.box(gold,0,height+.65,0,44,.2,1.49);
+    for(let k=-10;k<=10;k++)b.box(high?amber:gold,k*2,height,.72,1,.85,.12,0,0,-.44);
+    if(high)for(const h of parts)b.cyl(gold,h.x,height,0,1.08,2.25,1.08,14,PI/2);
+    const arch=b.mesh(group(s));arch.position.copy(p);arch.quaternion.copy(q);
+    if(kind==='shear'){
+      const lamp=new T.Mesh(new T.BoxGeometry(11,.91,.31),new T.MeshBasicMaterial({color:mint}));
+      lamp.position.set(0,height,.93);arch.add(lamp);signals.push({lamp,h:parts[0]});
+    }
+  }
+  const hazards=HAZARDS.map(h=>{
+    const b=batch(),{pivot,q}=hazardPose(h,0),parent=group(h.s);
+    if(h.kind==='arm'){
+      const [w,y,d]=extents(h);
+      b.box(0xf13f3a,0,0,0,w*2,y*2,d*2);
+      for(let j=1-w;j<w;j+=2)b.box(white,j,0,0,.85,2*y+.03,2*d+.04);
+      for(const j of [-1,1])b.box(gold,j*(w-.28),0,0,.52,1.21,1.27);
+      b.cyl(ink,0,-.1,0,1.11,1.86,1.11,12);
+      b.cyl(gold,0,.87,0,.9,.25);b.cyl(0xff353b,0,1.06,0,.58,.18);
+      for(const j of [-1,1])b.box(gold,0,.59,3*j,.5,.09,.58);
+    }else if(h.kind==='hammer'){
+      const r=HAMMER_R;
+      b.cyl(ink,0,ROD/2,0,.23,ROD);
+      for(let j=4;j<ROD;j+=1.5)b.cyl(gold,0,j,0,.263,.64);
+      b.orb(0xfe313c,0,0,0,r,r,r);
+      b.cyl(ink,0,0,0,r+.018,.97,r+.018,28);
+      for(const j of [-1,1]){
+        b.cyl(gold,0,.54*j,0,r+.03,.14,r+.03,28);
+        b.cyl(gold,0,j*(r-.31),0,1.65,.52,1.65,16);
+      }
+      for(let j=0;j<16;j++){
+        const a=j*PI/8;
+        b.box(gold,Math.sin(a)*r,0,Math.cos(a)*r,.64,.8,.13,0,a,.45);
+      }
+    }else barricade(b,h);
     const m=b.mesh(parent);m.position.copy(pivot);m.quaternion.copy(q);return m;
   });
-  const planks=BRIDGES.map(({s,x,w})=>{
+  const planks=BRIDGES.map(({s,x,w,axis})=>{
     const b=batch(),[,h,d]=PLANK,stand=batch(),parent=group(s);
     b.box(ink,0,-.12,0,w*2,h*2-.24,d*2);
-    b.box(teal,0,h-.12,0,w*2,.24,d*2);
+    b.box(axis==='roll'?purple:teal,0,h-.12,0,w*2,.24,d*2);
     for(const j of [-1,1]){
       b.box(gold,j*(w-.95),h,0,.21,.023,2*d);
       for(let z=-17;z<18;z+=2)b.box(z%4===1||z%4===-3?ink:gold,j*(w-.38),h,z,.74,.028,2);
       b.box(amber,0,h,j*(d-.49),w*2,.02,.98);
-      stand.cyl(ink,(w-.6)*j,-1.7,0,.2,6,2.45,3);
-      stand.cyl(gold,(w-.55)*j,-.59,0,1.14,1.34,1.14,12,0,0,PI/2);
+      if(axis==='roll'){
+        stand.cyl(ink,0,-1.7,j*(d-1.3),.2,6,2.45,3);
+        stand.cyl(gold,0,-.6,j*(d-.5),.89,1.38,.89,12,PI/2);
+        for(let z=-12;z<=12;z+=6)b.box(mint,j*2,h+.035,z,.21,.05,3.55);
+      }else{
+        stand.cyl(ink,(w-.6)*j,-1.7,0,.2,6,2.45,3);
+        stand.cyl(gold,(w-.55)*j,-.59,0,1.14,1.34,1.14,12,0,0,PI/2);
+      }
     }
     for(let j=-4;j<=4;j++)b.box(white,0,h+.014,j*3.86,.2,.01,1.75);
     stand.mesh(parent).position.copy(at(section(s),x));
@@ -196,7 +298,7 @@ function machinery(group){
     const b=batch(),r=BALL_RADIUS;
     b.orb(color,0,0,0,r,r,r);
     b.cyl(white,0,0,0,r+.01,.37,r+.01,20);
-    for(let i=0;i<3;i++)b.cyl(ink,Math.cos(i*TAU/3)*.34,1.825,Math.sin(i*TAU/3)*.34,.153,.061,.153,8);
+    for(let i=0;i<3;i++)b.cyl(ink,Math.cos(i*TAU/3)*.34,r-.024,Math.sin(i*TAU/3)*.34,.153,.061,.153,8);
     return b.mesh(parent,{flatShading:true});
   }));
   for(const [start,end,side] of BARRIERS){
@@ -207,7 +309,7 @@ function machinery(group){
     }
     still.mesh(group(start));
   }
-  return {hazards,planks,balls};
+  return {machines:{hazards,planks,balls},signals};
 }
 const corridor=Array.from({length:LENGTH/20+1},(_,i)=>section(i*20).c);
 function clouds(parent,start){
@@ -288,10 +390,10 @@ export function skyway(parent){
     }
   }
   podium.mesh(group(LENGTH)).position.copy(center);
-  const machines=machinery(group);
+  const {machines,signals}=machinery(group);
   const coins=COINS.map(s=>{
-    const m=new T.Mesh(new T.TorusGeometry(1.77,.165,8,40),new T.MeshStandardMaterial({color:gold,emissive:0xff7800,emissiveIntensity:.55}));
-    const row=section(s);m.position.copy(at(row,0,1.7));m.userData.yaw=-row.heading;group(s).add(m);return m;
+    const m=new T.Mesh(new T.TorusGeometry(s===AIR_RING?3.35:1.77,.165,8,40),new T.MeshStandardMaterial({color:gold,emissive:0xff7800,emissiveIntensity:.55}));
+    const row=section(s);m.position.copy(at(row,0,coinHeight(s)));m.userData.yaw=-row.heading;group(s).add(m);return m;
   });
   const frustum=new T.Frustum(),vp=new T.Matrix4();
   return (run,t,camera)=>{
@@ -312,9 +414,20 @@ export function skyway(parent){
     for(const [key,meshes] of Object.entries(machines)){
       meshes.forEach((m,i)=>{
         if(!m.parent.visible)return;
-        const rb=run.arena[key][i].rb;
-        m.position.copy(rb.translation());m.quaternion.copy(rb.rotation());
+        const {rb,h,active}=run.arena[key][i];
+        if(!active&&h){
+          // Distant mechanisms keep their phase without waking any bodies.
+          const {pivot,q}=hazardPose(h,run.arena.time);
+          m.position.copy(pivot);m.quaternion.copy(q);
+        }else{
+          m.position.copy(rb.translation());m.quaternion.copy(rb.rotation());
+        }
       });
+    }
+    for(const {lamp,h} of signals){
+      const open=opening(h,run.arena.time);
+      lamp.material.color.setHex(open<.44?0xff2735:opening(h,run.arena.time+.28)<.66?gold:mint);
+      lamp.scale.x=Math.max(.12,open);
     }
     coins.forEach((o,i)=>{if(!o.parent.visible)return;o.rotation.y=o.userData.yaw+.35*Math.sin(t*3+i);o.visible=!run.collected.has(i);});
   };

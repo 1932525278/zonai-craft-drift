@@ -14,7 +14,7 @@ import {UI} from './ui.js';
 
 const canvas=document.getElementById('stage'),help=document.getElementById('help'),fsTip=document.getElementById('fsTip');
 const save={opponents:true,suspension:'balanced',touchMode:'stick',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
-const storageKey=k=>k==='bestTime'||k==='parkScore'?'v4.'+k:k;
+const storageKey=k=>k==='bestTime'||k==='parkScore'?'v5.'+k:k;
 try{
   for(const key of Object.keys(save)){
     const value=JSON.parse(localStorage.getItem(storageKey(key)));
@@ -255,6 +255,7 @@ canvas.addEventListener('lostpointercapture',e=>{if(e.pointerId===drag)drag=null
 function event(type,data){
   const body=run.car;
   if(type==='impact')return;
+  if(type==='duel'){ui.duel(data);return;}
   if(type==='respawn'){pan=tilt=0;driveView(0,true);return;}
   audio.play(type);
   if(type==='land'){

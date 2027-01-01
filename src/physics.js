@@ -177,7 +177,7 @@ export class Vehicle{
     this.cooldown=Math.max(0,this.cooldown-STEP);this.breakDelay-=STEP;this.padTime-=STEP;
     this.steer+=(turn-this.steer)*(1-Math.exp(-STEP*10));
     this.boost=!!(input.boost&&this.thrust&&!this.cooling&&this.energy>0);
-    this.energy=clamp(this.energy+STEP*(this.boost?-.196:.32),0,1);
+    this.energy=clamp(this.energy+STEP*(this.boost?-.196:.32*(input.recharge??1)),0,1);
     if(!this.energy)this.cooling=true;
     if(this.energy>.24||!input.boost)this.cooling=false;
     this.drifting=!!(input.drift&&this.grounded&&this.speed>4&&this.wheels);
@@ -187,6 +187,12 @@ export class Vehicle{
       this.grip=surface==='sand' ? 0.56:surface==='grass' ? 0.76:1;
     }
     suspension(this,throttle);
+    // Rival draft is a forward force at the centre of mass. No change to
+    // tyre grip, suspension, air control or the player's thrust curve.
+    if(input.draft>0&&this.contacts){
+      const along=forward.clone().projectOnPlane(this.surface).normalize();
+      rb.addForce(along.multiplyScalar(this.mass*input.draft),true);
+    }
     this.guide(turn);
     aerodynamics(this,input);
     for(const n of this.nodes){
@@ -285,12 +291,12 @@ export class Vehicle{
     }
     if(impulse>1&&other)emit('impact',{kind,impulse,index:n.index});
     const protection=this.nodes.some(k=>k.p.type==='bumper'&&k.base.distanceToSquared(n.base)<=2.1);
-    const dangerous=kind==='arm'||kind==='hammer'||kind==='boulder';
+    const dangerous=['arm','hammer','boulder','slider','shear','pin','wall','funnel','island'].includes(kind);
     // CCD can concentrate a full landing into a single substep. Require
     // severe closing speed as well as stress for road and deck impacts.
     if(!dangerous&&(kind==='box'||Math.abs(incoming.dot(e.maxForceDirection()))<26))return;
     if(!dangerous)this.slam+=impulse;
-    const stress=impulse/(this.mass*(dangerous?3.75:13.5)*(protection?1.85:1));
+    const stress=impulse/(this.mass*(kind==='boulder'?8.5:dangerous?3.75:13.5)*(protection?1.85:1));
     if(stress>this.stress){this.stress=stress;this.hit=n;}
   }
   breakPart(hit,emit){

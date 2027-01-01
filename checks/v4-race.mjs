@@ -64,18 +64,20 @@ run('parkour',0,(race,bots,c)=>{
   console.log('AI fall and stationary recovery OK');
 });
 run('parkour',0,(race,bots,c)=>{
-  for(let i=0;i<2100;i++)race.tick({});
-  assert.ok(bots.every(b=>b.far&&!b.car.rb.isEnabled()&&b.cp>=1));
-  const b=bots[0],start=b.pos.clone(),held=b.car.rb.translation();
+  // V5 now waits for the player. Only actual leaders reach cruise in 25 s.
+  for(let i=0;i<3000;i++)race.tick({});
+  const b=bots.find(bot=>bot.far&&bot.cp>=1);
+  assert.ok(b&&!b.car.rb.isEnabled());
+  const start=b.pos.clone(),held=b.car.rb.translation();
   for(let i=0;i<120;i++)race.tick({});
   const metres=b.pos.distanceTo(start);
-  assert.ok(metres>15&&metres<48&&b.pos.distanceTo(held)>20);
+  assert.ok(metres>8&&metres<19&&b.pos.distanceTo(held)>20);
   const prev=b.pos.clone(),s=b.s;
   // Bring the observer within the wake threshold without moving the rival.
   const near=section(s-290);
   c.rb.setTranslation(near.c.clone().add(new V(0,1,0)),true);c.read();c.s=near.s;
   race.tick({});
-  assert.ok(!b.far&&b.car.rb.isEnabled()&&b.pos.distanceTo(prev)<1.4&&b.car.speed>15);
+  assert.ok(!b.far&&b.car.rb.isEnabled()&&b.pos.distanceTo(prev)<1.4&&b.car.speed>8);
   console.log('LOD, sleeping travel m',metres.toFixed(2),'wake step m',b.pos.distanceTo(prev).toFixed(3));
 });
 run('coast',0,(race,bots)=>{
@@ -119,9 +121,7 @@ run('parkour',0,(race,bots,car,a)=>{
   };
   for(let i=0;i<680*120&&!race.finished;i++){
     const s=car.s;
-    const lane=s>4180&&s<4690||s>9040&&s<9510?15.9:0;
-    const control=pilot({car,s,park:true,pace:36,id:2,lane});
-    if(s<380)control.turn=0;
+    const control=pilot({car,s,park:true,pace:36,id:2,lane:0,restarts:race.faults});
     race.tick(control,(t,d)=>{
       assert.notEqual(t,'invalid');
       if(t==='checkpoint')gatesSeen.push(d);
@@ -129,7 +129,7 @@ run('parkour',0,(race,bots,car,a)=>{
     });
     if(car.up.y<-.94&&car.contacts)inverted.add(race.checkpoint);
     if(s>9850&&s<10300)peak=Math.max(peak,car.speed*3.6);
-    if(s>high+3||race.rescue){high=s;slow=0;}
+    if(s>high+3||race.rescue){high=race.rescue?CHECKS[race.checkpoint]:s;slow=0;}
     else if(++slow>=600){race.reset(true);manual++;high=car.s;slow=0;}
     if(i%120===0){
       podium.add(race.player.rank);active=Math.max(active,a.objects.filter(o=>o.active).length);

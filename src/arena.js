@@ -1,20 +1,48 @@
 import RAPIER from '../vendor/rapier.mjs';
 import {Vector3 as V,Quaternion as Q} from '../vendor/three.module.min.js';
 import {course,cratePositions,roadX,roadYaw,sampleWorldHeight} from './coast.js';
-import {surfaces,lips,SLOPES,HAZARDS,BRIDGES,BARRIERS,section,at,spawn} from './track.js';
+import {surfaces,lips,SLOPES,HAZARDS,FIXED,RAMPS,angle,swing,lateral,HAMMER_R,ROD,BRIDGES,BARRIERS,section,at,spawn} from './track.js';
 await RAPIER.init();
 
 export const GRAVITY=21.5, STEP=1/120;
 const R=RAPIER,X=new V(1,0,0),Y=new V(0,1,0),Z=new V(0,0,1);
 const rot=(axis,a)=>new Q().setFromAxisAngle(axis,a);
-export const BALL_RADIUS=1.86, PLANK=[10,.48,18], ARM=[12,.57,.58];
-export function hazardPose(h,t){
-  const pivot=at(section(h.s),h.x,h.x?1.04:11.25);
-  const q=h.x?rot(Y,t*h.rate+.46):rot(Z,1.18*Math.sin(t*h.rate));
-  if(!h.x)pivot.add(new V(0,-9.05,0).applyQuaternion(q));
-  return {pivot,q};
+export const BALL_RADIUS=2.4, PLANK=[10,.48,18];
+export const extents=h=>[h.half,h.kind==='arm' ? .55:h.rate?2.1:h.height/2,h.kind==='pin'?h.half:h.kind==='arm' ? .59:1.24];
+// Road tangent, bank and grade, in that order. Rotation around the local
+// up axis keeps even a sweeping wall on the cambered mountain road.
+export function baseFrame(h){
+  if(h.base)return h.base;
+  const r=section(h.s),grade=(section(h.s+.5).c.y-section(h.s-.5).c.y);
+  const q=rot(Y,-r.heading).multiply(rot(X,Math.atan(grade))).multiply(rot(Z,-r.bank));
+  return h.base={p:r.c,q};
 }
-const lanes=[-12,2,8,-5,5,-9,0,12,-2,9,-6];
+export function hazardPose(h,t){
+  const {p,q:base}=baseFrame(h);
+  let x=lateral(h,t),y,spin;
+  if(h.kind==='hammer'){
+    const a=swing(h,t);
+    y=HAMMER_R-.12+ROD*(1-Math.cos(a));spin=rot(Z,a);
+  }else{
+    y=h.kind==='arm'?1.02:h.rate?2.04:h.height/2-.08;
+    spin=rot(Y,h.kind==='arm'?angle(h,t):h.yaw||0);
+  }
+  return {pivot:new V(x,y,0).applyQuaternion(base).add(p),q:spin.premultiply(base)};
+}
+// The ramp follows the same curved road samples as the tyre rays. A single
+// triangle mesh doubles as the visible surface and the fixed collider.
+export const ramps=RAMPS.map(({start,s,half,height})=>{
+  const v=[],ix=[];
+  for(let i=0;i<=12;i++){
+    const f=i/12,road=section(start+(s-start)*f),k=i*4;
+    for(const side of [-1,1])for(const y of [-.16,height*f*f+.02])
+      v.push(...at(road,side*half,y).toArray());
+    if(i)ix.push(k-3,k-1,k+3,k-3,k+3,k+1,k-4,k-3,k+1,k-4,k+1,k,k-1,k-2,k+2,k-1,k+2,k+3);
+  }
+  ix.push(48,49,51,48,51,50);
+  return {start,s,half,height,vertices:new Float32Array(v),indices:new Uint32Array(ix)};
+});
+const lanes=[-18,3,12,-6,18,-10,0,15,-15,7,-3,10,-13,5,17,-17,2,-8,14,-2,8,-11,11,-5];
 const near=(item,cars)=>cars.some(car=>car.pos.distanceToSquared(item.center)<360**2);
 export class Arena{
   constructor(map='parkour'){
@@ -33,7 +61,13 @@ export class Arena{
         this.crates.push(item);this.types.set(col.handle,item);
       }
     }else{
-      for(const mesh of [...surfaces,...lips])this.mesh(mesh);
+      for(const mesh of [...surfaces,...lips,...ramps])this.mesh(mesh);
+      for(const h of FIXED){
+        const {pivot,q}=hazardPose(h,0);
+        const col=w.createCollider(R.ColliderDesc.cuboid(...extents(h)).setTranslation(...pivot.toArray())
+          .setRotation(q).setRestitution(h.kind==='pin' ? .88:.08).setFriction(.26));
+        this.types.set(col.handle,{kind:h.kind,h});
+      }
       for(const [start,end,side] of BARRIERS){
         for(let s=start;s<end;s+=2)for(const j of [-1,1]){
           const row=section(s+1),p=at(row,side*j,-.37);
@@ -43,25 +77,35 @@ export class Arena{
       for(const h of HAZARDS){
         const {pivot,q}=hazardPose(h,0);
         const rb=w.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(...pivot.toArray()).setRotation(q));
-        const desc=h.x?R.ColliderDesc.cuboid(...ARM):R.ColliderDesc.ball(2.18);
-        const col=w.createCollider(desc.setRestitution(.48).setFriction(.66),rb);
-        const item={rb,h,center:section(h.s).c,kind:h.x?'arm':'hammer'};
+        const hammer=h.kind==='hammer';
+        const desc=hammer?R.ColliderDesc.ball(HAMMER_R):R.ColliderDesc.cuboid(...extents(h));
+        const col=w.createCollider(desc.setRestitution(hammer ? .57 : h.kind==='arm' ? .44:.12).setFriction(.38),rb);
+        const item={rb,h,center:section(h.s).c,kind:h.kind};
+        if(h.kind==='arm'){
+          const hub=w.createCollider(R.ColliderDesc.cylinder(.99,1.06).setTranslation(0,-.03,0),rb);
+          this.types.set(hub.handle,item);
+        }
+        if(hammer){
+          const rod=w.createCollider(R.ColliderDesc.cylinder(ROD/2,.23).setTranslation(0,ROD/2,0),rb);
+          this.types.set(rod.handle,item);
+        }
         this.types.set(col.handle,item);this.hazards.push(item);
       }
-      for(const {s,x,w:width} of BRIDGES){
+      for(const {s,x,w:width,axis} of BRIDGES){
+        const roll=axis==='roll';
         const p=at(section(s),x);p.y-=PLANK[1];
         const anchor=w.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(...p.toArray()));
         const rb=w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...p.toArray()).setAngularDamping(.44));
-        const col=w.createCollider(R.ColliderDesc.cuboid(width,PLANK[1],PLANK[2]).setMass(width*14).setFriction(.72),rb);
-        const hinge=w.createImpulseJoint(R.JointData.revolute(new V(),new V(),X),anchor,rb,true);
-        hinge.setLimits(-.127,.127);
+        const col=w.createCollider(R.ColliderDesc.cuboid(width,PLANK[1],PLANK[2]).setMass(width*(roll?10:14)).setFriction(.72),rb);
+        const hinge=w.createImpulseJoint(R.JointData.revolute(new V(),new V(),roll?Z:X),anchor,rb,true);
+        const limit=roll ? .33 : .127;hinge.setLimits(-limit,limit);
         hinge.configureMotorPosition(0,3.6,2.6);
-        const item={rb,hinge,center:p,kind:'bridge'};
+        const item={rb,hinge,axis,center:p,kind:'bridge'};
         this.types.set(col.handle,item);this.planks.push(item);
       }
       for(const slope of SLOPES)for(let i=0;i<slope.count;i++){
         const rb=w.createRigidBody(R.RigidBodyDesc.dynamic().setCcdEnabled(true));
-        const col=w.createCollider(R.ColliderDesc.ball(BALL_RADIUS).setMass(36).setRestitution(.38).setFriction(.78),rb);
+        const col=w.createCollider(R.ColliderDesc.ball(BALL_RADIUS).setMass(8.5).setRestitution(.51).setFriction(.78),rb);
         const item={rb,i,slope,center:new V(),kind:'boulder',cycle:0};
         this.balls.push(item);this.types.set(col.handle,item);
         this.roll(item,slope.end-10-i*(slope.end-slope.s-25)/slope.count);
@@ -74,12 +118,16 @@ export class Arena{
   mesh({vertices,indices}){
     this.world.createCollider(R.ColliderDesc.trimesh(vertices,indices,R.TriMeshFlags.FIX_INTERNAL_EDGES_TWO_SIDED).setFriction(.68));
   }
-  roll(item,s=item.slope.end-5){
+  roll(item,s=item.slope.end-5,cars=[]){
     const {rb,i}=item;
-    const lane=lanes[(i+2*item.cycle++)%lanes.length],row=section(s);
+    const row=section(s);
+    let lane=lanes[(i+7*item.cycle++)%lanes.length];
+    // Do not respawn on top of a driver cresting the hill.
+    for(let j=0;j<lanes.length&&cars.some(c=>c.pos.distanceToSquared(at(row,lane,2))<8**2);j++)
+      lane=lanes[(i+7*item.cycle+j)%lanes.length];
     item.center.copy(at(row,lane,BALL_RADIUS+.25+(i%3)*.55));
     rb.setTranslation(item.center,true);
-    rb.setLinvel(row.f.clone().multiplyScalar(-10-i*.48).addScaledVector(row.r,(i%3-1)*.42),true);
+    rb.setLinvel(row.f.clone().multiplyScalar(-(item.slope.count===24?18:13)-(i%7)*.87).addScaledVector(row.r,(i%5-2)*.94),true);
     rb.setAngvel(row.r.clone().multiplyScalar(-5-i*.2),true);
     item.station=s;
   }
@@ -104,7 +152,12 @@ export class Arena{
       }else if(slope){
         const row=slope.frame??=section(slope.s),d=item.center.clone().sub(row.c);
         item.station=slope.s+d.dot(row.f);
-        if(item.station<slope.s-9||item.station>slope.end+5||item.center.y<row.c.y-8||Math.abs(d.dot(row.r))>22)this.roll(item);
+        if(item.station<slope.s-9||item.station>slope.end+5||item.center.y<row.c.y-8||Math.abs(d.dot(row.r))>22||rb.isSleeping()){
+          this.roll(item,undefined,cars);
+          // The top of the hill can be outside the active radius even
+          // though the old downhill position was still in range.
+          if(!near(item,cars)){rb.setEnabled(false);item.active=false;}
+        }
       }else{
         rb.resetForces(false);rb.resetTorques(false);
       }

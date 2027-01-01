@@ -13,7 +13,7 @@ const round=n=>+n.toFixed(2);
 let length=0;
 for(let s=1;s<=LENGTH;s++)length+=section(s).c.distanceTo(section(s-1).c);
 assert.ok(length>=10800&&length<=11800&&LENGTH>=10000&&TOTAL>=24&&TOTAL<=28);
-const widths={road:[34,44],loop:[28,32],wall:[40,44],grid:[52,56],gold:[4.8,4.8],side:[14,14],finish:[50,56]};
+const widths={approach:[20,20],road:[34,44],loop:[28,32],wall:[40,44],grid:[52,56],gold:[4.8,4.8],side:[14,14],finish:[50,56]};
 for(const strip of strips){
   const {left,right}=strip.rows[0],w=left.distanceTo(right),[min,max]=widths[strip.kind];
   assert.ok(w>=min-.001&&w<=max+.001,[strip.kind,w].join(' '));
