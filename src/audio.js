@@ -38,9 +38,9 @@ export class Sound{
     if(!this.ctx) return;
     const t=this.ctx.currentTime, rpm=body?42+body.speed*2.34+Math.abs(gas)*16:42;
     this.engine.pitch.setTargetAtTime(rpm,t,.05);this.motor.pitch.setTargetAtTime(rpm*.52,t,.075);
-    this.engine.g.setTargetAtTime(body?.wheels ? 0.11+.12*Math.abs(gas):0,t,.055);
-    this.motor.g.setTargetAtTime(body?.wheels ? 0.034:0,t,.05);
-    this.gyro.g.setTargetAtTime(body?.gyros ? 0.048:0,t,.075);
+    this.engine.g.setTargetAtTime(body?.powered&&body.wheels ? 0.11+.12*Math.abs(gas):0,t,.055);
+    this.motor.g.setTargetAtTime(body?.powered&&body.wheels ? 0.034:0,t,.05);
+    this.gyro.g.setTargetAtTime(body?.powered&&body.gyros ? 0.048:0,t,.075);
     this.gyro.pitch.setTargetAtTime(body?106+body.speed*.61:106,t,.08);
     const air=body?Math.min(1,body.air*4)*Math.min(1,body.speed/53):0;
     const separation=body?.stall||0,angle=Math.min(1,Math.abs(body?.aoa||0)/21);

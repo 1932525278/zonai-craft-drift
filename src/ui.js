@@ -253,21 +253,34 @@ export class UI{
     const el=$('toast');el.textContent=text;el.classList.add('show');
     clearTimeout(this.timer);this.timer=setTimeout(()=>el.classList.remove('show'),ms);
   }
+  chargeFlash(){
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      $('energy').animate([{boxShadow:'0 0 14px 4px #62ffdb',filter:'brightness(1.75)'},
+        {boxShadow:'0 0 0 1px #bafffa4a',filter:'brightness(1)'}],{duration:520,easing:'ease-out'});
+    }
+  }
   updateBuilder(b){
     const m=measure(b.plan),ratio=m.thrust/(m.mass*GRAVITY),lift=m.lift/(m.mass*GRAVITY);
     const front=Math.round(100*m.frontWeightRatio);
     const rows=[['总重',m.mass.toFixed(1)+' kg'],['前后配重',m.wheels?'前 '+front+'% / 后 '+(100-front)+'%':'无车轴'],
       ['悬架承重',m.loadRating],['结构总耐久',m.totalHp+' HP'],
-      ['电量',m.maxEnergy+' Wh · '+m.batteries+' 组'],['满喷续航',m.thrust?m.boostSeconds.toFixed(1)+' 秒':'无推进器'],
-      ['每秒回能',m.rechargeRate+' Wh'],['驱动轮',m.wheels+' 个'],['不倒翁',m.gyros+' 个'],['弹射弹簧',m.springs+' 个'],
+      ['电量',m.maxEnergy+' Wh · '+m.batteries+' 组'],['滑行微充','+'+m.rechargeRate+' Wh/s'],
+      ['驱动轮',m.wheels+' 个'],['不倒翁',m.gyros+' 个'],['弹射弹簧',m.springs?m.springs+' 个 / '+Number(m.springCost.toFixed(1))+' Wh':'未装'],
       ['重心高度',m.center.y.toFixed(2)+' 米'],['推力',m.thrust+' N'],['推重比',ratio.toFixed(2)],['浮力',lift>1?'可升空':lift>0?'减重 '+Math.round(lift*100)+'%':'无']];
     const warning=Math.abs(m.moment.y)>55?'喷射偏航':Math.abs(m.net.x)>1?'侧向推力':m.net.y>0?'向上推力':m.net.z>0?'反向推力':'';
     const distribution='<div class="distribution" style="--front:'+front+'%" aria-hidden="true"></div>'+
       (m.weightAdvice?'<small class="caution">'+m.weightAdvice+'</small>':'');
     const advice=[m.balance===m.weightAdvice?'':m.balance,warning].filter(Boolean).join(' · ');
+    const seconds=n=>Number.isFinite(n)?n.toFixed(1)+' 秒':'∞';
+    const consumption='<dl class="consumption" title="平路估算，气球充气，弹射单独计费">'+
+      '<dt>巡航功耗</dt><dd>'+m.cruiseW.toFixed(1)+' W</dd>'+
+      '<dt>巡航续航</dt><dd>'+seconds(m.cruiseSeconds)+'</dd>'+
+      '<dt>全开功耗</dt><dd>'+m.fullW.toFixed(1)+' W</dd>'+
+      '<dt>满喷续航</dt><dd>'+(m.thrust?seconds(m.boostSeconds):'无推进器')+'</dd></dl>'+
+      (m.highPower?'<small class="caution overload">功耗偏高 · 建议加装电池或精简耗电件</small>':'');
     $('stats').innerHTML='<strong>'+icon('game')+'车辆体检<em>'+b.plan.length+' 件</em></strong>'+
       rows.map(([k,val])=>'<div class="'+(k==='电量'||k==='驱动轮'?'group':'')+'">'+k+'<b>'+val+'</b></div>'+
-        (k==='前后配重'&&m.wheels?distribution:'')).join('')+
+        (k==='前后配重'&&m.wheels?distribution:k==='滑行微充'?consumption:'')).join('')+
       (advice?'<small>'+advice+'</small>':'');
     if(m.col){
       $('stats').insertAdjacentHTML('beforeend','<div class="centers"><b>质心</b><b>气动中心</b></div><small class="diagnosis">'+m.aeroAdvice+'</small>');
@@ -325,6 +338,8 @@ export class UI{
     $('raceLine').firstElementChild.style.transform='scaleX('+Math.min(1,run.player.s/run.length)+')';
     const effects=Object.entries(body.powers).filter(([,t])=>t>run.arena.time)
       .map(([key,t])=>labels[key]+(key==='coins'?'':' '+(t-run.arena.time).toFixed(1)+'s'));
+    if(body.depleted)effects.unshift('断电保护 · '+Math.max(.1,body.recoverySeconds).toFixed(1)+' 秒后恢复动力');
+    $('power').classList.toggle('depleted',body.depleted);
     $('power').hidden=!effects.length;$('power').textContent=effects.join(' · ');
     if(run.trials){
       $('mileage').textContent='海拔 '+Math.round(body.pos.y)+'m / '+trials.peak+' m';
@@ -347,10 +362,10 @@ export class UI{
       $('stageName').textContent=hint?hint+' '+Math.ceil(next.s-body.s)+'m':STAGES[run.checkpoint]||'已通关';
       $('timer').textContent=clockText(run.time);$('faults').textContent=run.faults;
     }
-    const ready=body.springs?(body.cooldown>0?body.cooldown.toFixed(1)+'s':'就绪'):'未装';
+    const ready=!body.springs?'未装':!body.canAffordSpring?'电量不足':body.cooldown>0?body.cooldown.toFixed(1)+'s':'就绪';
     $('ready').textContent='E 弹射 '+ready;
     $('ready').classList.toggle('lit',ready==='就绪');
-    $('launchSpring').disabled=ready!=='就绪';
+    $('launchSpring').disabled=!body.springs||body.cooldown>0;
     const valve=document.querySelector('.valve');
     valve.hidden=!body.lift;valve.textContent=body.float?'G 收气球':'G 放气球';
     $('speed').textContent=Math.round(body.speed*3.6);$('distance').textContent=Math.floor(run.distance)+' 米';
@@ -359,6 +374,8 @@ export class UI{
     const {energy,integrity,worstPart:part}=body;
     const low=energy<=.25,critical=part?.percent<=45||integrity<.6;
     $('fuel').classList.toggle('low',low);
+    $('fuel').classList.toggle('depleted',body.depleted);
+    $('fuel').classList.toggle('charging',body.powerW>0&&!body.depleted);
     $('fuel').classList.toggle('critical',critical);
     $('fuel').classList.toggle('hurt',integrity<1);
     $('energy').firstElementChild.style.transform='scaleX('+energy+')';
@@ -366,7 +383,9 @@ export class UI{
     const percent=Math.round(energy*100),health=Math.floor(100*integrity);
     $('energy').setAttribute('aria-valuenow',percent);
     $('integrity').setAttribute('aria-valuenow',health);
-    $('charge').textContent=body.powers.energy>run.arena.time?'∞':percent+'%';
+    $('charge').textContent=body.infinite?'∞':percent+'%';
+    const watts=Number(body.powerW.toFixed(1));
+    $('watts').textContent=body.depleted?'断电回充中':(watts>0?'+':'')+watts+' W';
     $('health').textContent=health+'%';
     $('capacity').textContent=body.maxEnergy+' Wh · '+body.batteries+' 组';
     $('damage').textContent=!body.fragile?'坚固无损':part?part.name.replace('左纳乌','')+' '+part.percent+'%':

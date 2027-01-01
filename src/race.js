@@ -101,6 +101,7 @@ export class Race{
       const next=(this.trials?trials.gates:gates)[this.checkpoint+1];
       if(this.trials?trials.passed(this.checkpoint,car):passed(next,p)){
         car.cp=++this.checkpoint;car.baseHeight=next.c.y;
+        car.recharge(1);
         this.score+=500;
         emit('checkpoint',this.checkpoint);
         if(this.checkpoint===this.total){
@@ -119,7 +120,7 @@ export class Race{
       const road=section(car.s);
       if(car.lift)car.baseHeight=road.c.y;
       if(car.s>=COINS[0]-4)for(const [i,coin] of this.coins.entries())if(!this.collected.has(i)&&coin.distanceToSquared(p)<(COINS[i]===AIR_RING?3.1**2:5.8)){
-        this.collected.add(i);this.score+=200;emit('ring',coin);
+        this.collected.add(i);this.score+=200;car.recharge(.25);emit('ring',coin);
       }
       if(p.y<road.c.y-28||car.s>CHECKS[this.checkpoint+1]+14){
         car.rb.setEnabled(false);
@@ -132,7 +133,7 @@ export class Race{
       if(s>this.distance&&sampleWorldHeight(p.x,p.z).surface!=='water'){
         this.distance=s;
         for(const g of GATES)if(g>this.checkpoint&&s>=g&&s<g+5&&Math.abs(p.x-roadX(g))<13){
-          car.cp=this.checkpoint=g;this.score+=300;emit('gate',g);
+          car.cp=this.checkpoint=g;car.recharge(1);this.score+=300;emit('gate',g);
         }
       }
     }

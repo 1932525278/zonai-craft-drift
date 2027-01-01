@@ -4,7 +4,7 @@ import {CAR,DEBRIS,interact} from './interactions.js';
 import * as trials from './trials.js';
 import { PARTS,isWheel,moveWheel,exhaust,yaw,Y,thrustOf,restoreFinish,syncFinish } from './parts.js';
 import { Arena,GRAVITY,STEP } from './arena.js';
-import { SUSPENSION,axles,suspension } from './suspension.js';
+import { SUSPENSION,axles,sampleSuspension,suspension } from './suspension.js';
 import { aeroBalance,aeroNode,aerodynamics } from './aero.js';
 import { pads,LOOPS,WALLS,section,progress,CHECKS } from './track.js';
 import { sampleWorldHeight } from './coast.js';
@@ -13,7 +13,7 @@ const V=THREE.Vector3, Q=THREE.Quaternion, R=RAPIER, clamp=THREE.MathUtils.clamp
 const socket=p=>new V(p.x,p.y+(p.type==='balloon' ? 0.475:0),p.z);
 const location=p=>new V(p.x,p.y,p.z);
 const empty=()=>{};
-const ENERGY_PER_NEWTON=.052;
+const IDLE_TICKS=Math.round(.55/STEP),RESTART_LEVEL=.25,RESTART_SECONDS=2;
 const hazards=new Set(['hammer','boulder','arm','sweep','shear','pin']);
 const motion=new WeakMap();
 function velocityAt(state,point){
@@ -23,6 +23,7 @@ function velocityAt(state,point){
 // Blueprint preview uses exactly the centres and masses supplied to Rapier.
 export function measure(plan){
   let mass=0,wheels=0,lift=0,thrust=0,bumpers=0,gyros=0,springs=0,batteries=0,totalHp=0;
+  let wheelW=0,balloons=0;
   const center=new V(),net=new V(),moment=new V(),axle=new V();
   const forward=new V(0,0,-1).applyAxisAngle(Y,yaw(plan.find(p=>p.type==='seat')));
   const right=forward.clone().cross(Y);
@@ -34,14 +35,14 @@ export function measure(plan){
     mass+=spec.mass;center.addScaledVector(socket(p),spec.mass);
     if(isWheel(p)){
       const v=location(p),z=v.dot(forward);
-      wheels++;axle.add(v);tires.push(v.dot(right));
+      wheels++;wheelW+=spec.watts;axle.add(v);tires.push(v.dot(right));
       front=Math.max(front,z);rear=Math.min(rear,z);
     }
     if(p.type==='battery')batteries++;
     if(p.type==='bumper')bumpers++;
     if(p.type==='stabilizer')gyros++;
     if(p.type==='spring')springs++;
-    if(p.type==='balloon')lift+=spec.lift;
+    if(p.type==='balloon'){lift+=spec.lift;balloons++;}
     if(p.type==='thruster'){thrust+=thrustOf(p);net.addScaledVector(exhaust(p),-thrustOf(p));}
   }
   center.divideScalar(mass||1);
@@ -56,13 +57,22 @@ export function measure(plan){
   const weightAdvice=frontWeightRatio>.60?'车头偏重 · 前悬下压':frontWeightRatio<.40?'车尾偏重 · 易翘头':'';
   const maxEnergy=PARTS.seat.capacity+batteries*PARTS.battery.capacity;
   const rechargeRate=PARTS.seat.recharge+batteries*PARTS.battery.recharge;
-  const drainRate=thrust*ENERGY_PER_NEWTON,boostSeconds=drainRate?maxEnergy/drainRate:0;
+  // Level-road estimates include every driven tyre, gyro and inflated bag.
+  // These same rates are recalculated when a part breaks off.
+  const weightFactor=clamp(.65+.35*(mass/30),.75,2.8),aux=.8+.2*weightFactor;
+  const gyroW=gyros*PARTS.stabilizer.watts*aux,balloonW=balloons*PARTS.balloon.watts*aux;
+  const jetW=thrust*PARTS.thruster.wattsPerN*(.75+.25*weightFactor);
+  const springCost=PARTS.spring.cost*Math.sqrt(springs);
+  const cruiseW=wheelW*weightFactor+gyroW+balloonW,fullW=cruiseW+jetW;
+  const cruiseSeconds=cruiseW?maxEnergy/cruiseW:Infinity,boostSeconds=fullW?maxEnergy/fullW:Infinity;
+  const highPower=cruiseSeconds<14||boostSeconds<2.5;
   const offset=center.clone().sub(axle),high=offset.y>.53||Math.max(...tires)-Math.min(...tires)<1;
   const balance=!wheels?'无轮 · 靠喷射移动':!gyros&&high?'易侧翻 · 建议装不倒翁':
     Math.abs(offset.dot(right))>.35?'重心偏'+(offset.dot(right)>0?'右':'左'):weightAdvice||
     (gyros?'陀螺平衡已启用':'重心平衡');
   return {...aeroBalance(plan,center),mass,center,wheels,lift,thrust,bumpers,gyros,springs,balance,net,moment,
-    frontWeightRatio,weightAdvice,loadRating,totalHp,batteries,maxEnergy,rechargeRate,drainRate,boostSeconds};
+    frontWeightRatio,weightAdvice,loadRating,totalHp,batteries,maxEnergy,rechargeRate,weightFactor,
+    gyroW,balloonW,jetW,springCost,cruiseW,fullW,cruiseSeconds,boostSeconds,highPower};
 }
 function cuboid(p){
   const {size,mass}=PARTS[p.type];
@@ -81,6 +91,17 @@ function node(p,index,vehicle){
 export class Vehicle{
   get energy(){return this.maxEnergy?clamp(this.charge/this.maxEnergy,0,1):0;}
   set energy(ratio){this.charge=clamp(ratio,0,1)*this.maxEnergy;}
+  get powered(){return !this.depleted&&this.charge>0;}
+  get recoverySeconds(){return this.depleted?RESTART_SECONDS*(1-this.energy/RESTART_LEVEL):0;}
+  get inflated(){return this.float&&this.powered;}
+  get infinite(){return this.powers.energy>this.arena.time+1e-8;}
+  get canAffordSpring(){return this.infinite||this.powered&&this.charge>=this.springCost;}
+  recharge(fraction){
+    if(!(fraction>0))return;
+    this.charge=Math.min(this.maxEnergy,this.charge+fraction*this.maxEnergy);
+    if(this.depleted)this.powerW=0;
+    this.depleted=false;
+  }
   constructor(plan,arena=new Arena(),cp=0,tune='balanced'){
     this.tune=typeof tune==='string'?SUSPENSION[tune]||SUSPENSION.balanced:tune;
     this.arena=arena;this.world=arena.world;this.plan=plan;
@@ -127,7 +148,8 @@ export class Vehicle{
     if(this.lift>this.mass*GRAVITY&&this.arena.map==='parkour'&&[...LOOPS,...WALLS].some(l=>l.s>this.s&&l.s-this.s<165))this.float=false;
     this.target.copy(Y).applyQuaternion(this.q);this.lastTarget.copy(this.target);
     this.wind=new V();this.powers={};this.shield=false;this.repel=new WeakMap();
-    this.steer=0;this.energy=1;this.cooling=false;this.cooldown=0;this.springHeld=false;
+    this.steer=0;this.energy=1;this.depleted=false;this.powerW=this.idleTicks=0;
+    this.cooldown=0;this.springHeld=false;
     this.grounded=this.boost=this.drifting=false;this.air=0;this.jumpStart=null;
     this.padTime=0;this.lastPad=null;this.contacts=0;this.lean=0;this.leanAngle=this.weightShift=0;
     this.nextWarning=0;
@@ -176,7 +198,7 @@ export class Vehicle{
     for(const n of this.nodes)n.world.copy(n.base).applyQuaternion(q).add(this.origin);
   }
   stabilize(pitch=0,throttle=0,boost=false){
-    if(!this.gyros&&!this.moto)return;
+    if(!this.powered||!this.gyros&&!this.moto)return;
     const {target,lastTarget,up,omega}=this;
     lastTarget.copy(target);
     if(this.moto){
@@ -283,32 +305,68 @@ export class Vehicle{
   step(input={},emit=empty){
     simulate(this.arena,[{car:this,input,emit}]);
   }
+  cutPower(emit){
+    this.charge=0;this.boost=false;this.idleTicks=0;
+    if(!this.depleted){this.depleted=true;emit('depleted');}
+  }
+  // Reserve the spring impulse first. Continuous loads then share whatever
+  // fraction of this tick the pack can deliver. Brakes are mechanical.
+  supply(throttle,wheelW){
+    if(this.depleted){
+      this.powerW=this.maxEnergy*RESTART_LEVEL/RESTART_SECONDS;
+      return 0;
+    }
+    this.idleTicks=throttle||this.boost?0:this.idleTicks+1;
+    if(this.infinite){this.powerW=0;return 1;}
+    // Unequal axle loads can leave a parked chassis pitched a few degrees
+    // on a level road. Do not bill ordinary static suspension sag as tilt.
+    const level=this.contacts>=2&&this.surface.y>.9998;
+    const working=throttle||this.boost||this.speed>.1||this.omega.lengthSq()>.0025||this.up.y<(level?.995:.9998);
+    const load=wheelW+(this.boost?this.jetW:0)+(working?this.gyroW:0)+(this.inflated?this.balloonW:0);
+    const net=(this.idleTicks>IDLE_TICKS?this.rechargeRate:0)-load;
+    this.powerW=clamp(net,-this.charge/STEP,(this.maxEnergy-this.charge)/STEP);
+    return net<0?this.powerW/net:1;
+  }
+  settlePower(emit){
+    this.charge=clamp(this.charge+this.powerW*STEP,0,this.maxEnergy);
+    if(this.depleted){
+      const target=this.maxEnergy*RESTART_LEVEL;
+      if(this.charge>=target-1e-8){
+        this.charge=target;this.depleted=false;emit('restored');
+      }
+    }else if(this.charge<1e-8)this.cutPower(emit);
+  }
   prepare(input={},emit=empty){
     const {rb,arena,vel,up,forward,pos}=this;
-    const {turn=0,throttle=0}=input;
+    const {turn=0}=input,throttle=Math.abs(input.throttle)>.05?input.throttle:0;
     rb.resetForces(false);rb.resetTorques(false);
     this.cooldown=Math.max(0,this.cooldown-STEP);this.padTime-=STEP;
     this.steer+=(turn-this.steer)*(1-Math.exp(-STEP*10));
     if(this.lift&&typeof input.float==='boolean')this.float=input.float;
     interact(this,emit);
-    const infinite=this.powers.energy>arena.time;
-    this.boost=!!(input.boost&&this.thrust&&(infinite||!this.cooling&&this.charge>0));
-    // A partial last tick may only deliver the impulse paid for by the pack.
-    const power=infinite?1:this.boost?Math.min(1,this.charge/(STEP*this.drainRate)):0;
-    this.charge=infinite?this.maxEnergy:clamp(this.charge+STEP*(this.boost?-this.drainRate:
-      this.rechargeRate*(input.recharge??1)),0,this.maxEnergy);
-    if(!this.energy)this.cooling=true;
-    if(this.energy>.24||!input.boost)this.cooling=false;
+    if(this.infinite)this.recharge(1);
+    else if(this.charge<=0)this.cutPower(emit);
+    const trigger=input.spring&&!this.springHeld&&this.springs;
+    const launch=trigger&&this.canAffordSpring&&!this.cooldown;
+    if(trigger&&!this.canAffordSpring)emit('low_energy');
+    if(launch&&!this.infinite){
+      this.charge-=this.springCost;
+      this.idleTicks=0;
+    }
+    this.springHeld=!!input.spring;
+    this.boost=!!(input.boost&&this.thrust&&this.powered);
     this.drifting=!!(input.drift&&this.grounded&&this.speed>4&&this.wheels);
     this.contacts=0;this.surface.setScalar(0);this.grip=1;
     if(arena.map==='coast'){
       const surface=sampleWorldHeight(pos.x,pos.z).surface;
       this.grip=surface==='sand' ? 0.56:surface==='grass' ? 0.76:1;
     }
-    suspension(this,throttle);
+    const wheelW=sampleSuspension(this,throttle);
+    const power=this.supply(throttle,wheelW);
+    suspension(this,throttle,power);
     // Rival draft is a forward force at the centre of mass. No change to
     // tyre grip, suspension, air control or the player's thrust curve.
-    if(input.draft>0&&this.contacts){
+    if(input.draft>0&&this.contacts&&this.powered){
       const along=forward.clone().projectOnPlane(this.surface).normalize();
       rb.addForce(along.multiplyScalar(this.mass*input.draft),true);
     }
@@ -322,13 +380,13 @@ export class Vehicle{
         const tip=n.world.clone().addScaledVector(axis,n.p.pitch===2 ? 0.38:.49);
         rb.addForceAtPoint(axis.multiplyScalar(-thrustOf(n.p)*power),tip,true);
       }
-      if(n.p.type==='balloon'&&this.float){
+      if(n.p.type==='balloon'&&this.inflated){
         const top=n.world.clone().addScaledVector(up,1.15),v=rb.velocityAtPoint(top);
         const lift=PARTS.balloon.lift*clamp((this.baseHeight+29-pos.y)/7,0,1);
-        rb.addForceAtPoint(new V(-v.x*.43,lift-v.y*5.25,-v.z*.43),top,true);
+        rb.addForceAtPoint(new V(-v.x*.43,lift-v.y*5.25,-v.z*.43).multiplyScalar(power),top,true);
       }
     }
-    if(this.lift&&this.float&&!this.contacts){
+    if(this.lift&&this.inflated&&!this.contacts){
       const yawForce=-this.steer*(this.boost?7:3)-this.omega.dot(up)*2.4;
       rb.addTorque(up.clone().multiplyScalar(yawForce*this.mass),true);
     }
@@ -338,7 +396,7 @@ export class Vehicle{
       const airPitch=THREE.MathUtils.clamp(input.pitch*10.5-pitchRate*2.4,-14,14);
       rb.addTorque(this.right.clone().multiplyScalar(airPitch*this.mass),true);
     }
-    if(input.spring&&!this.springHeld&&this.springs&&!this.cooldown){
+    if(launch){
       for(const n of this.nodes)if(n.p.type==='spring'){
         const power=(this.contacts||this.grounded?16.4:5.2)*Math.min(45,this.mass)/Math.sqrt(this.springs);
         // Distribute a grounded bike's spring launch through the chassis.
@@ -348,7 +406,7 @@ export class Vehicle{
       }
       this.cooldown=1.8;emit('spring');
     }
-    this.springHeld=!!input.spring;
+    this.settlePower(emit);
     if(this.contacts&&arena.map==='parkour'){
       let current=null;
       for(const pad of pads){
@@ -365,7 +423,7 @@ export class Vehicle{
             this.float=false;emit('reef');
           }
           rb.applyImpulse(dir.multiplyScalar(Math.max(0,pad.speed-speed)*this.mass),true);
-          this.padTime=.55;emit('pad',pad.s);
+          this.padTime=.55;this.recharge(.15);emit('pad',pad.s);
         }
         break;
       }
@@ -505,10 +563,10 @@ export class Vehicle{
       }
       if(a.rider){a.rider.rotation.z=-this.steer*.215;a.rider.rotation.x=-this.lean+this.weightShift*.42;a.rider.position.z=this.weightShift*.18;}
       if(a.bag){
-        a.bag.material.color.setHex(this.float?0xffffff:0x738a98);
-        a.bag.scale.y=this.float?1.19:.62;
+        a.bag.material.color.setHex(this.inflated?0xffffff:0x738a98);
+        a.bag.scale.y=this.inflated?1.19:.62;
       }
-      if(a.rotor)a.rotor.rotation.y+=dt*(7+this.speed*.18);
+      if(a.rotor&&this.powered)a.rotor.rotation.y+=dt*(7+this.speed*.18);
       if(a.piston){
         const t=1.8-this.cooldown,k=clamp(Math.min(t/.045,(1.2-t)/1.155),0,1);
         a.piston.scale.y=1+1.07*k;a.coil.material.emissive.setRGB(0,k*.6,k*.32);

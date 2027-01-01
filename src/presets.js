@@ -6,7 +6,7 @@ const spine=[-1,0,1].map(z=>part('frame',0,0,z));
 const poweredSpine=[spine[0],part('battery',0,0,0),spine[2]];
 export const PRESETS = [
   {name:'全能稳健越野车',parts:[
-    part('spring',0,0,-1),spine[1],spine[2],...row('frame',[-1,1],0),seat,gyro,...wheels(1,1),
+    part('spring',0,0,-1),poweredSpine[1],spine[2],...row('frame',[-1,1],0),seat,gyro,...wheels(1,1),
     ...row('bumper',[-1,0,1],-2),...row('thruster',[-1,1],2)
   ]},
   {name:'大回环极速火箭车',parts:[
@@ -19,7 +19,7 @@ export const PRESETS = [
     part('spring',0,1,-1),...row('thruster',[-1,1],1)
   ]},
   {name:'左纳乌飞天逃课艇',parts:[
-    ...spine,seat,gyro,part('wheel',0,0,2),...row('wheel',[-1,1],-1),
+    ...poweredSpine,seat,gyro,part('wheel',0,0,2),...row('wheel',[-1,1],-1),
     ...row('thruster',[-1,1],1),...[-1,1].flatMap(z=>row('balloon',[-1,1],z,1))
   ]},
   {name:'左纳乌滑翔战机车',parts:[

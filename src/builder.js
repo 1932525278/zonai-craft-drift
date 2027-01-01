@@ -220,7 +220,7 @@ export class Builder{
     }else{
       if(act==='part'){
         this.type=value;this.tool='place';
-        if(value==='battery')this.notify('电池 +140 Wh · 4.4 kg');
+        if(value==='battery')this.notify('电池 +'+PARTS.battery.capacity+' Wh · '+PARTS.battery.mass+' kg');
       }
       if(act==='delete'||act==='place')this.tool=act;
       if(act==='left'||act==='right'){

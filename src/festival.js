@@ -170,8 +170,59 @@ function bricks(parent,def){
     pieces.instanceMatrix.needsUpdate=true;
   };
 }
+// Share the cut crystal, gilded ribs and light rings across all three roads.
+let cellModel;
+function cell(parent,{s}){
+  if(!cellModel){
+    cellModel=new T.Group();
+    const jewel=new T.Group(),cut=batch(),trim=batch();
+    cellModel.add(jewel);
+    const edge=i=>[.64*Math.sin(i*PI/3),0,.64*Math.cos(i*PI/3)];
+    for(let i=0;i<6;i++){
+      const a=edge(i),b=edge(i+1),[x,,z]=a;
+      for(const sign of [-1,1]){
+        const tip=[0,sign*1.08,0],face=i%2?0x03cc8f:0x007548;
+        if(sign>0)cut.quad(face,a,b,tip,b);
+        else cut.quad(i%2?0x00896b:0x00c679,b,a,tip,a);
+        trim.cyl(gold,x/2,sign*.54,z/2,.036,1.255,.036,6,
+          Math.atan2(-sign*z,1.08),0,Math.atan2(sign*x,Math.hypot(1.08,z)));
+      }
+      trim.ball(ivory,x,0,z,.082,.125,.082);
+      trim.box(gold,(x+b[0])/2,0,(z+b[2])/2,.65,.065,.055,0,(i+.5)*PI/3);
+    }
+    for(const sign of [-1,1]){
+      trim.ball(gold,0,sign*1.03,0,.115,.19,.115);
+      trim.ball(aqua,0,sign*1.26,0,.046,.072,.046);
+    }
+    cut.mesh(jewel,{metalness:.38,roughness:.12,emissive:0x009c54,emissiveIntensity:.48});
+    trim.mesh(jewel,{metalness:.62,roughness:.2,emissive:0x995400,emissiveIntensity:.64});
+    const orbit=hoop(cellModel,1.08,.036,0x00d7c8,0x00ffec);
+    orbit.material.emissiveIntensity=1.4;
+    const glow=hoop(orbit,1.08,.108,aqua);
+    Object.assign(glow.material,{transparent:true,opacity:.24,depthWrite:false,blending:T.AdditiveBlending});
+    const sparks=batch();
+    for(let i=0;i<12;i++){
+      const a=i*PI/6;
+      sparks.box(i%3?aqua:gold,1.22*Math.sin(a),1.22*Math.cos(a),0,.05,i%3?.086:.19,.05,0,0,-a);
+    }
+    sparks.mesh(orbit,{emissive:0x58ffdc,emissiveIntensity:.85});
+    const pool=hoop(cellModel,.72,.025,aqua);pool.rotation.x=H;pool.position.y=.055;
+    cellModel.traverse(o=>{o.castShadow=o.receiveShadow=false;});
+  }
+  const group=cellModel.clone(),[jewel,orbit,pool]=group.children;
+  parent.add(group);
+  return (o,t)=>{
+    group.visible=t+1e-8>=o.until;
+    if(!group.visible)return;
+    const phase=t*2.5+s;
+    jewel.position.y=orbit.position.y=1.62+.17*Math.sin(phase);
+    jewel.rotation.y=phase*.78;
+    orbit.rotation.set(H+.36*Math.sin(phase*.8),.32*Math.cos(phase*.8),phase*.72);
+    pool.scale.setScalar(1+.18*Math.sin(phase));
+  };
+}
 export function festival(parent,map){
-  const make={item,bounce:mushroom,fan,nitro,brick:bricks};
+  const make={item,bounce:mushroom,fan,nitro,brick:bricks,cell};
   const groups=layout(map).map(m=>{
     const g=new T.Group();parent.add(g);g.name=m.kind+' '+m.s;
     g.position.copy(m.p);g.quaternion.copy(m.q);

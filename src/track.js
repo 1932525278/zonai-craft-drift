@@ -1,4 +1,4 @@
-import {BEAMS,BRIDGES,RIPPLES,RAMPS,LANES,roadWidth,WIDTHS} from './obstacles.js';
+import {BEAMS,BRIDGES,RIPPLES,RAMPS,LANES,roadWidth,WIDTHS,EXTRAS as obstacles} from './obstacles.js';
 export * from './obstacles.js';
 // s is the centreline station in metres. Geometry, gates, AI and Rapier use
 // the same moving frame. Never infer race progress from a single world axis.
@@ -8,6 +8,11 @@ const smooth=t=>.5-.5*cos(PI*clamp(t,0,1));
 export const CHECKS=[0,392,806,1240,1750,2150,2580,3000,3390,3800,4280,4690,5140,5520,
   5840,6240,6610,7020,7420,7780,8210,8660,9110,9510,9870,10300,10720,11200];
 export const LENGTH=CHECKS.at(-1),TOTAL=CHECKS.length-1,CHUNK=500;
+// One supply per leg. Stay off launch strips, gaps and moving obstacles.
+export const EXTRAS=[...obstacles,...[
+  212,472,1002,1440,1880,2170,2740,3020,3580,3840,4300,4840,5258,5675,
+  5980,6450,6810,7350,7578,7800,8232,8720,9120,9720,10010,10362,10862
+].map(s=>['cell',s,0])];
 export const ZONES=['云海起航','双壁飞檐','彩虹天堑','云端秋名山','摩天双环','巅峰决战'];
 export const zone=s=>[1800,3800,5800,7800,9800,Infinity].findIndex(end=>s<end);
 export const STAGES=['云海断崖','飞跃折线','波浪搓板','风锤长桥','双轴断桥','东风飞檐','剪刀谷地',

@@ -2,25 +2,32 @@ import R from '../vendor/rapier.mjs';
 import {Vector3 as V,Matrix4,Quaternion,MathUtils} from '../vendor/three.module.min.js';
 import {section,EXTRAS,widthAt} from './track.js';
 import * as trials from './trials.js';
+import {roadX,roadYaw,sampleWorldHeight} from './coast.js';
 
 const {clamp}=MathUtils;
 export const rewards=['shield','energy','turbo','coins'];
-export const labels={shield:'无敌护盾',energy:'无限喷射',turbo:'超频加速',coins:'金币雨 +500'};
+export const labels={shield:'无敌护盾',energy:'无限电量',turbo:'超频加速',coins:'金币雨 +500'};
 export const CAR=0x0001fffd,PROTECTED=0x0001fff8,DEBRIS=0x00020002,MACHINE=0x0004ffff;
+const coastCells=[65,165,255,385,460,620,740,880].map(s=>['cell',s,0]);
+function coastRow(s){
+  const x=roadX(s),yaw=roadYaw(s);
+  return {c:new V(x,sampleWorldHeight(x,-s).height,-s),r:new V(Math.cos(yaw),0,-Math.sin(yaw))};
+}
 export function layout(map){
-  const tower=map==='trials';
-  return (tower?trials.extras:EXTRAS).map(([kind,s,x])=>{
-    const road=tower?trials.section:section,{c,r}=road(s);
+  const tower=map==='trials',coast=map==='coast';
+  const road=coast?coastRow:tower?trials.section:section;
+  return (coast?coastCells:tower?trials.extras:EXTRAS).map(([kind,s,x])=>{
+    const {c,r}=road(s);
     const f=road(s+.1).c.sub(road(s-.1).c).projectOnPlane(r).normalize(),u=r.clone().cross(f);
     const q=new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(r,u,f.clone().negate()));
-    const w=tower?trials.width(s):widthAt(s);
+    const w=coast?17:tower?trials.width(s):widthAt(s);
     const side=kind==='fan'?x:0;
     const p=c.clone().addScaledVector(r,side?side*(w/2+2):x);
     return {kind,s,p,q,r,u,f,w,side,until:0,hit:-Infinity,blocks:[],cool:new WeakMap()};
   });
 }
 export function installExtras(arena){
-  arena.extras=arena.map==='coast'?[]:layout(arena.map);
+  arena.extras=layout(arena.map);
   for(const o of arena.extras)if(o.kind==='brick'){
     const col=arena.world.createCollider(R.ColliderDesc.cuboid(2.34,1.35,.49)
       .setTranslation(...o.p.clone().addScaledVector(o.u,1.35).toArray()).setRotation(o.q)
@@ -64,9 +71,9 @@ function impulse(c,direction,amount){
   c.rb.applyImpulse(direction.clone().multiplyScalar(c.mass*amount),true);
 }
 function power(car,type,now,emit){
-  const duration={shield:4.5,energy:4,turbo:3.5,coins:1.6}[type];
+  const duration={shield:4.5,energy:5,turbo:3.5,coins:1.6}[type];
   car.powers[type]=now+duration;
-  if(type==='energy'){car.charge=car.maxEnergy;car.cooling=false;}
+  if(type==='energy')car.recharge(1);
   if(type==='turbo'){impulse(car,car.forward,13);car.padTime=.65;}
   emit('item',type);
 }
@@ -106,7 +113,8 @@ export function interact(car,emit){
   const {arena,vel,pos}=car,now=arena.time;
   car.wind.setScalar(0);
   for(const o of arena.extras||[]){
-    if(!o.active||o.until>now||o.col&&!o.col.isEnabled())continue;
+    // Accumulating 1/120 s can land a few picoseconds short of a respawn.
+    if(!o.active||o.until>now+1e-8||o.col&&!o.col.isEnabled())continue;
     if(pos.distanceToSquared(o.p)>(o.kind==='fan'?1400:100))continue;
     const delta=pos.clone().sub(o.p),x=delta.dot(o.r),z=delta.dot(o.f),y=delta.dot(o.u);
     const v=vel.dot(o.f);
@@ -117,10 +125,12 @@ export function interact(car,emit){
       car.wind.addScaledVector(o.r,-o.side*strength).addScaledVector(o.u,strength*.09);
     }else if(o.kind==='brick'){
       if((Math.abs(v)>8||car.powers.shield>now)&&touches(car,o))smash(arena,o,car,emit);
-    }else if(o.kind==='item'){
+    }else if(o.kind==='item'||o.kind==='cell'){
       if(Math.abs(x)<1.75&&Math.abs(z)<1.65&&y>-.35&&y<3.4){
         o.until=now+20;o.hit=now;
-        power(car,rewards[Math.floor((arena.random??Math.random)()*4)],now,emit);
+        if(o.kind==='cell'){
+          car.recharge(.45);emit('cell',o.p);
+        }else power(car,rewards[Math.floor((arena.random??Math.random)()*4)],now,emit);
       }
     }else if((o.cool.get(car)??0)<=now){
       if(o.kind==='bounce'){
@@ -131,7 +141,7 @@ export function interact(car,emit){
       }else{
         if(Math.abs(x)>3.45||Math.abs(z)>.75||y<-.3||y>6.6||v<=0)continue;
         impulse(car,o.f,Math.max(13,(arena.map==='trials'?29:51)-v));
-        car.padTime=.7;emit('nitro',o.p);
+        car.padTime=.7;car.recharge(.15);emit('nitro',o.p);
       }
       o.hit=now;o.cool.set(car,now+1.2);
     }

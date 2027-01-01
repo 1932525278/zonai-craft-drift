@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {Race} from '../src/race.js';
 import {PRESETS} from '../src/presets.js';
-import {STEP} from '../src/physics.js';
+import {STEP,simulate} from '../src/physics.js';
 import {climb} from '../src/climber.js';
 import * as tower from '../src/trials.js';
 
@@ -68,7 +68,7 @@ for(let k=0;k<tower.TOTAL;k++){
 console.log('14/14 independent practice launches');
 const race=new Race(bike,'trials',true,'balanced',false,1324);
 const cp=[],events={},car=race.car;
-let high=0,maxTilt=0,steering=0,gradeTicks=0;
+let high=0,maxTilt=0,steering=0,gradeTicks=0,minEnergy=1;
 try{
   for(let i=0;i<240/STEP&&!race.finished;i++){
     const input=climb(car);
@@ -78,16 +78,20 @@ try{
       assert.notEqual(type,'invalid');
       events[type]=(events[type]||0)+1;
       if(type==='checkpoint'){
+        assert.equal(car.energy,1);
         cp.push(d);
         console.log('CP',d,tower.STAGES[d],race.time.toFixed(2)+'s',car.pos.y.toFixed(2)+'m',car.contacts,'tyres');
       }
     });
+    assert.ok(!car.depleted);
+    minEnergy=Math.min(minEnergy,car.energy);
     high=Math.max(high,car.pos.y);
     maxTilt=Math.max(maxTilt,Math.abs(car.right.y));
     if(car.s>1398&&car.s<1439&&car.contacts)gradeTicks++;
   }
   console.log('pure input',JSON.stringify({seconds:+race.time.toFixed(3),faults:race.faults,events,
-    summit:car.pos.y,high,maxTilt,steering,gradeTicks,score:race.score,attached:car.nodes.length}));
+    summit:car.pos.y,high,maxTilt,steering,gradeTicks,score:race.score,attached:car.nodes.length,minPct:+(100*minEnergy).toFixed(2)}));
+  assert.ok(!events.depleted&&events.cell>=7);
   assert.deepEqual(cp,tower.CHECKS.slice(1).map((_,i)=>i+1));
   assert.ok(car.pos.y>=340&&race.finished&&race.faults===0&&events.smash===3&&events.bounce===6&&
     events.finish===1&&!events.break&&gradeTicks>30&&steering>300);
@@ -112,9 +116,19 @@ try{
 
 const escort=new Race(bike,'trials',true,'balanced',true,1324);
 try{
+  escort.onRivalEvent=(_,type)=>assert.notEqual(type,'depleted');
   for(let tick=0;tick<24000&&!escort.finished;tick++)escort.tick(climb(escort.car));
   assert.ok(escort.finished&&escort.bots.every(bot=>bot.cp>=12&&Number.isFinite(bot.s)));
   console.log('two-rival finish, CP / rescues / station',escort.bots.map(b=>[b.cp,b.restarts,Math.round(b.s)]));
+  // The results screen freezes the race. Continue the remaining riders only.
+  for(let i=0;i<60/STEP&&escort.bots.some(b=>b.time==null);i++){
+    const drivers=[];escort.time+=STEP;
+    for(const b of escort.bots)b.before(escort,drivers);
+    simulate(escort.arena,drivers);
+    for(const b of escort.bots)b.after(escort);
+  }
+  assert.ok(escort.bots.every(b=>b.cp===14&&b.time!=null&&b.car.energy===1));
+  console.log('riders CP / seconds / altitude / rescues',escort.bots.map(b=>[b.cp,+b.time.toFixed(3),+b.pos.y.toFixed(2),b.restarts]));
 }finally{escort.free();}
 
 // The other five garage builds use the same steering and pace controller.
@@ -127,12 +141,13 @@ function equipment(c){
     input.spring=[1226,1266].some(x=>s>x-14&&s<x-11);
     if(input.spring||c.air>.05)input.boost=c.speed<22;
   }
-  if(c.lift)input.float=s>=1210&&s<1226||s>=1250&&s<1266||s>=1924&&s<1939;
-  // Use the lift for the rocket and the sliding bridge for the glider.
-  // The truck has enough clearance to drive across both without jumping.
+  if(c.lift)input.float=s>1101&&s<1124||s>=1210&&s<1226||s>=1250&&s<1266||s>=1924&&s<1939;
+  // The extra central pack changes the truck's arrival at the lift. Jump
+  // both platforms and use a short burst on the steeper second approach.
   if(!c.narrow&&s>=1050&&s<1200){
-    const jump=c.wings?s<1084:c.batteries>0&&s>1084;
-    input.spring=input.spring&&jump;
+    if(c.wings)input.spring=input.spring&&s<1084;
+    else if(c.bumpers)input.boost=s>=1100&&s<1115;
+    else input.spring=input.spring&&s>1084;
   }
   if(c.wings&&(s>450&&s<600||s>=1500&&s<1642||s>2020)){
     input.spring=tower.fungi.some(x=>s>x&&s<x+1);
@@ -144,15 +159,16 @@ function equipment(c){
 for(const {name,parts} of PRESETS.slice(0,5)){
   const test=new Race(parts,'trials',true,'balanced',false,1324);
   try{
-    const gates=[];
+    const gates=[];let min=1;
     for(let tick=0;tick<240/STEP&&!test.finished&&!test.faults;tick++){
       test.tick(equipment(test.car),(t,d)=>{
-        if(t==='checkpoint')gates.push(d);
-        assert.ok(!['break','battery_break','invalid'].includes(t),name+' '+t);
+        if(t==='checkpoint'){gates.push(d);assert.equal(test.car.energy,1);}
+        assert.ok(!['break','battery_break','invalid','depleted'].includes(t),name+' '+t);
       });
+      min=Math.min(min,test.car.energy);
     }
     assert.ok(test.finished&&test.faults===0&&test.car.pos.y>=340,name+' stopped at '+test.car.s);
     assert.deepEqual(gates,cp);
-    console.log(name,gates.length+'/14, faults',test.faults,test.time.toFixed(3)+'s',test.car.pos.y.toFixed(2)+'m');
+    console.log(name,gates.length+'/14, faults',test.faults,test.time.toFixed(3)+'s',test.car.pos.y.toFixed(2)+'m, min',(min*100).toFixed(2)+'%');
   }finally{test.free();}
 }

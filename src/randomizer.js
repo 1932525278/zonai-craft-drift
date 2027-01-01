@@ -31,6 +31,7 @@ export function roadworthy(plan){
   if(wheels.length===2&&wheels.some(p=>p.x!==0))return false;
   if(!jets.length||jets.length>4||!symmetric(jets)||jets.some(p=>p.pitch||p.rot||p.z<=seat.z))return false;
   const m=measure(plan);
+  if(m.highPower)return false;
   if(m.frontWeightRatio<.23||m.frontWeightRatio>.77)return false;
   if(-m.net.z<.48*m.mass*GRAVITY||Math.abs(m.moment.y)>=25||m.lift>=.72*m.mass*GRAVITY)return false;
   const top=plan.some(p=>p.y>=2);
@@ -57,12 +58,7 @@ function skeleton(type,rnd){
   const rocket=type===1,stunt=type===2,plane=type===3,tower=type===4,boat=type===5;
   const front=rocket||plane||coin()?2:1,rear=rocket||coin()?2:1;
   const w=rocket||plane||type===0?2:coin()?2:1;
-  const powered=rocket||tower||type===0||plane&&coin();
-  const twin=powered&&!plane&&coin();
-  for(let z=-front;z<=rear;z++){
-    const battery=powered&&(twin?Math.abs(z)===1:z===0);
-    put(battery?'battery':'frame',0,0,z);
-  }
+  for(let z=-front;z<=rear;z++)put('frame',0,0,z);
   put('seat',0,1,0);put('stabilizer',0,1,1);
   if(stunt){
     if(coin()){
@@ -127,6 +123,11 @@ export function randomCar(seed=Math.floor(Math.random()*2**32),type){
   // deterministic last candidate independent of the random stream.
   for(let i=0;i<=96;i++){
     const parts=skeleton(type,i===96?()=>0:rnd);
+    // Size the pack after all optional wheels, heaters and jets are known.
+    // Replace the spine under the seat or its two neighbours symmetrically.
+    const count=type=>parts.filter(p=>p.type===type).length;
+    const twin=type===4||parts.filter(isWheel).length>=6||count('thruster')>=3||count('balloon')>=2;
+    for(const p of parts)if(p.type==='frame'&&!p.x&&!p.y&&Math.abs(p.z)===(twin?1:0))p.type='battery';
     if(!roadworthy(parts))continue;
     if(type===3){
       const {center,col,wings}=measure(parts);

@@ -26,7 +26,8 @@ moveWheel(wheel,.04,2,-.1,2);
 assert.ok(extended-wheel.rod.scale.y>.5&&wheel.crown.rotation.y===-.1&&wheel.arms.length===2);
 console.log('wheel bounds',bounds.toArray().map(round),'fork m',extended,round(wheel.rod.scale.y));
 disposeTree(model);
-for(const map of ['parkour','trials'])assert.equal(new Set(layout(map).map(o=>o.kind)).size,5);
+for(const map of ['parkour','trials'])assert.deepEqual(new Set(layout(map).map(o=>o.kind)),
+  new Set(['bounce','brick','cell','fan','item','nitro']));
 
 // A level instrumented test pad, production driver/tyres/airflow and solver.
 // Only the fixture positions and random reward draw are controlled.
@@ -140,7 +141,7 @@ for(const [i,type] of rewards.entries()){
   for(let j=0;j<350&&!event;j++)c.step({throttle:1,boost:true},(t,d)=>{if(t==='item'){event=d;hits++;}});
   assert.equal(event,type);
   const duration=c.powers[type]-a.time;
-  assert.ok(Math.abs(duration-[4.5,4,3.5,1.6][i])<1e-6);
+  assert.ok(Math.abs(duration-[4.5,5,3.5,1.6][i])<1e-6);
   console.log(type,'seconds',round(duration),'km/h',round(c.speed*3.6),'energy',round(c.energy));
   if(i===0){
     assert.ok(c.shield);
@@ -163,12 +164,24 @@ for(const [i,type] of rewards.entries()){
     assert.ok(!c.shield);
   }
   if(i===1){
-    for(let j=0;j<470;j++)c.step({boost:true});
+    for(let j=0;j<599;j++)c.step({boost:true});
     assert.ok(c.energy===1&&c.boost);
-    for(let j=0;j<25;j++)c.step({boost:true});
+    c.step({boost:true});
     assert.ok(c.energy<1);
   }
   if(i===2)assert.ok(c.speed-c.incoming.length()>12);
+  assert.equal(hits,1);a.free();
+}
+{
+  const a=bench('cell'),c=new Vehicle(car,a);
+  c.energy=.3;
+  let hits=0;
+  for(let i=0;i<360;i++)c.step({throttle:1},t=>{
+    if(t==='cell'){
+      hits++;assert.ok(c.energy>.65&&c.energy<=.75);
+      assert.equal(a.extras[0].until,a.time+20);
+    }
+  });
   assert.equal(hits,1);a.free();
 }
 // Score and refresh through Race.tick and an actual CP0 pickup.

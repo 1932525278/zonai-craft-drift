@@ -28,9 +28,9 @@ export function pacing(bot,race){
     +5*Math.sin(race.time*.36+id*2);
   const excess=lead-slotOffset;
   const fade=park ? .35+.65*clamp((LENGTH-Math.max(player.s,s))/420,0,1):1;
-  const chase=(park?Math.max(mix(-lead,24,90),mix(-excess,0,80)*.88)
+  const chase=(park?Math.max(mix(-lead,18,72),mix(-excess,0,68)*.88)
     :Math.max(mix(-lead,30,135),mix(-excess,0,105)*.85))*fade;
-  const wait=park?Math.max(mix(lead,32,102),mix(excess,10,104)*.84)
+  const wait=park?Math.max(mix(lead,28,90),mix(excess,10,92)*.84)
     :Math.max(mix(lead,40,123),mix(excess,12,132)*.82);
   const base=park?pace:29;
   const stunt=park&&special(s);
@@ -273,11 +273,19 @@ export function pilot(bot){
   }
   const sprint=park&&s>=9900&&s<10244;
   const delta=speed-c.speed,hard=p.stunt||sprint;
-  // The launch strips supply the speed for the four linked gates.
-  // A leader coasts between them, resuming normal braking after the last.
-  const throttle=sprint&&p.lead>45?0:hard||delta>1?1:delta< -3?-1:0;
+  // Save enough for wheel drive to the next full charge and one jump.
+  // At a low reserve, coast on clear straights without braking for fuel
+  // on the run-up to a gap, wall or loop.
+  const next=park?CHECKS[c.cp+1]:race?.coastGates.find(g=>g>s)??COAST_FINISH;
+  const eta=Math.max(0,(next??s)-s)/clamp(c.speed,20,36);
+  const reserve=Math.max(c.maxEnergy*.2,c.springCost+c.cruiseW*(eta+1));
+  const coast=!hard&&!c.infinite&&c.energy<.18&&(c.speed>14||c.energy<.09)&&delta>=-3;
+  // Hard braking just off a launch strip saturates the lone rear contact
+  // on trikes. Let it retain lateral grip until the initial surge settles.
+  const preserveGrip=c.wheels===3&&c.padTime>0&&delta<0&&!hard;
+  const throttle=coast||preserveGrip||sprint&&p.lead>45?0:hard||delta>1?1:delta< -3?-1:0;
   const clear=!hard&&Math.abs(turn)<(small ? .26 : .42)&&c.grounded&&(!park||s>225);
-  const boost=!!(clear&&p.wait<.12&&!(p.lead>45)&&delta>1.8-p.chase*1.6);
+  const boost=!!(clear&&!coast&&(c.infinite||c.charge>reserve)&&p.wait<.12&&!(p.lead>45)&&delta>1.8-p.chase*1.6);
   const assist=clear&&p.chase>0&&speed>36&&delta>0?p.chase*Math.min(8,delta*2):0;
   let pitch;
   if(!c.grounded&&c.air>.075){
@@ -285,26 +293,28 @@ export function pilot(bot){
     if(c.wings){
       // Land early enough to touch the second set of launch pads.
       const doubleJump=park&&s>7510&&s<7640;
-      // A four-wing build can otherwise overfly the top of the finish gate.
-      const flare=park&&s>10985&&c.wings>=4;
+      // Even two wings can overfly the top of the finish gate at pad speed.
+      const flare=park&&s>10985;
       const trim=doubleJump||park&&s<10800 ? .77 : park ? .21 : .13;
       pitch=flare&&(s<11076||c.pos.y-section(s).c.y>14) ? -.94 : clamp(-c.forward.y*.9-c.omega.dot(c.right)*.16-trim,-.82,.45);
     }
   }
-  const spring=!!(bot.plan.spring&&c.springs&&c.grounded&&!c.cooldown&&c.speed>16);
+  const spring=!!(bot.plan.spring&&c.springs&&c.canAffordSpring&&c.grounded&&!c.cooldown&&c.speed>16);
   // A brief rear-tyre release as the front axle turns in. Keep both
   // tyres planted on narrow builds and end the slide before countersteer.
   const drift=!!(race&&park&&!small&&s>5800&&s<6568&&c.grounded&&c.speed>23&&
     Math.abs(turn)>.27&&Math.abs(c.omega.dot(c.up))<.24&&Math.abs(headingAt(s+28)-headingAt(s))>.36);
+  // Keep the V6 pacing diagnostic. Vehicle.supply ignores this legacy hint:
+  // every driver has the same idle delay and per-pack recovery rate.
   return {turn,throttle,boost,drift,spring,pitch,recharge:1+.8*p.chase,draft:assist};
 }
 
 function rivalEvent(race,bot,type,data){
-  if(type==='item'||type==='smash'){
+  if(type==='item'||type==='smash'||type==='cell'){
     bot.score=(bot.score||0)+(type==='smash'?150:data==='coins'?500:0);
-    bot.pickup={kind:data==='coins'?'ring':'sparks',time:race.time};
+    bot.pickup={kind:type==='cell'?'arc':data==='coins'?'ring':'sparks',time:race.time};
   }
-  if(['impact','break','invalid','item','smash'].includes(type))race.onRivalEvent?.(bot,type,data);
+  if(['impact','break','invalid','item','smash','cell','depleted'].includes(type))race.onRivalEvent?.(bot,type,data);
 }
 class Rival{
   constructor(race,id,model,name,pace){
@@ -432,13 +442,15 @@ class Rival{
     }});
   }
   check(race){
+    const previous=this.cp;
     if(this.park){
       const g=gates[this.cp+1];
       if(g&&(this.far?this.s>=g.s:passed(g,this.car.pos))){this.cp++;this.entryRepairs=this.restarts;}
-      if(!this.far){this.car.cp=this.cp;this.car.baseHeight=gates[this.cp].c.y;}
+      if(!this.far)this.car.baseHeight=gates[this.cp].c.y;
     }else{
       for(const gate of race.coastGates)if(gate>this.cp&&this.s>=gate)this.cp=gate;
     }
+    if(this.cp!==previous){this.car.cp=this.cp;this.car.recharge(1);}
     if(this.park?this.cp===TOTAL:this.s>=COAST_FINISH){
       this.time=race.time;
       this.car.rb.setEnabled(false);
@@ -490,7 +502,7 @@ class Climber {
     if(this.time!=null||this.delay||this.wait>0)return;
     const c=this.car;this.s=c.s;
     if(trials.passed(this.cp,c)){
-      c.cp=++this.cp;
+      c.cp=++this.cp;c.recharge(1);
       if(this.cp===trials.TOTAL){this.time=race.time;c.rb.setEnabled(false);return;}
     }
     if(this.s>this.best+1){this.best=this.s;this.stuck=0;}

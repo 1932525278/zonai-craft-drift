@@ -236,7 +236,7 @@ function action(act,value){
     control.float=undefined;run.reset(true);tilt=pan=0;fx.clear();driveView(0,true);ui.show('已修复 · 返回检查点',970);
   }else if(act==='float'&&run?.car.lift){
     control.float=!(control.float??run.car.float);
-    ui.show(control.float?'气球充气 · 空格推进':'气球收起 · 准备着陆',980);
+    ui.show(control.float?(run.car.depleted?'恢复供电后自动充气':'气球充气 · 空格推进'):'气球收起 · 准备着陆',980);
   }else if(act==='touch')document.body.classList.toggle('touch');
   else if(act==='touchMode'){
     const next=value==='stick'||value==='pad'?value:(save.touchMode==='stick'?'pad':'stick');
@@ -308,12 +308,24 @@ function event(type,data){
   }
   if(type==='duel'){ui.duel(data);return;}
   if(type==='respawn'){pan=tilt=0;driveView(0,true);return;}
-  audio.play(type);
+  // Coast rings are collected by the existing renderer, course rings by Race.
+  if(type==='ring'&&run.map==='coast')body.recharge(.25);
+  if(['cell','gate','checkpoint','ring','pad','nitro'].includes(type)||type==='item'&&data==='energy')ui.chargeFlash();
+  audio.play(type==='cell'?'item':type==='gate'?'checkpoint':type);
   if(type==='land'){
     if(run.map==='coast'&&data>save.bestJump)store('bestJump',data);
     if(data>8)ui.show('飞跃 '+data.toFixed(1)+' 米！',900);
+  }else if(type==='depleted'){
+    ui.show('动力中断 · 可转向和刹车，回充至 25% 自动恢复',1600);
+  }else if(type==='restored'){
+    ui.show('供电恢复 · 电量 25%',750);
+  }else if(type==='low_energy'){
+    ui.show('电量不足 · 弹射需要 '+Number(body.springCost.toFixed(1))+' Wh',1000);
+  }else if(type==='cell'){
+    fx.burst('arc',body.pos,72);ui.show('能量结晶 +45% 电量',1050);
   }else if(type==='item'){
-    fx.burst(data==='coins'?'ring':'sparks',body.pos,74);ui.show(labels[data],800);
+    fx.burst(data==='coins'?'ring':'sparks',body.pos,74);
+    ui.show(labels[data]+(data==='energy'?' · 满电 5 秒':''),900);
   }else if(type==='smash'){
     fx.burst('sparks',data,32);ui.show('撞碎积木墙  +150',850);
   }else if(type==='nitro'||type==='bounce'||type==='repel'){
@@ -321,12 +333,13 @@ function event(type,data){
   }else if(type==='water'){
     fx.burst('water',body.pos,98);ui.show('扑通！救援小队来了…',1300);
   }else if(type==='ring'){
-    fx.burst('ring',data,36);ui.show('穿越金环  +200',720);
+    fx.burst('ring',data,36);ui.show('穿越金环 +200 · 电量 +25%',720);
   }else if(type==='box'){
     fx.burst('box',data,13);
     ui.show((run.combo>1?'连撞木箱 ×'+run.combo:'撞飞木箱')+'  +'+50*Math.min(10,run.combo),920);
-  }else if(type==='gate')ui.show(data+' 米 · 检查点  +300');
-  else if(type==='pad')fx.burst('fire',body.pos,25,body.forward.clone().negate());
+  }else if(type==='gate'){
+    fx.burst('arc',body.pos,55);ui.show(data+' 米拱门 +300 · 电量已满',1100);
+  }else if(type==='pad')fx.burst('fire',body.pos,25,body.forward.clone().negate());
   else if(type==='spring'){fx.burst('break',body.pos,55);ui.show('弹射！',500);}
   else if(type==='break'){
     body.nextWarning=run.time+1.3;
@@ -334,7 +347,7 @@ function event(type,data){
       fx.burst('break',data.pos,63);ui.show(PARTS[data.part].name+' 飞脱！按 R 修复',1300);
     }
   }else if(type==='checkpoint'){
-    fx.burst('ring',body.pos,55);ui.show('检查点 '+data+'/'+run.total+' 已激活！',1200);
+    fx.burst('arc',body.pos,55);ui.show('检查点 '+data+'/'+run.total+' · 电量已满',1200);
   }else if(type==='reef')ui.show('进入特技赛段 · 已收气球',1100);
   else if(type==='fall')ui.show(['云海吸尘器启动！','牛顿表示赞同…','掉进棉花糖里了！'][run.faults%3],1200);
   else if(type==='finish'){

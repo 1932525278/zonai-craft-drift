@@ -3,17 +3,17 @@ import * as THREE from '../vendor/three.module.min.js';
 
 export const PARTS = {
   frame:    { name:'木板车架', desc:'承重拼接', mass:2.4, hp:160, size:[1,.64,1] },
-  seat:     { name:'操纵杆座椅', desc:'驾驶核心', mass:3.2, hp:999, size:[.9,1,.96], capacity:100, recharge:18 },
-  wheel:    { name:'大号驱动轮', desc:'独立悬架', mass:2.8, hp:185, size:[.78,.86,.94] },
-  thruster: { name:'涡轮推进器', desc:'空格喷射', mass:2.4, hp:140, size:[.94,.94,.98], thrust:295 },
-  balloon:  { name:'浮力气球', desc:'升空滑翔', mass:.7, hp:75, size:[1,1.95,1], lift:225 },
+  seat:     { name:'操纵杆座椅', desc:'驾驶核心', mass:3.2, hp:999, size:[.9,1,.96], capacity:120, recharge:8 },
+  wheel:    { name:'大号驱动轮', desc:'独立悬架', mass:2.8, hp:185, size:[.78,.86,.94], watts:1.45 },
+  thruster: { name:'涡轮推进器', desc:'空格喷射', mass:2.4, hp:140, size:[.94,.94,.98], thrust:295, wattsPerN:.044 },
+  balloon:  { name:'浮力气球', desc:'升空滑翔', mass:.7, hp:75, size:[1,1.95,1], lift:225, watts:1.55 },
   bumper:   { name:'防撞保险杠', desc:'缓冲保护', mass:3.2, hp:310, size:[1,.7,.94] },
-  stabilizer:{ name:'左纳乌不倒翁', desc:'陀螺平衡', mass:2.8, hp:175, size:[.92,.98,.92] },
-  spring:   { name:'弹射弹簧', desc:'E 键弹射', mass:2, hp:165, size:[.94,.95,.94] },
+  stabilizer:{ name:'左纳乌不倒翁', desc:'陀螺平衡', mass:2.8, hp:175, size:[.92,.98,.92], watts:.8 },
+  spring:   { name:'弹射弹簧', desc:'E 键弹射', mass:2, hp:165, size:[.94,.95,.94], cost:12 },
   wing:     { name:'左纳乌滑翔翼', desc:'升力与滚转', mass:1.5, hp:95, size:[.98,.24,.86], area:2.6, span:2.4 },
   fin:      { name:'气动尾翼', desc:'压地与配平', mass:1.1, hp:105, size:[.86,.96,.82], area:1.12, span:1.72 },
-  moto_wheel:{ name:'摩托窄胎', desc:'压弯攀登', mass:2, hp:165, size:[.32,.86,.99] },
-  battery:  { name:'左纳乌电池组', desc:'扩容高续航', mass:4.4, hp:135, size:[.88,.98,.88], capacity:140, recharge:16 }
+  moto_wheel:{ name:'摩托窄胎', desc:'压弯攀登', mass:2, hp:165, size:[.32,.86,.99], watts:1.18 },
+  battery:  { name:'左纳乌电池组', desc:'扩容高续航', mass:4.4, hp:135, size:[.88,.98,.88], capacity:160, recharge:5 }
 };
 export const isWheel=p=>p.type==='wheel'||p.type==='moto_wheel';
 export const PITCH=['水平后喷','垂直下喷','斜下 45°','向前倒喷'];

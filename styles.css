@@ -762,6 +762,11 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
 #stats .caution{margin:0 0 4px;color:#913b0c;background:#ffe0a1}
 #stats .caution+div b{color:#913b0c}
 #stats .group{border-top:1px solid #155d4529;margin-top:4px;padding-top:4px}
+#stats .consumption{display:grid;grid-template-columns:1fr auto;align-items:baseline;margin:3px 0;
+  padding:4px 8px;background:#def4e7;border-radius:9px;line-height:1.55;color:#285e53}
+#stats .consumption dd{margin:0;text-align:right;color:#075949;font-weight:800}
+#stats .consumption :nth-child(5),#stats .consumption :nth-child(6){border-top:1px solid #155d4529}
+#stats .overload{line-height:1.5;font-weight:800;text-wrap:balance}
 [data-state=BUILD] #toast{width:max-content}
 @media(min-width:961px) and (min-height:561px){
   [data-state=BUILD] #toast{top:max(19%,calc(var(--top) + 116px))}
@@ -777,6 +782,18 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
 #drive #fuel i{height:17px;width:17px}
 #drive #fuel b{font-style:normal;min-width:0}
 #fuel small{font-size:.9em}
+#fuel .powerDraw{display:flex;align-items:baseline;gap:8px}
+#fuel #capacity{font-style:normal;color:#d2e9df;font-size:.92em}
+#fuel #watts{min-width:4.9em;text-align:right}
+#fuel.charging :is(#watts,#charge,[data-i=bolt]){color:#60ffda}
+#drive #fuel.depleted,#drive #power.depleted{border-color:#ffb565;background:#592c21f2;color:#ffe49c}
+#fuel.depleted #energy span{background:repeating-linear-gradient(120deg,#ffbc5c 0 6px,#ff814c 6px 10px)}
+#fuel.depleted #watts{color:#ffce77}
+#drive #power.depleted{max-width:94vw;white-space:normal;text-align:center}
+@media(max-width:960px),(max-height:560px){
+  #fuel #capacity{display:none}
+  #fuel #watts{text-align:left}
+}
 #fuel #integrity span{background:#78fbe0}
 #fuel :is(#health,#damage,[data-i=shield]){color:#adffea}
 #fuel.hurt #damage,#fuel.low #charge{color:#ffc85b}

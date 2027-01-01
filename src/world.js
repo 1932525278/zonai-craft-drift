@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import {batch,makeCar,disposeTree,PARTS} from './parts.js';
 import {finish} from './finish.js';
+import {festival} from './festival.js';
 import {tower,islands} from './tower.js';
 import {skyway,showroom} from './skyway.js';
 import {course,SEA,rows,rowIndex,roadX,roadYaw,sampleWorldHeight,cratePositions,max} from './coast.js';
@@ -530,6 +531,8 @@ export function makeWorld(scene){
   const atmosphere=skySea(scene),view=scenery(coast),pad=platform(scene);
   course(coast);gates(coast);showroom(display);
   const objects=props(coast),sync=skyway(park);
+  const cells=new THREE.Group();coast.add(cells);
+  const syncCells=festival(cells,'coast');
   scene.add(view.decor);
   islands(display,new THREE.Vector3(0,6,0),125);
 
@@ -575,7 +578,9 @@ export function makeWorld(scene){
       if(sky){if(driving)sync(run,t,camera);return;}
       view.update(camera,t);
       for(const r of objects.rings)r.rotation.y=t*1.34+r.position.z*.012;
+      cells.visible=!!run;
       if(!run)return;
+      syncCells(run,camera);
       objects.crates.forEach((o,i)=>{
         const rb=run.arena.crates[i].rb;
         o.position.copy(rb.translation());o.quaternion.copy(rb.rotation());

@@ -6,7 +6,13 @@ import {Vehicle,measure,STEP,GRAVITY} from '../src/physics.js';
 import {Arena} from '../src/arena.js';
 import {PARTS,validPlan,makeCar,disposeTree} from '../src/parts.js';
 import {part,PRESETS} from '../src/presets.js';
-import {connected} from '../src/randomizer.js';
+import {connected,workshopRolls} from '../src/randomizer.js';
+import {Race} from '../src/race.js';
+import {layout,updateExtras} from '../src/interactions.js';
+import {gates,pads,section,COINS,coinHeight,at} from '../src/track.js';
+import * as tower from '../src/trials.js';
+import {roadX,sampleWorldHeight} from '../src/coast.js';
+import {festival} from '../src/festival.js';
 import {Particles} from '../src/particles.js';
 
 const round=n=>+n.toFixed(3);
@@ -23,8 +29,8 @@ function bench(plan,test){
   try{
     world.timestep=STEP;world.numSolverIterations=6;world.maxCcdSubsteps=4;
     world.createCollider(R.ColliderDesc.cuboid(3000,1,3000).setTranslation(0,-1,0));world.step();
-    const arena={map:'bench',world,queue,time:0,types:new Map(),objects:[],
-      start:()=>({pos:new V(),angle:0}),beforeStep(){this.time+=STEP;}};
+    const arena={map:'bench',world,queue,time:0,types:new Map(),objects:[],extras:[],
+      start:()=>({pos:new V(),angle:0}),beforeStep(cars){this.time+=STEP;this.drivers=cars;updateExtras(this,cars);}};
     const car=new Vehicle(plan,arena);
     const drive=(ticks,input={},emit=()=>{})=>{
       for(let i=0;i<ticks;i++)car.step(input,(kind,data)=>{
@@ -44,11 +50,20 @@ for(const [index,{parts}] of PRESETS.entries()){
   const m=measure(parts);
   assert.ok(Math.abs(m.frontWeightRatio-.5)<.12);
   assert.equal(m.totalHp,parts.reduce((s,p)=>s+PARTS[p.type].hp,0));
-  if(index===1||index===4){
-    assert.equal(m.batteries,1);assert.equal(m.maxEnergy,240);
-    assert.ok(parts.some(p=>p.type==='battery'&&!p.x&&!p.z));
+  if([0,1,3,4].includes(index)){
+    assert.equal(m.batteries,1);assert.equal(m.maxEnergy,280);
+    assert.ok(parts.some(p=>p.type==='battery'&&!p.x&&!p.y&&!p.z));
   }
+  assert.ok(m.cruiseSeconds>=14&&m.boostSeconds>=2.5&&!m.highPower);
+  console.log(PRESETS[index].name,'kg / Wh / cruise W, s / full W, s',
+    [m.mass,m.maxEnergy,m.cruiseW,m.cruiseSeconds,m.fullW,m.boostSeconds].map(round));
 }
+const rolls=Array.from({length:50},workshopRolls(0)).map(m=>measure(m.parts));
+assert.ok(rolls.every(m=>!m.highPower&&m.batteries>=1&&m.batteries<=2));
+assert.ok(rolls.every(m=>m.wheels<6&&m.thrust<885&&m.lift<450||m.batteries===2));
+console.log('50 random cars, single / dual packs, minimum cruise / full s',
+  ...[1,2].map(n=>rolls.filter(m=>m.batteries===n).length),
+  ...['cruiseSeconds','boostSeconds'].map(key=>round(Math.min(...rolls.map(m=>m[key])))));
 
 // 1. Replace the two jets with equal-mass timber. All wheel-only runs use
 // exactly the same gearing and all four start from rest on the same floor.
@@ -242,10 +257,10 @@ for(const type of ['frame','battery','wheel']){
       near(c.integrity,1-n.maxHp/c.initialHp);
       c.sync(model,STEP);
       if(type==='battery'){
-        assert.equal(capacity,240);assert.equal(c.maxEnergy,100);assert.equal(c.rechargeRate,18);
-        assert.equal(c.batteries,0);near(c.charge,100);near(c.energy,1);
+        assert.equal(capacity,280);assert.equal(c.maxEnergy,120);assert.equal(c.rechargeRate,8);
+        assert.equal(c.batteries,0);near(c.charge,120);near(c.energy,1);
         const broken=events.filter(e=>e.t==='battery_break');
-        assert.equal(broken.length,1);assert.equal(broken[0].maxEnergy,100);
+        assert.equal(broken.length,1);assert.equal(broken[0].maxEnergy,120);
         assert.ok(model.children[n.index].userData.cells.every(o=>!o.material.emissiveIntensity));
         const fx=new Particles(new Scene());
         fx.batteryBreak(broken[0].pos);fx.update(STEP);
@@ -289,7 +304,7 @@ bench(bike,(c,drive)=>{
   try{
     assert.ok(pack.scale.x<1&&cells.length===4&&new Set(cells.map(o=>o.material)).size===4);
     for(const [ratio,count] of [[1,4],[.5,2],[.1,1],[0,0]]){
-      c.energy=ratio;c.sync(rig,STEP);near(c.charge,ratio*240);
+      c.energy=ratio;c.sync(rig,STEP);near(c.charge,ratio*280);
       assert.equal(cells.filter(o=>o.material.emissiveIntensity>0).length,count);
       const {r,g}=cells[0].material.emissive;
       if(ratio===1)assert.ok(g>r);
@@ -300,31 +315,289 @@ bench(bike,(c,drive)=>{
 });
 console.log('Kinematic impact, per-part materials, flash, smoke, arcs, narrow battery and R reset OK');
 
-// 4. Measure until depletion, independent of the workshop estimate.
+// 4. Isolate jet load on the flat pad. The workshop's full-power estimate
+// additionally assumes every tyre is driving, unlike a jet-only burn.
+const weight=kg=>Math.min(2.8,Math.max(.75,.65+.35*kg/30));
 function endurance(jets,batteries){
   const engines=jets===1?[part('thruster',0,0,2)]:[...pair('thruster',2),...pair('thruster',2,0,2)].slice(0,jets);
   const plan=[...platform,part('stabilizer',0,1,1),...engines,...pair('battery',0,1).slice(0,batteries)];
   return bench(plan,(c,drive)=>{
-    const cap=100+140*batteries,rate=18+16*batteries;
+    const cap=120+160*batteries,rate=8+5*batteries,wf=weight(c.mass);
+    const jet=295*jets*.044*(.75+.25*wf),aux=.8*(.8+.2*wf);
     assert.equal(c.maxEnergy,cap);assert.equal(c.rechargeRate,rate);
     drive(120,{boost:true});
-    const used=cap-c.charge;near(used,295*jets*.052);
+    const used=cap-c.charge;near(used,jet+aux);near(c.powerW,-used);
+    near(c.boostSeconds,cap/(used+4*1.45*wf));
     let ticks=120;
-    while(c.charge>0&&ticks<2400){
+    while(!c.depleted&&ticks<3000){
       drive(1,{boost:true});ticks++;
-      assert.ok(c.boost&&c.energy>=0&&c.energy<=1);near(c.energy,c.charge/cap);
+      assert.equal(c.boost,!c.depleted);near(c.energy,c.charge/cap);
     }
-    assert.equal(c.charge,0);near(ticks*STEP,c.boostSeconds,STEP);
-    drive(120);near(c.charge,rate);
+    assert.equal(c.charge,0);near(ticks*STEP,cap/used,STEP);
+    drive(120,{boost:true});near(c.energy,.125);assert.ok(!c.boost&&c.depleted);
     c.powers.energy=c.arena.time+1;drive(100,{boost:true});
-    assert.ok(c.boost&&c.charge===cap&&c.energy===1);
+    assert.ok(c.boost&&c.charge===cap&&c.energy===1&&!c.depleted&&c.powerW===0);
     return {jets,batteries,cap,used,seconds:ticks*STEP,rate};
   });
 }
 const power=[[1,0],[1,1],[2,0],[2,1],[4,0],[4,2]].map(args=>endurance(...args));
-near(power[2].used/power[0].used,2);near(power[4].used/power[0].used,4);
-assert.ok(power[4].seconds<2.2&&power[5].seconds>5.5);
+assert.ok(power[4].used>power[2].used&&power[2].used>power[0].used);
+assert.ok(power[4].seconds>2.2&&power[4].seconds<2.3&&power[5].seconds>7.5);
 assert.ok(power[1].seconds>2*power[0].seconds&&power[3].seconds>2*power[2].seconds);
-near(measure([...platform,part('thruster',0,0,2,0,1)]).drainRate,860*.052);
+const vertical=measure([...platform,part('thruster',0,0,2,0,1)]);
+near(vertical.jetW,860*.044*(.75+.25*weight(vertical.mass)));
+const hot=measure([...platform,...pair('thruster',2).map(p=>({...p,pitch:1}))]);
+assert.ok(hot.cruiseSeconds>14&&hot.boostSeconds<2.5&&hot.highPower);
+const heavyChassis=measure([...platform,...pair('wheel',0,0,2)]);
+assert.ok(heavyChassis.cruiseSeconds<14&&heavyChassis.boostSeconds>2.5&&heavyChassis.highPower);
 console.log('jets / packs / capacity / drain per s / seconds / regen per s',power.map(r=>Object.values(r).map(round)));
-console.log('V8 physics OK');
+
+// 5. One paid motor per loaded contact. Match mass by replacing two
+// 2.8 kg stabilizers with tyres and subtract the measured auxiliary load.
+assert.deepEqual([PARTS.seat.capacity,PARTS.seat.recharge,PARTS.battery.capacity,PARTS.battery.recharge],[120,8,160,5]);
+near(measure([part('seat',0,0,0)]).weightFactor,.75);
+const ballast=Array.from({length:49},(_,i)=>part('battery',i%7-3,2,Math.floor(i/7)-3));
+near(measure([...platform,...ballast]).weightFactor,2.8);
+const axleLoads=[platform,[...platform,...packs],[...platform,...pair('stabilizer',0,0,2)],
+  [...platform,...pair('wheel',0,0,2)],moto].map(plan=>bench(plan,(c,drive)=>{
+  drive(240);
+  const start=c.charge,wf=weight(c.mass),slope=1+.45*Math.max(0,c.forward.y);
+  const expected=c.wheels*(c.moto?1.18:1.45)*wf*slope;
+  const gyro=c.gyros*.8*(.8+.2*wf);
+  drive(1,{throttle:1});
+  assert.equal(c.contacts,c.wheels);
+  near(c.weightFactor,wf);near((start-c.charge)/STEP,expected+gyro);near(c.powerW,-expected-gyro);
+  return [c.mass,c.wheels,-c.powerW-gyro];
+}));
+near(axleLoads[2][0],axleLoads[3][0]);near(axleLoads[3][2]/axleLoads[2][2],1.5,.001);
+assert.ok(axleLoads[1][2]>axleLoads[0][2]*1.18);
+console.log('drive only kg / wheels / W',axleLoads.map(row=>row.map(round)));
+bench(platform,(c,drive,a)=>{
+  drive(240);drive(60,{throttle:1});
+  const used=c.maxEnergy-c.charge;
+  assert.ok(used>2.5&&!c.boost);
+  drive(1,{throttle:-1});
+  assert.ok(c.tires.every(n=>n.brake<0&&!n.motor));near(c.powerW,0);
+  drive(66);near(c.maxEnergy-c.charge,used);near(c.powerW,0);
+  drive(1);near(c.powerW,8);near(c.maxEnergy-c.charge,used-8*STEP);
+  drive(60);near(c.charge,c.maxEnergy);near(c.powerW,0);
+  c.reset();drive(240);drive(24,{throttle:-1});
+  assert.ok(c.energy<1&&c.powerW<0&&c.vel.z>1);
+  c.rb.setTranslation(new V(0,10,0),true);c.read();
+  const airborne=c.charge;
+  drive(80,{throttle:1});assert.equal(c.contacts,0);near(c.charge,airborne);near(c.powerW,0);
+  // A physical incline and tyres aligned to its normal, not a mocked pitch.
+  const q=new Quaternion().setFromAxisAngle(new V(1,0,0),Math.PI/6);
+  a.world.createCollider(R.ColliderDesc.cuboid(30,1,30).setTranslation(0,40,0).setRotation(q));
+  a.world.step();
+  c.rb.setRotation(q,true);c.rb.setTranslation(new V(0,1.94,0).applyQuaternion(q).add(new V(0,40,0)),true);
+  c.rb.setLinvel(new V(),true);c.rb.setAngvel(new V(),true);c.read();
+  drive(1,{throttle:1});assert.equal(c.contacts,4);
+  near(-c.powerW,4*1.45*weight(c.mass)*1.225);
+  console.log('0.5 s forward Wh / reverse, brake, airborne OK / 30° uphill W',round(used),round(-c.powerW));
+});
+bench([...platform,part('battery',0,0,2),part('stabilizer',0,1,1)],(c,drive)=>{
+  drive(240);near(c.powerW,0);
+  const gyro=.8*(.8+.2*weight(c.mass));
+  c.energy=.5;c.rb.setLinvel(new V(0,0,-10),true);c.read();
+  drive(1,{throttle:1});assert.ok(c.powerW< -gyro);
+  drive(66);near(c.powerW,-gyro);drive(1);near(c.powerW,13-gyro);
+  console.log('moving gyro W / net coast W after 0.55 s',round(gyro),round(c.powerW));
+  c.reset();drive(240);c.energy=.5;drive(1);near(c.powerW,13);
+  c.reset();c.rb.setTranslation(new V(0,5,0),true);
+  c.rb.setRotation(new Quaternion().setFromAxisAngle(new V(0,0,1),.3),true);c.read();
+  drive(1);near(c.powerW,-gyro);
+});
+bench([...platform,...pair('balloon',0,1)],(c,drive)=>{
+  const load=2*1.55*(.8+.2*weight(c.mass));
+  drive(30);near(c.maxEnergy-c.charge,load*.25);near(c.powerW,-load);
+  drive(36,{float:false});near(c.powerW,0);near(c.maxEnergy-c.charge,load*.25);
+  drive(1,{float:true});near(c.powerW,8-load);
+  console.log('inflated W / folded W / net idle W',round(load),0,round(c.powerW));
+});
+for(const n of [1,2]){
+  bench([...platform,...pair('spring',0,1).slice(0,n)],(c,drive)=>{
+    drive(180);
+    const events=[],emit=t=>events.push(t),cost=12*Math.sqrt(n);
+    c.charge=cost-.01;
+    drive(1,{spring:true},emit);assert.deepEqual(events,['low_energy']);assert.equal(c.cooldown,0);
+    drive(1);c.charge=80;drive(1,{spring:true},emit);
+    near(80-c.charge,cost);assert.ok(c.vel.y>10);assert.deepEqual(events,['low_energy','spring']);
+    drive(20,{spring:true},emit);near(80-c.charge,cost);
+    console.log('spring count / Wh',n,round(cost));
+  });
+}
+
+// 6. Exhaust a real pack under load, keep demanding propulsion throughout
+// recovery and inspect both the contact forces and the rendered actuators.
+const hybrid=[...PRESETS[3].parts,part('spring',0,1,-1)];
+bench(hybrid,(c,drive)=>{
+  const model=makeCar(hybrid),bag=model.children.find(o=>o.userData.bag).userData.bag;
+  const events=[],emit=t=>events.push(t),all={throttle:1,boost:true,float:true,spring:true};
+  try{
+    drive(180,{float:false});c.charge=.001;
+    drive(1,{...all,spring:false},emit);
+    assert.ok(c.depleted&&!c.boost&&!c.powered&&!c.inflated);near(c.charge,0);
+    c.sync(model,STEP);assert.ok(bag.scale.y<1);
+    const rotor=model.children.find(o=>o.userData.rotor).userData.rotor;
+    const angle=rotor.rotation.y;
+    drive(1,all,emit);
+    assert.equal(c.cooldown,0);assert.ok(c.tires.every(n=>!n.motor));
+    assert.ok(events.includes('low_energy')&&!events.includes('spring'));
+    c.target.set(.5,.86,0);c.rb.resetTorques(false);c.stabilize();
+    near(new V().copy(c.rb.userTorque()).length(),0);
+    drive(238,all,emit);near(c.energy,.25*239/240);near(c.recoverySeconds,STEP);
+    assert.ok(c.depleted&&!c.boost&&!c.inflated&&c.speed<.15&&c.contacts===3);
+    c.sync(model,STEP);near(rotor.rotation.y,angle);
+    drive(1,all,emit);
+    near(c.energy,.25);near(c.recoverySeconds,0);assert.ok(!c.depleted&&c.powered&&c.inflated);
+    assert.equal(events.filter(t=>t==='depleted').length,1);
+    assert.equal(events.filter(t=>t==='restored').length,1);
+    c.sync(model,STEP);assert.ok(bag.scale.y>1);
+    c.rb.resetTorques(false);c.stabilize();
+    assert.ok(new V().copy(c.rb.userTorque()).length()>1);
+    console.log('emergency recovery ticks / Wh / % / idle speed m/s',240,c.charge,100*c.energy,round(c.speed));
+    drive(1,{...all,spring:false});assert.ok(c.boost&&c.tires.some(n=>n.motor>0));
+    drive(1,all,emit);assert.ok(events.includes('spring')&&c.vel.y>10);
+  }finally{disposeTree(model);}
+});
+bench(platform,(c,drive)=>{
+  drive(180);c.rb.setLinvel(new V(0,0,-14),true);c.read();c.energy=0;
+  drive(1,{throttle:1,turn:1});
+  assert.ok(c.depleted&&c.tires.every(n=>!n.motor&&!n.brake)&&c.tires.some(n=>n.steer));
+  const before=c.speed;drive(12,{throttle:-1,turn:1});
+  assert.ok(c.speed<before-1&&c.tires.some(n=>n.brake<0)&&c.tires.every(n=>!n.motor));
+  c.recharge(.15);assert.ok(c.powered&&!c.depleted);near(c.energy,.15+.25*13/240);
+  c.recharge(1);near(c.energy,1);
+});
+
+// 7. Use the production trigger volumes, cooldowns and energy integration.
+function fixture(arena,kind){
+  const o=layout('trials').find(o=>o.kind===kind);
+  o.p.set(0,0,0);o.r.set(1,0,0);o.u.set(0,1,0);o.f.set(0,0,-1);o.q.identity();
+  arena.extras.push(o);
+  return o;
+}
+bench(platform,(c,drive,a)=>{
+  c.charge=0;
+  const o=fixture(a,'cell');let hits=0;
+  const hit=t=>{if(t==='cell')hits++;};
+  drive(1,{},hit);near(c.energy,.45);assert.ok(c.powered);near(o.until-a.time,20);
+  drive(2399,{},hit);assert.equal(hits,1);
+  c.energy=.1;
+  drive(1,{},hit);assert.equal(hits,2);near(c.energy,.55+8*STEP/c.maxEnergy);
+  console.log('cell +45%, 20 s respawn, pickups',hits);
+});
+bench(platform,(c,drive,a)=>{
+  c.energy=.2;c.depleted=true;c.rb.setLinvel(new V(0,0,-5),true);c.read();
+  fixture(a,'nitro');let hits=0;
+  drive(1,{},t=>{if(t==='nitro')hits++;});
+  assert.equal(hits,1);near(c.energy,.35);assert.ok(c.powered&&c.speed>45);
+});
+bench(hybrid,(c,drive,a)=>{
+  drive(120,{float:false});c.energy=0;c.depleted=true;
+  const box=fixture(a,'item');a.random=()=>.375;
+  let reward,jumps=0;
+  for(let i=0;i<600;i++){
+    drive(1,{throttle:1,boost:true,float:true,spring:i===2||i===245||i===490},(t,d)=>{
+      if(t==='item')reward=d;
+      if(t==='spring')jumps++;
+    });
+    assert.ok(c.powered&&!c.depleted&&c.boost&&c.inflated&&c.energy===1&&c.powerW===0);
+  }
+  assert.equal(reward,'energy');assert.equal(jumps,3);near(c.powers.energy-box.hit,5);
+  drive(1,{throttle:1,boost:true});
+  assert.ok(!c.infinite&&c.energy<1&&c.powerW<0);
+  console.log('infinite energy 600 ticks, free launches',jumps,'tick 601 W',round(c.powerW));
+});
+
+// Place a rigid body at a known station, then let the real Race.tick
+// dispatch every pickup. The car's COM, local progress and pose agree.
+function place(c,point,s,v=new V()){
+  c.rb.setTranslation(point.clone().sub(c.center.clone().applyQuaternion(c.q)),true);
+  c.rb.setLinvel(v,true);c.rb.setAngvel(new V(),true);c.s=s;c.read();
+}
+for(const [map,count] of [['parkour',27],['trials',14],['coast',6]]){
+  const r=new Race(platform,map,false,'balanced',false,1324),c=r.car;
+  try{
+    const stations=r.arena.extras.filter(o=>o.kind==='cell');
+    if(r.park)assert.ok(stations.length>=24&&stations.length<=30);
+    if(r.trials){
+      assert.ok(stations.length>=7&&stations.length<=10);
+      for(const stage of [1,3,5,7,9,11,13])assert.ok(stations.some(o=>tower.stage(o.s)+1===stage));
+    }
+    if(map==='coast')assert.deepEqual(stations.map(o=>o.s),[65,165,255,385,460,620,740,880]);
+    const o=stations[0],atCell=o.p.clone().addScaledVector(o.u,1.2);
+    place(c,atCell,o.s);c.energy=.1;c.depleted=true;
+    const events=[];
+    r.tick({},t=>events.push(t));
+    assert.ok(events.includes('cell')&&!c.depleted);near(c.energy,.55);
+    if(map==='coast'){
+      const scene=new Scene(),sync=festival(scene,map),camera={position:atCell};
+      sync(r,camera);
+      const g=scene.children[0],group=g.children[0];
+      near(g.position.distanceTo(o.p),0);assert.ok(!group.visible);
+      sync({arena:{extras:r.arena.extras,time:o.until}},camera);assert.ok(group.visible);
+      const angle=group.children[0].rotation.y;
+      sync({arena:{extras:r.arena.extras,time:o.until+.5}},camera);
+      assert.notEqual(group.children[0].rotation.y,angle);disposeTree(scene);
+    }
+    if(r.park){
+      const pad=pads[0];
+      place(c,pad.c.clone().addScaledVector(pad.u,.94),pad.s,pad.f.clone().multiplyScalar(5));
+      c.energy=.2;r.tick({},t=>events.push(t));assert.ok(events.includes('pad'));near(c.energy,.35);
+      r.tick({});near(c.energy,.35);
+    }
+    const crossed=[];
+    for(let i=1;i<=count;i++){
+      let p,s;
+      if(r.park||r.trials){
+        const g=(r.park?gates:tower.gates)[i];
+        p=at(g,0,1.25).addScaledVector(g.f,.35);s=g.s+.35;
+      }else{
+        s=r.coastGates[i-1]+.35;
+        const x=roadX(s);p=new V(x,sampleWorldHeight(x,-s).height+1.25,-s);
+      }
+      place(c,p,s);c.energy=0;
+      r.tick({},(t,d)=>{
+        if(t==='checkpoint'||t==='gate'){
+          assert.ok(c.powered&&!c.depleted);near(c.energy,1);crossed.push(d);
+        }
+      });
+      assert.equal(crossed.length,i,map+' gate '+i);near(c.energy,1);
+      if(r.park&&i===12){
+        const coin=COINS[0];
+        place(c,at(section(coin),0,coinHeight(coin)),coin);c.energy=.15;
+        r.tick({},t=>events.push(t));assert.ok(events.includes('ring'));near(c.energy,.4);assert.ok(c.powered);
+        r.tick({});near(c.energy,.4);
+      }
+    }
+    assert.equal(r.faults,0);assert.equal(crossed.length,count);
+    assert.deepEqual(crossed,map==='coast'?[100,200,300,500,800,950]:Array.from({length:count},(_,i)=>i+1));
+    console.log(map,'full-charge gates / cells / pickups',crossed.length,stations.length,events);
+  }finally{r.free();}
+}
+// Every rival must apply the same full charge even when it coasts through
+// the gate during a blackout. Use real checkpoint volumes and Race.tick.
+for(const map of ['parkour','trials','coast']){
+  const r=new Race(moto,map,false,'balanced',true,1324);
+  try{
+    // A single driver per pass avoids starting a collision in the gate.
+    for(const b of r.bots){
+      if(r.trials)b.wait=0;
+      const g=r.trials?tower.gates[1]:gates[1];
+      const s=map==='coast'?100.5:g.s+.5;
+      const x=roadX(s);
+      const pos=map==='coast'?new V(x,sampleWorldHeight(x,-s).height+1.5,-s):
+        at(g,0,1.5).addScaledVector(g.f,.5);
+      place(b.car,pos,s);b.s=s;b.car.energy=0;b.car.depleted=true;
+      if(r.park)place(r.car,at(section(s-15),0,1.5),s-15);
+      r.tick({});
+      assert.equal(b.cp,map==='coast'?100:1);assert.ok(b.car.powered&&!b.car.depleted);
+      near(b.car.energy,1);
+      b.car.rb.setEnabled(false);b.time=r.time;
+    }
+    console.log(map,'rivals re-powered on first gate',r.bots.length);
+  }finally{r.free();}
+}
+console.log('V8.1 physics OK');

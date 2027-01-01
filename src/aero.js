@@ -140,13 +140,13 @@ export function aerodynamics(car,input){
     const v=velocity.copy(car.rb.velocityAtPoint(point));
     if(car.wind)v.sub(car.wind);
     const projected=a.area.x*Math.abs(v.dot(right))+a.area.y*Math.abs(v.dot(car.up))+a.area.z*Math.abs(v.dot(fwd));
-    const exposed=p.type==='balloon'&&!car.float ? .52 : 1;
+    const exposed=p.type==='balloon'&&!car.inflated ? .52 : 1;
     force.copy(v).multiplyScalar(-.5*RHO*projected*exposed);
     // The turbine jet hits the unshielded side area, including the exposed
     // wing edges and inflated envelope. Apply pressure at each part's centre.
     if(car.wind?.lengthSq()){
       const lateral=car.wind.dot(right),[x,y,z]=PARTS[p.type].size;
-      const area=y*z*.32+(PARTS[p.type].area||0)*.36+(p.type==='balloon'&&car.float?1.35:0);
+      const area=y*z*.32+(PARTS[p.type].area||0)*.36+(p.type==='balloon'&&car.inflated?1.35:0);
       force.addScaledVector(right,.5*RHO*area*lateral*Math.abs(lateral)*exposed)
         .addScaledVector(car.up,.5*RHO*Math.abs(lateral)*car.wind.dot(car.up)*(x*z+(PARTS[p.type].area||0)));
     }
