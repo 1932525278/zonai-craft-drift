@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import RAPIER from '../vendor/rapier.mjs';
 import {CAR,DEBRIS,interact} from './interactions.js';
+import * as highland from './highland.js';
 import * as trials from './trials.js';
 import { PARTS,isWheel,moveWheel,exhaust,yaw,Y,thrustOf,restoreFinish,syncFinish } from './parts.js';
 import { Arena,GRAVITY,STEP } from './arena.js';
@@ -127,7 +128,9 @@ export class Vehicle{
   }
   reset(cp=0){
     const {pos,angle,bank}=this.arena.start(cp);
-    this.dispose();this.cp=cp;this.s=this.arena.map==='parkour'?CHECKS[cp]:this.arena.map==='trials'?trials.CHECKS[cp]:cp;this.baseHeight=pos.y;
+    this.dispose();this.cp=cp;this.baseHeight=pos.y;
+    const {map}=this.arena;
+    this.s=map==='highland'?highland.CHECKS[cp]:map==='parkour'?CHECKS[cp]:map==='trials'?trials.CHECKS[cp]:cp;
     // Preload only the lowest axle(s). Respect the solid chassis envelope
     // even with raised sockets, mixed tyre sizes or a wheel-less build.
     const load=this.plan.reduce((kg,p)=>kg+PARTS[p.type].mass,0)*GRAVITY/(this.plan.filter(isWheel).length||1);
@@ -164,6 +167,7 @@ export class Vehicle{
     this.cooldown=0;this.springHeld=false;
     this.grounded=this.boost=this.drifting=false;this.air=0;this.jumpStart=null;
     this.padTime=0;this.lastPad=null;this.contacts=0;this.lean=0;this.leanAngle=this.weightShift=0;
+    this.terrainHint='';this.waterIntensity=this.mudIntensity=0;
     this.nextWarning=0;
     this.aoa=this.stall=this.liftRatio=this.aeroLift=this.aeroDrag=0;
     this.read();
@@ -177,6 +181,7 @@ export class Vehicle{
     this.mass=this.rb.mass();this.center.copy(this.rb.localCom());
     this.inertia=new V().copy(this.rb.principalInertia());
     this.axes=new Q().copy(this.rb.principalInertiaLocalFrame());
+    this.floorY=Math.min(...this.nodes.filter(n=>!n.wheel).map(n=>socket(n.p).y-PARTS[n.p.type].size[1]/2));
     axles(this);
     this.contacts=this.tires.filter(n=>n.contact).length;
     if(!this.thrust)this.boost=false;
@@ -448,7 +453,9 @@ export class Vehicle{
   finishStep(emit=empty){
     const {vel,forward,pos,oldSpeed}=this;
     this.read();
-    this.s=this.arena.map==='parkour'?progress(pos,this.s):this.arena.map==='trials'?trials.progress(pos,this.s):-pos.z;
+    const {map}=this.arena;
+    this.s=map==='highland'?highland.progress(pos,this.s):map==='parkour'?progress(pos,this.s):
+      map==='trials'?trials.progress(pos,this.s):-pos.z;
     this.lean+=.09*(clamp((vel.dot(forward)-oldSpeed)*.49,-.23,.23)-this.lean);
     if(this.hits.size){
       for(const [n,amount] of this.hits){

@@ -15,7 +15,7 @@ import {Sound} from './audio.js';
 import {UI} from './ui.js';
 
 const canvas=document.getElementById('stage'),help=document.getElementById('help'),fsTip=document.getElementById('fsTip');
-const save={trialTime:0,trialScore:0,trialAI:false,quality:true,gyro:false,sensitivity:1,opponents:true,suspension:'balanced',touchMode:'stick',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
+const save={highlandTime:0,highlandScore:0,highlandAI:false,trialTime:0,trialScore:0,trialAI:false,quality:true,gyro:false,sensitivity:1,opponents:true,suspension:'balanced',touchMode:'stick',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
 const storageKey=k=>k==='bestTime'||k==='parkScore'?'v6.'+k:k;
 try{
   for(const key of Object.keys(save)){
@@ -57,8 +57,8 @@ const V=THREE.Vector3,Q=THREE.Quaternion;
 const eye=new V(),look=new V(),orbit=new Q(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const control={throttle:0,turn:0,drift:false,boost:false,spring:false};
 function titleView(){
-  const wide=map!=='trials'&&save.savedBlueprint.some(p=>p.type==='monster_wheel');
-  const distance=Math.max(map==='trials'?8.68:wide?11.7:9.2,(wide?9.5:7.8)/camera.aspect);
+  const wide=map==='highland'||map!=='trials'&&save.savedBlueprint.some(p=>p.type==='monster_wheel');
+  const distance=Math.max(map==='trials'?8.68:map==='highland'?12.1:wide?11.7:9.2,(map==='highland'?10.9:wide?9.5:7.8)/camera.aspect);
   camera.position.set(-distance*Math.sin(1.06),1.28+distance*.15,distance*Math.cos(1.06));
   camera.fov=45;camera.updateProjectionMatrix();camera.lookAt(0,wide?1.14:1.25,0);
 }
@@ -78,12 +78,19 @@ function driveView(dt,snap=false){
     else aim.copy(orbit);
   }
   orbit.slerp(aim,snap?1:1-Math.exp(-dt*(riding?14:5)));
+  // Keep the horizon readable through alternating ruts. Retain the grade
+  // without pitching the lens down at individual washboard ridges.
+  if(run.highland){
+    const level=new Q().setFromAxisAngle(Y,Math.atan2(-forward.x,-forward.z));
+    orbit.slerp(level,.17);
+  }
   const view=orbit.clone().multiply(new Q().setFromAxisAngle(Y,pan));
   const steep=1-THREE.MathUtils.clamp(up.y,0,1);
   const pull=1+(run.bots.length ? .32*Math.max(0,1-run.time/3):0)+steep*.085+Math.min(.15,body.air*.23);
   const extra=Math.max(0,body.maxRadius-.6);
-  const dist=(9.1+extra*4+Math.min(speed,70)*.024)*pull*Math.max(1,.85/camera.aspect);
-  const rise=4.28+steep*1.8+tilt+Math.max(0,dist-10)*.43;
+  const dist=(9.1+extra*4+Math.min(speed,70)*.024)*pull*Math.max(1,.85/camera.aspect)
+    *(run.highland&&camera.aspect>=.95?1.32:1);
+  const rise=(run.highland?3.85:4.28)+steep*1.8+tilt+Math.max(0,dist-10)*.43;
   eye.set(body.moto?.84:0,rise,dist).applyQuaternion(view);
   // Retract the boom if a real road face would hide the driver.
   const len=eye.length(),ray=new RAPIER.Ray(pos,eye.clone().normalize());
@@ -91,13 +98,20 @@ function driveView(dt,snap=false){
   if(obstruction)eye.setLength(Math.max(1.35,obstruction.timeOfImpact-.28));
   camera.position.copy(eye).add(pos);
   camera.up.copy(Y).applyQuaternion(view);
-  look.set(0,.51-extra,-2.32+extra).applyQuaternion(view).add(pos);camera.lookAt(look);
-  const fov=56+Math.min(speed*.18,10)+(body.boost?3:0)+(body.padTime>0&&!reduced?7:0);
+  look.set(0,run.highland?.98:.51-extra,run.highland?-3.7:-2.32+extra).applyQuaternion(view).add(pos);camera.lookAt(look);
+  const fov=(run.highland?62:56)+Math.min(speed*.18,10)+(body.boost?3:0)+(body.padTime>0&&!reduced?7:0);
   camera.fov=snap?fov:THREE.MathUtils.lerp(camera.fov,fov,1-Math.exp(-dt*6));
   camera.updateProjectionMatrix();
 }
 function podiumView(){
   const p=run.car.pos,portrait=camera.aspect<.95;
+  if(run.highland){
+    const {forward,right}=run.car;
+    camera.fov=portrait?62:52;camera.up.copy(Y);
+    camera.position.copy(p).addScaledVector(forward,3.7).addScaledVector(right,portrait?12.5:11.8).addScaledVector(Y,4.2);
+    camera.lookAt(p.clone().addScaledVector(forward,portrait?.2:-2.12).addScaledVector(Y,portrait?-3.4:1.1));
+    camera.updateProjectionMatrix();return;
+  }
   if(run.trials){
     camera.fov=53;camera.up.copy(Y);
     camera.position.copy(p).addScaledVector(run.car.forward,portrait?13:9.8).addScaledVector(run.car.right,-5).addScaledVector(Y,5.5);
@@ -133,7 +147,7 @@ function clearCar(){
 function title(){
   clearCar();run?.free();run=null;
   state('TITLE');world.reset();showtime=0;titleView();
-  const plan=map==='trials'?PRESETS[5].parts:save.savedBlueprint;
+  const plan=map==='highland'?PRESETS[2].parts:map==='trials'?PRESETS[5].parts:save.savedBlueprint;
   car=makeCar(plan);scene.add(car);displayCar(car,plan,.014);
 }
 function garage(){
@@ -142,12 +156,14 @@ function garage(){
   if(run?.finished){run.free();run=null;}
   state('BUILD');builder.enter(plan);
 }
-function launch(plan,continuing=false,start=0){
+function launch(plan,continuing=false,start=0,practice=false){
   clearCar();
   if(continuing&&run&&run.map===map&&!run.finished){
     run.rebuild(plan);
   }else{
-    run?.free();run=new Race(plan,map,fragile,save.suspension,map==='trials'?save.trialAI:save.opponents,undefined,start);world.reset();
+    run?.free();run=new Race(plan,map,fragile,save.suspension,map==='highland'?save.highlandAI:map==='trials'?save.trialAI:save.opponents,undefined,start);
+    if(practice&&run.highland)run.practice=true;
+    world.reset();
   }
   run.car.fragile=fragile;car=makeCar(plan);scene.add(car);
   state('DRIVE');run.car.sync(car,0);driveView(0,true);ui.drive(run.car,run,save);
@@ -155,7 +171,7 @@ function launch(plan,continuing=false,start=0){
     if(window.DeviceOrientationEvent&&!window.DeviceOrientationEvent.requestPermission)gyro.toggle();
     else ui.show('点击「陀螺仪」重新授权并校准',2400);
   }
-  if(start)ui.show('分段练习 · 不计通关纪录',1050);
+  if(run.practice&&!continuing)ui.show('分段练习 · 不计通关纪录',1050);
   if(continuing)ui.show('改装完成 · 从检查点继续',1200);
 }
 function isFullscreen(){return !!(document.fullscreenElement||document.webkitFullscreenElement);}
@@ -206,7 +222,7 @@ function action(act,value){
     ui.settings(map,fragile,save,run);return;
   }
   if(act==='ai'){
-    const key=map==='trials'?'trialAI':'opponents';store(key,!save[key]);
+    const key=map==='highland'?'highlandAI':map==='trials'?'trialAI':'opponents';store(key,!save[key]);
     if(run&&run.map===map){
       run.setAI(save[key]);rivals.clear();pausedDrawn=false;
       if(mode==='PAUSED'){
@@ -216,8 +232,8 @@ function action(act,value){
     }
     ui.settings(map,fragile,save,run);return;
   }
-  if(act==='practice'&&mode==='PAUSED'&&(run.park||run.trials)){
-    launch(run.car.plan,false,Number(document.getElementById('segment').value));return;
+  if(act==='practice'&&mode==='PAUSED'&&(run.park||run.trials||run.highland)){
+    launch(run.car.plan,false,Number(document.getElementById('segment').value),true);return;
   }
   if(act==='map'||act==='durability'){
     if(act==='map'){
@@ -229,7 +245,7 @@ function action(act,value){
   }
   if(act==='home')title();
   else if(act==='build')garage();
-  else if(act==='quick')launch(PRESETS[map==='trials'?5:0].parts);
+  else if(act==='quick')launch(PRESETS[map==='highland'?2:map==='trials'?5:0].parts);
   else if(act==='go'||act==='continue')launch(builder.plan,act==='continue');
   else if(act==='pause')state('PAUSED');
   else if(act==='resume')state('DRIVE');
@@ -355,7 +371,8 @@ function event(type,data){
   }else if(type==='reef')ui.show('进入特技赛段 · 已收气球',1100);
   else if(type==='fall')ui.show(['云海吸尘器启动！','牛顿表示赞同…','掉进棉花糖里了！'][run.faults%3],1200);
   else if(type==='finish'){
-    const time=run.trials?'trialTime':'bestTime',score=run.trials?'trialScore':'parkScore';
+    const time=run.highland?'highlandTime':run.trials?'trialTime':'bestTime';
+    const score=run.highland?'highlandScore':run.trials?'trialScore':'parkScore';
     run.record=!run.practice&&(!save[time]||run.time<save[time]);
     if(run.record)store(time,run.time);
     if(!run.practice&&run.score>save[score])store(score,run.score);
@@ -384,7 +401,7 @@ function drive(dt){
     if(Math.floor(run.distance)>save.bestDistance)store('bestDistance',Math.floor(run.distance));
     if(run.score>save.bestScore)store('bestScore',run.score);
   }
-  body.sync(car,dt);fx.trail(body);audio.drive(run.rescue?null:body,control.throttle);
+  body.sync(car,dt);fx.trail(body,dt);audio.drive(run.rescue?null:body,control.throttle);
   driveView(dt);rivals.update(run,camera,fx,dt);ui.drive(body,run,save);
   if(run.finished){state('FINISHED');podiumView();}
 }
@@ -404,7 +421,11 @@ function frame(now){
     }
     if(mode==='FINISHED'&&(fireworks-=dt)<=0){
       const driver=run.car;
-      if(run.trials){
+      if(run.highland){
+        const p=driver.pos.clone().addScaledVector(driver.right,-6-Math.random()*6)
+          .addScaledVector(driver.forward,Math.random()*8-6).addScaledVector(Y,4+4*Math.random());
+        fx.firework(p);fireworks=.28;
+      }else if(run.trials){
         const p=driver.pos.clone().addScaledVector(driver.forward,-9-Math.random()*7)
           .addScaledVector(driver.right,Math.random()*17-6).addScaledVector(Y,1+Math.random()*3);
         fx.firework(p);fireworks=.32;

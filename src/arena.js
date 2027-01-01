@@ -2,6 +2,7 @@ import RAPIER from '../vendor/rapier.mjs';
 import {Vector3 as V,Quaternion as Q,Matrix4} from '../vendor/three.module.min.js';
 import {course,cratePositions,roadX,roadYaw,sampleWorldHeight} from './coast.js';
 import {surfaces,lips,SLOPES,HAZARDS,FIXED,RAMPS,angle,swing,lateral,HAMMER_R,ROD,BRIDGES,BARRIERS,section,at,spawn,progress,widthAt} from './track.js';
+import * as highland from './highland.js';
 import * as trials from './trials.js';
 import {installExtras,updateExtras,MACHINE} from './interactions.js';
 await RAPIER.init();
@@ -54,7 +55,16 @@ export class Arena{
     this.queue=new R.EventQueue(true);
     this.planks=[];this.hazards=[];this.balls=[];this.crates=[];
     this.types=new Map();
-    if(map==='coast'){
+    if(map==='highland'){
+      this.mesh(highland.terrain());
+      this.mesh(highland.rocks());
+      for(const side of [-1,1]){
+        const row=highland.section(1539);
+        const p=highland.point(1539,9.92*side,.45);
+        w.createCollider(R.ColliderDesc.cuboid(.12,.5,27).setTranslation(...p.toArray())
+          .setRotation(rot(Y,-row.heading)).setFriction(.32));
+      }
+    }else if(map==='coast'){
       this.mesh(course());
       for(const p of cratePositions()){
         const rb=w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...p.toArray()).setCcdEnabled(true).setSleeping(true));
@@ -227,6 +237,7 @@ export class Arena{
     }
   }
   start(cp){
+    if(this.map==='highland')return highland.spawn(cp);
     if(this.map==='trials')return trials.spawn(cp);
     if(this.map==='parkour')return spawn(cp);
     const s=cp===300?281:cp===500?485:cp,x=roadX(s);

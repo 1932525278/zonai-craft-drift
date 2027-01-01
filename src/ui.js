@@ -1,4 +1,5 @@
 import {sensitivities} from './gyro.js';
+import * as highland from './highland.js';
 import * as trials from './trials.js';
 import {labels} from './interactions.js';
 import {SUSPENSION} from './suspension.js';
@@ -175,12 +176,13 @@ export class UI{
     }
   }
   settings(map,fragile,save,run){
-    const climbing=map==='trials',ai=climbing?save.trialAI:save.opponents;
+    const climbing=map==='trials',valley=map==='highland';
+    const ai=valley?save.highlandAI:climbing?save.trialAI:save.opponents;
     if(map!==this.stageMap){
       this.stageMap=map;
-      const list=climbing?trials.STAGES:STAGES;
+      const list=valley?highland.STAGES:climbing?trials.STAGES:STAGES;
       $('segment').replaceChildren(...list.slice(0,-1).map((name,i)=>new Option('CP '+i+' · '+name,i)));
-      document.querySelector('[data-act=quick]').innerHTML=icon('flag')+(climbing?'摩托直接出发':'越野车直接出发');
+      document.querySelector('[data-act=quick]').innerHTML=icon('flag')+(valley?'怪兽车越野出发':climbing?'摩托直接出发':'越野车直接出发');
     }
     for(const b of document.querySelectorAll('[data-act=quality]')){
       b.textContent='画质 · '+(save.quality?'高画质':'流畅');b.setAttribute('aria-pressed',save.quality);
@@ -196,10 +198,10 @@ export class UI{
     }
     for(const b of document.querySelectorAll('[data-act=ai]')){
       b.setAttribute('aria-pressed',String(ai));
-      b.textContent=ai?(climbing?'人机陪跑 · 2 台':'人机对手 · 5 台'):'人机对手 · 关闭';
+      b.textContent=valley?(ai?'越野陪跑 · 2 台':'越野陪跑 · 关闭'):ai?(climbing?'人机陪跑 · 2 台':'人机对手 · 5 台'):'人机对手 · 关闭';
     }
-    const park=map!=='coast',time=climbing?save.trialTime:save.bestTime;
-    $('bestTitle').textContent=climbing?'最快登顶':park?'最快通关':'最远行驶';
+    const park=map!=='coast',time=valley?save.highlandTime:climbing?save.trialTime:save.bestTime;
+    $('bestTitle').textContent=climbing||valley?'最快登顶':park?'最快通关':'最远行驶';
     $('best').textContent=park?(time?clockText(time):'待挑战'):Math.floor(save.bestDistance)+' 米';
     const resume=document.querySelector('[data-act=continue]');
     resume.hidden=!run||run.map!==map||run.finished;
@@ -221,7 +223,12 @@ export class UI{
       if(run.practice)$('headline').textContent=end?'分段练习完成':'练习暂停';
       $('segment').value=Math.min(run.total-1,run.checkpoint);
       if(run.trials&&end&&!run.practice)$('headline').textContent=run.record?'云巅神殿 · 新纪录！':'登顶云巅神殿！';
-      const rows=run.trials?[
+      if(run.highland&&end&&!run.practice)$('headline').textContent=run.record?'翡翠云顶 · 新纪录！':'登顶翡翠云顶！';
+      const rows=run.highland?[
+        ['检查点',run.checkpoint+' / '+run.total,highland.STAGES[run.checkpoint]],
+        ['登顶用时',clockText(run.time),save.highlandTime?'最快 '+clockText(save.highlandTime):'首次挑战'],
+        ['失误次数',run.faults,'海拔 '+Math.round(highland.altitude(run.car.s))+' m'],['总得分',run.score,'最佳 '+save.highlandScore]
+      ]:run.trials?[
         ['检查点',run.checkpoint+' / '+run.total,trials.STAGES[run.checkpoint]],
         ['登顶用时',clockText(run.time),save.trialTime?'最快 '+clockText(save.trialTime):'首次挑战'],
         ['失误次数',run.faults,'海拔 '+Math.round(run.car.pos.y)+' m'],['总得分',run.score,'最佳 '+save.trialScore]
@@ -351,10 +358,17 @@ export class UI{
     if(body.depleted)effects.unshift('断电保护 · '+Math.max(.1,body.recoverySeconds).toFixed(1)+' 秒后恢复动力');
     $('power').classList.toggle('depleted',body.depleted);
     $('power').hidden=!effects.length;$('power').textContent=effects.join(' · ');
-    if(run.trials){
-      $('mileage').textContent='海拔 '+Math.round(body.pos.y)+'m / '+trials.peak+' m';
+    const condition=$('terrain'),hint=run.highland?body.terrainHint:'';
+    if(condition.dataset.kind!==hint){
+      condition.dataset.kind=hint;condition.hidden=!hint;
+      condition.textContent=({mud:'🟤 湿滑泥潭 · 抓地不足',water:'🌊 溪流涉水',rock:'⛰️ 乱石陡坡',gravel:'🪨 碎石坑洼'})[hint]||'';
+    }
+    if(run.trials||run.highland){
+      const route=run.highland?highland:trials;
+      const height=run.highland?highland.heightAt(body.s,highland.locate(body.pos.x,body.pos.z,body.s).x):body.pos.y;
+      $('mileage').textContent='海拔 '+Math.round(height)+' m / '+route.peak+' m';
       $('cp').textContent='CP '+run.checkpoint+' / '+run.total;
-      $('stageName').textContent=trials.STAGES[run.checkpoint];
+      $('stageName').textContent=route.STAGES[run.checkpoint];
       $('timer').textContent=clockText(run.time);$('faults').textContent=run.faults;
     }
     if(run.park){

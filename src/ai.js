@@ -1,5 +1,6 @@
 import {Vector3 as V,Quaternion,Matrix4,MathUtils} from '../vendor/three.module.min.js';
 import * as trials from './trials.js';
+import * as highland from './highland.js';
 import {climb} from './climber.js';
 import {PRESETS,copyPlan} from './presets.js';
 import {Vehicle,STEP} from './physics.js';
@@ -513,9 +514,67 @@ class Climber {
   }
   dispose(){this.car.dispose();}
 }
+// Look ahead along the contour. Use ordinary steering, gas and brakes
+// throughout the valley, even for cars outside the render distance.
+export function trailInput(car,lane=0,pace=1){
+  const s=car.s,row=highland.section(s),v=car.vel.dot(row.f);
+  const side=car.pos.clone().sub(row.c).dot(row.r)-lane;
+  const yaw=Math.atan2(car.forward.dot(row.r),car.forward.dot(row.f));
+  const look=clamp(v*.57,5,14),bend=(highland.section(s+look).heading-row.heading)/look;
+  const turn=clamp((4+.022*v*v)*bend-2.7*(yaw+Math.atan(side/look))+.22*car.omega.dot(row.u),-1,1);
+  let speed=25*pace;
+  if(s>1210&&s<1410)speed=15*pace;
+  else if(s>240&&s<465||s>1920&&s<2150)speed=19*pace;
+  else if(s>985&&s<1070||s>765&&s<925||s>1690&&s<1825)speed=21*pace;
+  speed=Math.min(speed,Math.sqrt(6.3/Math.max(.001,Math.abs(bend))));
+  return {throttle:v<speed?1:v>speed+1.5?-1:0,turn};
+}
+class TrailDriver{
+  constructor(race,id,name){
+    this.id=id;this.name=name;this.cp=race.checkpoint;
+    const plan=PRESETS[id?0:2];
+    this.car=new Vehicle(plan.parts,race.arena,this.cp,race.car.tune);
+    this.model=plan.name;this.lane=id?3.5:-5.3;this.restarts=0;
+    this.spawn(true);
+  }
+  spawn(first=false){
+    const c=this.car;
+    if(!first){c.reset(this.cp);this.restarts++;}
+    const start=highland.CHECKS[this.cp];
+    const s=start-6-this.id*5,lane=this.id?6:-6.5;
+    const clearance=c.origin.y-highland.heightAt(start);
+    c.rb.setTranslation(highland.point(s,lane,clearance),true);
+    c.read();this.pos=c.origin;this.q=c.q;this.s=this.best=c.s=s;
+    this.delay=this.stuck=0;
+  }
+  before(race,drivers){
+    if(this.time!=null)return;
+    if(this.delay){if(!--this.delay)this.spawn();return;}
+    const c=this.car;
+    c.fragile=race.car.fragile;
+    const lane=lerp(this.id?6:-6.5,this.lane,MathUtils.smoothstep(c.s,10,62));
+    this.controls=trailInput(c,lane,this.id?.95:.99);
+    drivers.push({car:c,input:this.controls,emit:(t,d)=>rivalEvent(race,this,t,d)});
+  }
+  after(race){
+    if(this.time!=null||this.delay)return;
+    const c=this.car;this.s=c.s;
+    if(highland.passed(this.cp,c)){
+      c.cp=++this.cp;c.recharge(1);
+      if(this.cp===highland.TOTAL){this.time=race.time;c.rb.setEnabled(false);return;}
+    }
+    if(c.s>this.best+1){this.best=c.s;this.stuck=0;}
+    else this.stuck+=STEP;
+    if(this.stuck>4||highland.fallen(this.cp,c)){
+      this.delay=Math.round(.35/STEP);c.rb.setEnabled(false);
+    }
+  }
+  dispose(){this.car.dispose();}
+}
 export function fleet(race,seed){
   const rnd=generator(seed),pick=list=>list.splice(Math.floor(rnd()*list.length),1)[0];
   const types=TYPES.map((_,i)=>i),pool=[...names];
+  if(race.highland)return [0,1].map(i=>new TrailDriver(race,i,pick(pool)));
   if(race.trials)return [0,1].map(i=>new Climber(race,i,pick(pool),rnd));
   return Array.from({length:5},(_,i)=>new Rival(race,i,randomCar(Math.floor(rnd()*2**32),pick(types)),pick(pool),35+6*rnd()));
 }

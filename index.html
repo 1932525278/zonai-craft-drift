@@ -9,12 +9,12 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="左纳乌怪车">
   <link rel="manifest" href="./manifest.webmanifest">
-  <title>左纳乌怪车工坊 V8.2 多尺寸轮胎与怪兽卡车</title>
+  <title>左纳乌怪车工坊 V9 山地越野版</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Ccircle cx='25' cy='25' r='25' fill='%23027064'/%3E%3Cpath d='M25 4 42 25 25 46 8 25Z' fill='%23ffcb45'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body data-state="TITLE">
-  <canvas id="stage" aria-label="云端跑酷、摩托攀登、海崖公路与载具拼装视图"></canvas>
+  <canvas id="stage" aria-label="云端跑酷、摩托攀登、海崖公路、青山溪谷越野与载具拼装视图"></canvas>
   <main id="game">
     <section id="title">
       <div class="record glass"><i data-i="cup"></i><span><span id="bestTitle">最快通关</span><b id="best">0 米</b></span></div>
@@ -44,13 +44,14 @@
           <use href="#star" x="49" y="74"/><use href="#star" x="817" y="152"/>
           <path fill="#ffdc64" stroke="#095444" stroke-width="4" d="M155 201 430 193 705 201 430 214Z"/>
           <path fill="#075749" stroke="#ffdc64" stroke-width="3" d="M244 188H616L603 204 608 223H252L257 204Z"/>
-          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="24" letter-spacing="2" font-weight="900">V8.2 巨轮越野版</text>
+          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="24" letter-spacing="2" font-weight="900">V9 山地越野版</text>
         </svg>
       </h1>
       <div class="launch"><div class="maps glass" aria-label="地图">
           <button data-act="map" data-value="parkour"><i data-i="cloud"></i>云端秋名山</button>
           <button data-act="map" data-value="trials"><i data-i="summit"></i>摩托窄路攀登</button>
           <button data-act="map" data-value="coast"><i data-i="island"></i>阳光海崖沙盒</button>
+          <button data-act="map" data-value="highland"><i aria-hidden="true">🏞️</i>青山溪谷越野</button>
         </div>
       <div class="choices">
         <button class="hero primary" data-act="build"><i data-i="tools"></i>进入拼装车库</button>
@@ -76,6 +77,7 @@
           <button data-act="map" data-value="parkour"><i data-i="cloud"></i>云端秋名山</button>
           <button data-act="map" data-value="trials"><i data-i="summit"></i>摩托窄路攀登</button>
           <button data-act="map" data-value="coast"><i data-i="island"></i>阳光海崖沙盒</button>
+          <button data-act="map" data-value="highland"><i aria-hidden="true">🏞️</i>青山溪谷越野</button>
         </div><button data-act="quality">画质 · 高画质</button><button data-act="durability" class="durability" aria-pressed="true"></button>
         <button data-act="ai" class="opponents"></button>
         <div class="tuning" role="group" aria-label="悬挂调校"></div>
@@ -107,6 +109,7 @@
         <div class="coastOnly">距离 <b id="distance"></b><span id="personal"></span></div>
         <div class="coastOnly">飞跃 <b id="jump"></b></div>
         <div class="gold">得分 <b id="score"></b></div>
+        <span id="terrain" hidden></span>
       </div>
       <nav id="actions">
         <button data-act="build"><i data-i="tools"></i>改车<kbd>B</kbd></button>
@@ -199,6 +202,7 @@
         <p><b>滑翔</b>　装 9 号滑翔翼和 0 号尾翼。离地松开油门滑翔，S / ↓ 抬头，↑ 压头增速，W 离地 0.35 秒后轻压头。A / D 倾斜转弯。失速时先压头恢复空速，再轻拉抬头。</p>
         <p><b>跑酷</b>　全程 11.2 公里，依次穿过 27 道青金拱门。暂停可选分段练习，练习不计纪录。黑黄箭牌指弯，红白箭牌提示发卡，提前收油再切线，E 弹过风车。剪刀门顶灯变绿时冲，变黄时准备收油。紫色桥面会左右倾斜，沿白线压稳。金桥中央加速，侧桥有风车。贴墙和回环前自动收球。</p>
         <p><b>攀登</b>　用减号选摩托窄胎。W 控油，↓ 后仰翘头，↑ 前压防翻。三连蘑菇前稳在 70～80 km/h，窄弯提前收油。按 E 跳过扫杆，等小闸门打开再过桥。</p>
+        <p><b>溪谷越野</b>　全程 2.4 公里，过 10 道驿门登顶。小轮可沿浅色碎石高坎绕开泥潭和深水。单侧陷泥时向干地一侧反打方向，进乱石坡前先减速。暂停可开启两台越野陪跑车或选择分段练习。</p>
         <p><b>体感</b>　手机用 HTTPS 打开，点「陀螺仪」授权。按平时握姿点「校准水平」，侧倾转弯，后仰抬头。点「标准」可调灵敏度。</p>
         <p><b>救援</b>　R 回检查点修复，T 从头重跑，B 改车后继续当前关卡，P 或 Esc 暂停。手机端支持「左手全向摇杆（上下控制抬头/压头）」与「独立十字俯仰按键」一键切换，横屏视野更宽。</p>
         <button class="primary" data-act="close">知道了</button>

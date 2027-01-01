@@ -16,6 +16,7 @@ export class Sound{
     this.gyro=this.voice('sine',117);this.engine=this.voice('triangle',60);this.motor=this.voice('sawtooth',32);
     this.wind=this.voice('noise',520);this.buffet=this.voice('noise',86);
     this.jet=this.voice('noise',940);this.tire=this.voice('noise',3800);
+    this.splash=this.voice('noise',1700);this.sludge=this.voice('noise',210);
   }
   mute(value){
     this.muted=value;
@@ -49,6 +50,11 @@ export class Sound{
     this.buffet.g.setTargetAtTime(air*separation*(.83+.35*Math.sin(t*74)),t,.038);
     this.jet.g.setTargetAtTime(body?.boost ? 0.47:0,t,.063);
     this.tire.g.setTargetAtTime(body?.drifting ? 0.17:0,t,.045);
+    const speed=Math.min(1,(body?.speed||0)/22),water=body?.waterIntensity||0,mud=body?.mudIntensity||0;
+    this.splash.pitch.setTargetAtTime(980+1700*speed+260*Math.sin(16*t),t,.04);
+    this.splash.g.setTargetAtTime(water*speed*(.47+.1*Math.cos(t*26)),t,.064);
+    this.sludge.pitch.setTargetAtTime(175+speed*280+95*Math.sin(29*t),t,.028);
+    this.sludge.g.setTargetAtTime(mud*(speed+.25*Math.abs(gas))*(.4+.19*Math.sin(45*t)),t,.037);
   }
   play(event){
     if(!this.ctx||this.muted) return;

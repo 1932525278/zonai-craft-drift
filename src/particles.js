@@ -2,6 +2,7 @@ import {PARTS,Y} from './parts.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 const schemes={
+  mud:[0x301b0f,0xa76835,0x170e09],dust:[0xf1c48c,0xbd915e,0xe4b87b],spray:[0x9be9ff,0xd6fff9,0xffffff],
   sparks:[0x25fff2,0xffca32,0xff3b38],break:[0x0cffa7,0xafff55,0x38fffb],celebrate:[0xff5555,0xffce19,0x55ffef],
   fire:[0x62ffdd,0xfff8a3,0x1df5ce],smoke:[0xfffbe8,0xf6f5e2,0xd2ebe7],
   soot:[0x252b31,0x454348,0x161f26],ember:[0xff781f,0xffbf4a,0xff4513],arc:[0x5afffe,0xffcd56,0xc7fffa],
@@ -87,7 +88,27 @@ export class Particles{
       a.v.y+=2.1;a.c.setHex(i%3?color:0xfff195);
     }
   }
-  trail(body){
+  scatter(body,n,dt){
+    const speed=Math.abs(n.roadSpeed),water=n.waterIntensity,mud=n.mudIntensity;
+    const kind=water&&speed>2?'spray':mud&&(n.motor||speed>4||Math.abs(n.rel.dot(n.side))>.75)?'mud':
+      (n.surface==='gravel'||n.surface==='dirt')&&!n.front&&speed>10?'dust':null;
+    if(!kind)return;
+    const k=Math.min(1,speed/24),r=Math.random;
+    const amount=water?(72+178*k)*(.55+.45*water):mud?(43+125*k)*(.4+.6*mud):36*k;
+    n.scatter=(n.scatter||0)+this.density*amount*dt;
+    while(n.scatter>=1){
+      n.scatter--;
+      const a=this.pool[this.index++%this.pool.length],side=Math.sign(n.lateral)||(r()<.5?1:-1);
+      a.kind=kind;a.c.setHex(schemes[kind][Math.floor(3*r())]);
+      a.p.copy(n.point).addScaledVector(n.side,side*(n.wheelSpec.width*.42+.18*r()));
+      a.p.y+=n.waterDepth+.06;
+      a.life=a.max=(water?.74:mud?.8:.52)*(.68+.32*r());
+      a.size=water?.03+.098*r():mud?.049+.15*r():.11+.21*r();
+      a.v.copy(body.vel).multiplyScalar(.29+.46*r()).addScaledVector(n.side,side*(.24+r())*(1+6*k));
+      a.v.y=(water?3.8+8*k:mud?3+6*k:1.8)*(.33+.78*r());
+    }
+  }
+  trail(body,dt=1/60){
     if(body.powers?.turbo>body.arena.time||body.padTime>.27){
       for(let j=0;j<3*this.density;j++){
         const a=this.lines[this.head++%this.lines.length],t=Math.random()*Math.PI*2;
@@ -103,7 +124,8 @@ export class Particles{
       }
       if(n.p.type==='wing')this.condensation(body,n);
       if(n.nozzle&&body.boost) this.burst('fire',n.world,3,this.dir.copy(n.nozzle).applyQuaternion(body.q));
-      if(n.contact&&body.drifting&&!n.front)
+      if(n.contact&&body.arena.map==='highland')this.scatter(body,n,dt);
+      if(n.contact&&body.drifting&&!n.front&&!n.mudIntensity&&!n.waterIntensity)
         this.burst('smoke',n.point,2);
     }
   }
@@ -122,13 +144,13 @@ export class Particles{
       if((a.life-=dt)<=0) continue;
       const smoke=a.kind==='smoke'||a.kind==='soot',bolt=a.kind==='bolt';
       const s=a.size*(smoke?1.65-a.life/a.max:a.life/a.max);
-      if(!smoke&&!bolt)a.v.y-=dt*(a.kind==='star'?5:13);
+      if(!smoke&&!bolt)a.v.y-=dt*(a.kind==='star'?5:a.kind==='dust'?.9:a.kind==='spray'?20:13);
       if(!bolt)a.p.addScaledVector(a.v,dt);
       o.position.copy(a.p);
       o.rotation.set(a.life*8,i,a.life*4);
-      const streak=a.kind==='star'||a.kind==='ember'||a.kind==='arc';
+      const streak=a.kind==='star'||a.kind==='ember'||a.kind==='arc'||a.kind==='spray';
       if(streak||bolt)o.quaternion.setFromUnitVectors(Y,this.dir.copy(a.v).normalize());
-      o.scale.set(s,bolt?a.v.length()*.61:s*(streak?4:a.kind==='ring'||a.kind==='box'?2.44:1),s);
+      o.scale.set(s,bolt?a.v.length()*.61:s*(a.kind==='spray'?2.65:streak?4:a.kind==='ring'||a.kind==='box'?2.44:1),s);
       o.updateMatrix();this.mesh.setMatrixAt(i,o.matrix);this.mesh.setColorAt(i++,a.c);
     }
     this.mesh.count=i;this.mesh.instanceMatrix.needsUpdate=true;

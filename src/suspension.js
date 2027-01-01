@@ -2,8 +2,52 @@ import {Vector3 as V,MathUtils} from '../vendor/three.module.min.js';
 import R from '../vendor/rapier.mjs';
 import {GRAVITY,STEP} from './arena.js';
 import {PARTS} from './parts.js';
+import {sampleSurface} from './highland.js';
+import {sampleWorldHeight} from './coast.js';
 
 const {clamp}=MathUtils;
+// Each entry is [grip, rolling multiplier, additional drive load, viscosity
+// or hydrodynamic coefficient]. Road and sand retain the coastal compounds.
+const compounds=['small_wheel','wheel','monster_wheel','moto_wheel'];
+const soil={
+  dirt:  [[.88,1.08],[.98,1],[1.02,1],[.96,1.02]],
+  gravel:[[.74,1.22],[.95,1.04],[1.02,1.02],[.92,1.06]],
+  rock:  [[.78,1.12],[.96,1.04],[1.08,1.02],[.98,1.04]],
+  grass: [[.76,1.24],[.90,1.08],[.98,1.04],[.88,1.10]],
+  mud:   [[.36,2.80,.35,1.36],[.74,1.45,.16,.36],[.92,1.15,.08,.13],[.62,1.65,.20,.51]],
+  water: [[.48,1,.22,.065],[.78,1,.12,.032],[.90,1,.06,.008],[.70,1,.15,.04]]
+};
+soil.bridge=soil.dirt;
+const priority={gravel:1,rock:2,mud:3,water:4};
+function contactMaterial(car,n){
+  const {x,z}=n.point;
+  if(car.arena.map==='coast'){
+    n.surface=sampleWorldHeight(x,z).surface;
+    n.grip=n.surface==='sand'?.56:n.surface==='grass'?.76:1;
+    return;
+  }
+  if(car.arena.map!=='highland')return;
+  const {surface,waterDepth,mudDepth}=sampleSurface(x,z,car.s,n.point.y);
+  n.surface=surface;n.waterDepth=waterDepth;n.mudDepth=mudDepth;
+  const [grip,rolling,extra=0,drag=0]=soil[surface][n.compound];
+  n.grip=grip;n.rollingMult=rolling;n.driveCost=1+extra;
+  if((priority[surface]||0)>(priority[car.terrainHint]||0))car.terrainHint=surface;
+  if(mudDepth){
+    n.mudIntensity=clamp(mudDepth/.28,0,1);
+    n.viscosity=drag*n.mudIntensity;
+    car.mudIntensity=Math.max(car.mudIntensity,n.mudIntensity);
+  }
+  if(waterDepth){
+    // Clearance at this axle follows live spring deflection, chassis floor
+    // height (including raised sockets) and roll. Tyres displace water
+    // even when there is no bow wave touching the underside.
+    const margin=Math.max(0,n.world.y-n.point.y+(car.floorY-n.base.y)*car.up.y-.08);
+    n.submerge=clamp(waterDepth-margin,0,1);
+    n.waterIntensity=clamp(waterDepth/.58,0,1);
+    n.hydro=drag*(.38*n.waterIntensity+3.2*n.submerge);
+    car.waterIntensity=Math.max(car.waterIntensity,n.waterIntensity);
+  }
+}
 // Each corner has its own spring (N/m), dampers (N s/m) and travel (m).
 const MAX_LOAD=6800, MAX_ROLLING_POWER=1350;
 export const SUSPENSION={
@@ -26,6 +70,7 @@ export function axles(car){
     n.rel=new V();n.tangent=new V();n.side=new V();n.force=new V();
     n.normalLoad=n.loadRatio=n.compression=0;
     const spec=n.wheelSpec=PARTS[n.p.type];
+    n.compound=compounds.indexOf(n.p.type);
     setTravel(n,car.tune);
     n.ratedLoad=spec.ratedKg*GRAVITY;
     n.travel=spec.radius-n.rest;
@@ -87,6 +132,8 @@ function sample(car,n,throttle){
   ray.dir.copy(down);
   const groups=car.shield?0x0001fff8:0x0001fffd;
   n.contact=false;n.motor=n.brake=n.load=n.loadRatio=n.normalLoad=n.compression=0;
+  n.grip=n.rollingMult=n.driveCost=1;n.surface='';
+  n.viscosity=n.hydro=n.mudIntensity=n.waterIntensity=n.mudDepth=n.waterDepth=n.submerge=n.dragForce=0;
   n.steer=n.front?-car.steer*(n.moto?clamp(12/(car.speed+4),.25,.59):clamp(10/(car.speed+4),.205,.53)):0;
   n.tangent.copy(car.forward).applyAxisAngle(up,n.steer);
   let hit=footprint(car,n,0,groups);
@@ -107,6 +154,7 @@ function sample(car,n,throttle){
     return;
   }
   n.travel=radius-rest+n.compression;
+  contactMaterial(car,n);
   n.rel.copy(rb.velocityAtPoint(n.point));
   if(n.other)n.rel.sub(n.other.velocityAtPoint(n.point));
   const rate=-n.rel.dot(n.normal),r=n.compression/stroke;
@@ -134,11 +182,11 @@ function demand(car,n,throttle){
     const ratio=Math.abs(speed)/max;
     n.motor=throttle*peak*clamp(1-ratio**curve,0,1);
   }
-  return n.motor?watts:0;
+  return n.motor?watts*n.driveCost:0;
 }
 
 function apply(car,n,throttle,power){
-  const {mass,grip,drifting,forward,rb}=car;
+  const {mass,drifting,forward,rb}=car,{grip}=n;
   const {normal,point,rel,tangent,side,force,other,load,roadSpeed:speed}=n;
   const {radius,gripMult,referenceGrip,rolling:loss,traction,sideGrip,frontStiffness,ratedKg}=n.wheelSpec;
   n.normalLoad=load;n.loadRatio=load/n.ratedLoad;
@@ -147,7 +195,7 @@ function apply(car,n,throttle,power){
   n.spin-=speed/(2*radius)*STEP;
   n.motor*=power;
   const motor=n.motor+n.brake;
-  const rolling=-speed*(loss*n.normalLoad);
+  const rolling=-speed*(loss*n.normalLoad)*n.rollingMult;
   // Load sensitivity and combined slip: lateral capacity left after braking.
   // The original narrow tyre's measured compound (1.22) is the reference
   // for its longitudinal and lateral curves. Preserve its wheelie balance.
@@ -157,13 +205,26 @@ function apply(car,n,throttle,power){
   // Tyre hysteresis saturates under sustained high-speed compression.
   // Limit dissipated power per tyre, including during high-g banking.
   const lossLimit=MAX_ROLLING_POWER/Math.max(1,Math.abs(speed));
-  const longitudinal=clamp(motor*corner+clamp(rolling,-lossLimit,lossLimit),-driveLimit,driveLimit)*grip;
+  const rollingForce=clamp(rolling,-lossLimit,lossLimit);
+  // Soft ground dissipates rolling energy even when grip is low.
+  const longitudinal=car.arena.map==='highland'?
+    clamp(motor*corner*grip+rollingForce,-driveLimit*grip,driveLimit*grip):
+    clamp(motor*corner+rollingForce,-driveLimit,driveLimit)*grip;
   const usage=gripLoad?longitudinal/(traction*gripLoad*grip):0;
   const limit=sideGrip*gripLoad*Math.sqrt(Math.max(0,1-usage*usage));
   const stiffness=(n.front?frontStiffness:320)*Math.pow(n.loadRatio,.52)*Math.max(1,ratedKg/10);
   const lateral=clamp(-slip*stiffness,-limit,limit)*grip*(drifting?(n.front ? .9:.085):1);
   force.copy(normal).multiplyScalar(load).addScaledVector(tangent,longitudinal)
     .addScaledVector(side,lateral);
+  if(n.viscosity||n.hydro){
+    // Apply the full tangential resistance at the patch. No yaw assist:
+    // moment is the lever arm to the COM crossed with the actual drag.
+    const v=Math.hypot(speed,slip),share=mass/car.wheels;
+    const drag=share*(n.viscosity+n.hydro*v);
+    force.addScaledVector(tangent,-speed*drag).addScaledVector(side,-slip*drag);
+    n.dragForce=v*drag;
+    force.y+=share*GRAVITY*(.026*n.waterIntensity+.18*n.submerge);
+  }
   rb.addForceAtPoint(force,point,true);
   if(!n.front)car.rearDrive+=longitudinal/mass;
   if(car.powered&&car.moto&&car.narrow&&car.gyros){
@@ -181,6 +242,7 @@ function apply(car,n,throttle,power){
 
 export function sampleSuspension(car,throttle){
   car.rollTorque=0;car.rearDrive=0;
+  car.terrainHint='';car.mudIntensity=car.waterIntensity=0;
   for(const n of car.tires)sample(car,n,throttle);
   // Both ends of a bar use this step's measurements. No fictitious net lift.
   for(const [a,b] of car.pairs){

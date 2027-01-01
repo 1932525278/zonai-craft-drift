@@ -170,7 +170,7 @@ function bricks(parent,def){
     pieces.instanceMatrix.needsUpdate=true;
   };
 }
-// Share the cut crystal, gilded ribs and light rings across all three roads.
+// Share the cut crystal, gilded ribs and light rings across all roads.
 let cellModel;
 function cell(parent,{s}){
   if(!cellModel){
@@ -223,6 +223,7 @@ function cell(parent,{s}){
 }
 export function festival(parent,map){
   const make={item,bounce:mushroom,fan,nitro,brick:bricks,cell};
+  const range=map==='highland'?180:240;
   const groups=layout(map).map(m=>{
     const g=new T.Group();parent.add(g);g.name=m.kind+' '+m.s;
     g.position.copy(m.p);g.quaternion.copy(m.q);
@@ -230,7 +231,7 @@ export function festival(parent,map){
   });
   return (run,camera)=>{
     groups.forEach(({g,sync},i)=>{
-      g.visible=g.position.distanceToSquared(camera.position)<240**2;
+      g.visible=g.position.distanceToSquared(camera.position)<range**2;
       if(g.visible)sync(run.arena.extras[i],run.arena.time);
     });
   };

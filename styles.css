@@ -881,3 +881,46 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
   #build #parts button::after{font-size:10px}
   [data-state=BUILD] #toast{font-size:12px;padding:5px 12px;top:calc(var(--top) + 90px)}
 }
+
+/* Keep the road ahead clear. Surface warnings hang off the telemetry dial. */
+[data-map=highland] .coastOnly{display:none}
+#terrain{display:block;position:absolute;top:calc(100% + 8px);left:0;white-space:nowrap;
+  color:#ffedb3;background:#114841ef;border:1px solid #ffdb74;border-radius:12px;
+  padding:.32em .86em;box-shadow:0 3px 8px #18363240;text-shadow:0 1px 1px #123e37}
+#terrain[data-kind=mud]{background:#482c20ed;color:#ffdf9e}
+#terrain[data-kind=water]{background:#045b6cef;color:#d7ffff;border-color:#97fff6}
+.maps [data-value=highland] i{font-style:normal}
+@media(min-width:961px) and (max-width:1560px){
+  #build .setting .maps button{padding-inline:8px;font-size:12px}
+  #build .setting .tuning{position:absolute;top:calc(100% + 5px);left:0}
+  #build .buildhint{top:calc(var(--top) + 153px)}
+}
+@media(max-width:960px){
+  #build .setting .maps button i{display:none}
+  #build .setting .maps button{padding-inline:5px}
+  #build .setting{gap:4px}
+  #build .setting .tuning{position:absolute;top:calc(100% + 4px);left:0}
+}
+@media(max-width:660px){
+  #title .launch .maps{display:grid;grid-template-columns:1fr 1fr;width:100%;border-radius:20px;gap:2px}
+  #title .launch .maps button{font-size:12px;padding:0 5px;gap:5px}
+  #title .maps button i{display:inline-flex}
+  #title .choices{gap:8px}
+  #title .hero{font-size:clamp(12px,3.8vw,16px);padding:0 11px;gap:4px}
+  #build .setting .maps{flex:1 0 100%;gap:0}
+  #build .setting .maps button{padding-inline:3px;flex:1 1 auto;font-size:clamp(10px,2.8vw,12px)}
+  #build .setting .tuning{position:static}
+  #build .setting{justify-content:center}
+  #build #stats{top:calc(var(--top) + 208px)}
+  #drive #terrain{font-size:11px;padding:4px 7px}
+}
+@media(orientation:landscape) and (max-height:560px){
+  #drive #terrain{font-size:11px;padding:4px 8px}
+  #build .setting .tuning{position:absolute;top:calc(100% + 2px)}
+  #build .setting .maps button{padding-inline:4px}
+}
+@media(orientation:landscape) and (max-width:660px){
+  #title .launch .maps{display:flex;width:auto}
+  #title .launch .maps button i{display:none}
+  #build .setting .maps{flex:auto}
+}

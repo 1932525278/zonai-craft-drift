@@ -2,6 +2,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import {batch,makeCar,disposeTree,PARTS} from './parts.js';
 import {finish} from './finish.js';
 import {festival} from './festival.js';
+import {valley} from './valley.js';
 import {tower,islands} from './tower.js';
 import {skyway,showroom} from './skyway.js';
 import {course,SEA,rows,rowIndex,roadX,roadYaw,sampleWorldHeight,cratePositions,max} from './coast.js';
@@ -221,6 +222,7 @@ function skySea(scene){
   // Mood presets: Coast (Mediterranean bright), Parkour (Golden Sky Garden),
   // Trials low valley (Emerald Cloud Canyon) -> Trials high summit (Celestial Golden Temple)
   const moods={
+    highland:{zenith:new COL(0x186bd4),mid:new COL(0x56caf8),horizon:new COL(0xe6fcf2),glow:new COL(0xffe49c),cloud:new COL(0xfafffc),sun:new V3(.56,.44,-.70).normalize()},
     coast:{zenith:new COL(0x0f5cc8),mid:new COL(0x36c2ff),horizon:new COL(0xe2fff7),glow:new COL(0xffe192),cloud:new COL(0xffffff),sun:new V3(.68,.38,-.62).normalize()},
     parkour:{zenith:new COL(0x1348ae),mid:new COL(0x3ea4f2),horizon:new COL(0xffdfba),glow:new COL(0xffc36c),cloud:new COL(0xfff5e2),sun:new V3(.64,.26,-.72).normalize()},
     trialsLow:{zenith:new COL(0x0e5e9e),mid:new COL(0x35c0d8),horizon:new COL(0xd9fff2),glow:new COL(0xffe296),cloud:new COL(0xf4fffd),sun:new V3(.58,.36,-.72).normalize()},
@@ -230,6 +232,7 @@ function skySea(scene){
   return (camera,t,map,altitude=0)=>{
     u.uTime.value=seaUniforms.waterClock.value=t;
     sky.position.copy(camera.position);
+    sea.visible=map!=='highland';
     sea.position.set(camera.position.x,SEA,camera.position.z);
     if(map==='trials'){
       const p=THREE.MathUtils.clamp((altitude-24)/315,0,1);
@@ -243,7 +246,7 @@ function skySea(scene){
       u.uCloudTint.value.lerpColors(from.cloud,to.cloud,f);
       u.uSunDir.value.lerpVectors(from.sun,to.sun,f).normalize();
     }else{
-      const m=map==='coast'?moods.coast:moods.parkour;
+      const m=map==='highland'?moods.highland:map==='coast'?moods.coast:moods.parkour;
       u.uZenith.value.copy(m.zenith);u.uMid.value.copy(m.mid);u.uHorizon.value.copy(m.horizon);
       u.uGlow.value.copy(m.glow);u.uCloudTint.value.copy(m.cloud);u.uSunDir.value.copy(m.sun);
     }
@@ -509,6 +512,9 @@ export function makeWorld(scene){
   const fogLow=new COL(0xc8f4f2),fogMid=new COL(0xeadcc8),fogHigh=new COL(0xc9d5f4);
 
   const mountain=new THREE.Group();scene.add(mountain);
+  const valleyRoot=new THREE.Group(),valleyFog=new THREE.Fog(0xd8f4ec,115,740);
+  scene.add(valleyRoot);
+  let syncValley;
   let ascent;
   const coast=new THREE.Group(),park=new THREE.Group(),display=new THREE.Group();
   scene.add(coast,park,display);
@@ -547,14 +553,18 @@ export function makeWorld(scene){
       const sky=map!=='coast',driving=!!run;
       const alt=run?run.car.pos.y:24;
       mountain.visible=driving&&map==='trials';
-      scene.fog=sky?horizon:mist;
+      valleyRoot.visible=driving&&map==='highland';
+      scene.fog=valleyRoot.visible?valleyFog:sky?horizon:mist;
       coast.visible=!sky;park.visible=map==='parkour'&&driving;display.visible=sky&&!driving;
       view.decor.visible=title;pad.visible=!driving;
       if(pad.visible&&pad.userData.tick)pad.userData.tick(t);
 
       // Adapt sky atmosphere, fog tint, and sunlight warmth to map & climbing altitude
-      atmosphere(camera,t,map,alt);
-      if(map==='trials'&&driving){
+      atmosphere(camera,t,map==='highland'&&!driving?'parkour':map,alt);
+      rim.color.setHex(valleyRoot.visible?0xffd99c:0xffbe7d);
+      if(valleyRoot.visible){
+        sun.color.setHex(0xfff4d6);hemi.color.setHex(0xcdf0ff);hemi.groundColor.setHex(0x8cc27a);
+      }else if(map==='trials'&&driving){
         const p=THREE.MathUtils.clamp((alt-24)/315,0,1);
         horizon.color.lerpColors(p<.5?fogLow:fogMid,p<.5?fogMid:fogHigh,p<.5?p*2:(p-.5)*2);
         sun.color.lerpColors(sunNoon,sunSummit,p);
@@ -572,6 +582,10 @@ export function makeWorld(scene){
 
       if(run)sun.target.position.copy(run.car.pos);else sun.target.position.set(0,0,0);
       sun.position.copy(sun.target.position).add(new THREE.Vector3(17,29,14));
+      if(valleyRoot.visible){
+        sun.position.copy(sun.target.position).add(new V3(.56,.44,-.70).multiplyScalar(38));
+        syncValley??=valley(valleyRoot);syncValley(run,camera,t,sun.shadow.mapSize.x>=2048);return;
+      }
       if(mountain.visible){
         ascent??=tower(mountain);ascent(run,camera,t);return;
       }
@@ -588,7 +602,7 @@ export function makeWorld(scene){
       });
     },
     collect(run,onHit){
-      if(run.park||run.trials)return;
+      if(run.park||run.trials||run.highland)return;
       for(const r of objects.rings)if(r.visible&&run.car.pos.distanceToSquared(r.position)<6.76){
         r.visible=false;run.score+=200;onHit('ring',r.position);
       }
@@ -644,7 +658,7 @@ export class RivalsView{
       if(!visible)continue;
       if(rig.visible){
         car.sync(rig,dt);
-        if(bot.time==null&&dt)fx.trail(car);
+        if(bot.time==null&&dt)fx.trail(car,dt);
         if(bot.pickup&&bot.pickup!==item.pickup&&run.time-bot.pickup.time<.15){
           item.pickup=bot.pickup;fx.burst(item.pickup.kind,car.pos,22);
         }

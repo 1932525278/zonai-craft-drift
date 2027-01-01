@@ -1,6 +1,7 @@
 import R from '../vendor/rapier.mjs';
 import {Vector3 as V,Matrix4,Quaternion,MathUtils} from '../vendor/three.module.min.js';
 import {section,EXTRAS,widthAt} from './track.js';
+import * as highland from './highland.js';
 import * as trials from './trials.js';
 import {roadX,roadYaw,sampleWorldHeight} from './coast.js';
 
@@ -14,15 +15,15 @@ function coastRow(s){
   return {c:new V(x,sampleWorldHeight(x,-s).height,-s),r:new V(Math.cos(yaw),0,-Math.sin(yaw))};
 }
 export function layout(map){
-  const tower=map==='trials',coast=map==='coast';
-  const road=coast?coastRow:tower?trials.section:section;
-  return (coast?coastCells:tower?trials.extras:EXTRAS).map(([kind,s,x])=>{
+  const tower=map==='trials',coast=map==='coast',valley=map==='highland';
+  const road=valley?highland.section:coast?coastRow:tower?trials.section:section;
+  return (valley?highland.extras:coast?coastCells:tower?trials.extras:EXTRAS).map(([kind,s,x])=>{
     const {c,r}=road(s);
     const f=road(s+.1).c.sub(road(s-.1).c).projectOnPlane(r).normalize(),u=r.clone().cross(f);
     const q=new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(r,u,f.clone().negate()));
-    const w=coast?17:tower?trials.width(s):widthAt(s);
+    const w=valley?highland.widthAt(s):coast?17:tower?trials.width(s):widthAt(s);
     const side=kind==='fan'?x:0;
-    const p=c.clone().addScaledVector(r,side?side*(w/2+2):x);
+    const p=valley?highland.point(s,x):c.clone().addScaledVector(r,side?side*(w/2+2):x);
     return {kind,s,p,q,r,u,f,w,side,until:0,hit:-Infinity,blocks:[],cool:new WeakMap()};
   });
 }
