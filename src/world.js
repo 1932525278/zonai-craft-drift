@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import {batch} from './parts.js';
+import {batch,makeCar,disposeTree,PARTS} from './parts.js';
 
 import {skyway,showroom} from './skyway.js';
 import {course,SEA,rows,rowIndex,roadX,roadYaw,sampleWorldHeight,cratePositions,max} from './coast.js';
@@ -40,7 +40,7 @@ function platform(scene){
   return disk;
 }
 function skySea(scene){
-  const sky=new THREE.Mesh(new THREE.SphereGeometry(420,32,20),new THREE.ShaderMaterial({
+  const sky=new THREE.Mesh(new THREE.SphereGeometry(1500,32,20),new THREE.ShaderMaterial({
     side:THREE.BackSide,depthWrite:false,
     vertexShader:`varying vec3 dir;
     void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
@@ -280,7 +280,7 @@ function props(scene){
   return {rings,crates};
 }
 export function makeWorld(scene){
-  const mist=new THREE.Fog(0xc1eeff,55,232),horizon=new THREE.Fog(0xc8f4ff,95,345);
+  const mist=new THREE.Fog(0xc1eeff,55,232),horizon=new THREE.Fog(0xc8f4ff,260,1210);
   const coast=new THREE.Group(),park=new THREE.Group(),display=new THREE.Group();
   scene.add(coast,park,display);
   scene.add(new THREE.HemisphereLight(0xe1f5ff,0xffddba,1.72));
@@ -303,7 +303,7 @@ export function makeWorld(scene){
       atmosphere(camera,t);
       if(run)sun.target.position.copy(run.car.pos);else sun.target.position.set(0,0,0);
       sun.position.copy(sun.target.position).add(new THREE.Vector3(17,29,14));
-      if(sky){if(driving)sync(run,t);return;}
+      if(sky){if(driving)sync(run,t,camera);return;}
       view.update(camera,t);
       for(const r of objects.rings)r.rotation.y=t*1.34+r.position.z*.012;
       if(!run)return;
@@ -320,4 +320,68 @@ export function makeWorld(scene){
       }
     }
   };
+}
+
+// The near model shares the driver's rig. At racing distances a single
+// vertex-colour mesh preserves the silhouette of this particular blueprint.
+function silhouette(plan){
+  const b=batch(),colors={frame:0xd8903b,wheel:0x1c343a,wing:0xfff2d0,fin:0xe67030,
+    seat:0x27d9b1,thruster:0x10645b,balloon:0xff8045,bumper:0x158d88,spring:0xe18d27,stabilizer:0x17c788};
+  for(const p of plan){
+    const size=PARTS[p.type].size;
+    if(p.type==='balloon')b.ball(colors.balloon,p.x,p.y+.64,p.z,.55,1,.55);
+    else b.box(colors[p.type],p.x,p.y,p.z,...size);
+  }
+  const mesh=b.mesh();mesh.castShadow=mesh.receiveShadow=false;
+  return mesh;
+}
+export class RivalsView{
+  constructor(scene){this.scene=scene;this.items=[];}
+  clear(){
+    this.items.forEach(({rig,low,label})=>{disposeTree(rig);disposeTree(low);label.remove();});
+    this.items=[];
+  }
+  update(run,camera,fx,dt){
+    if(this.items.length!==run.bots.length||this.items[0]?.bot!==run.bots[0]){
+      this.clear();
+      this.items=run.bots.map(bot=>{
+        const plan=bot.car.plan,rig=makeCar(plan),low=silhouette(plan);
+        this.scene.add(rig,low);
+        const label=document.createElement('span');
+        label.className='rival';document.getElementById('rivals').append(label);
+        const height=1.16+Math.max(...plan.map(p=>p.y+(p.type==='balloon'?1.6:.6)));
+        return {bot,rig,low,label,height};
+      });
+    }
+    camera.updateMatrixWorld();
+    const placed=[];
+    for(const item of this.items){
+      const {bot,rig,low,label,height}=item,{car,pos}=bot;
+      const d=pos.distanceTo(camera.position);
+      const visible=d<950&&!bot.delay;
+      rig.visible=visible&&!bot.far&&d<64;
+      low.visible=visible&&!rig.visible;
+      label.hidden=true;
+      if(!visible)continue;
+      if(rig.visible){
+        car.sync(rig,dt);
+        if(bot.time==null&&dt)fx.trail(car);
+      }else{
+        low.position.copy(pos);low.quaternion.copy(bot.q);
+      }
+      if(d>100||bot.far)continue;
+      const pin=pos.clone().addScaledVector(car.up,height).project(camera);
+      if(Math.abs(pin.z)>1||Math.abs(pin.x)>.92||pin.y>.93||pin.y<-.68)continue;
+      const x=(pin.x+1)*.5*innerWidth,y=(1-pin.y)*.5*innerHeight;
+      if(x<Math.min(310,innerWidth*.35)&&y<(innerHeight<560?166:256))continue;
+      if(placed.some(p=>Math.abs(p.x-x)<91&&Math.abs(p.y-y)<26))continue;
+      placed.push({x,y});
+      label.hidden=false;
+      label.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px) translate(-50%,-100%)';
+      label.style.opacity=Math.min(1,(100-d)/44);
+      if(item.rank!==bot.rank){
+        item.rank=bot.rank;label.textContent='①②③④⑤⑥'[bot.rank-1]+' '+bot.name;
+      }
+    }
+  }
 }

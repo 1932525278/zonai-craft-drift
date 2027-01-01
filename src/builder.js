@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { PARTS,makePart,makeCar,disposeTree,overlap,inGrid,exhaust,yaw,Y } from './parts.js';
 import { part,copyPlan,PRESETS } from './presets.js';
+import {workshopRolls} from './randomizer.js';
 import { measure } from './physics.js';
 
 const clamp=THREE.MathUtils.clamp;
@@ -8,6 +9,7 @@ const v=(x,y,z)=>new THREE.Vector3(x,y,z);
 export class Builder{
   constructor(scene,camera,canvas,plan,change,notify){
     Object.assign(this,{scene,camera,canvas,plan,change,notify});
+    this.roll=workshopRolls();
     this.history=[];this.type='frame';this.rot=0;this.pitch=0;this.tool='place';
     this.root=new THREE.Group();scene.add(this.root);this.root.visible=false;
     this.ray=new THREE.Raycaster();this.pointer=new THREE.Vector2();
@@ -204,7 +206,11 @@ export class Builder{
     this.plan=plan;this.rebuild();this.sound(sound);
   }
   action(act,value){
-    if(act==='undo'){
+    if(act==='random'){
+      const roll=this.roll();
+      this.commit(roll.parts);
+      this.notify('已随机拼装：「'+roll.name+'」');
+    }else if(act==='undo'){
       if(this.history.length){this.plan=this.history.pop();this.rebuild();this.sound('delete');}
     }else if(act==='clear') this.commit([part('seat',0,0,0)],'delete');
     else if(act==='preset'){

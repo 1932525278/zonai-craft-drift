@@ -1,0 +1,149 @@
+﻿node checks/v3-physics.mjs
+gas balanced deg 6.33 compression m 0.243 0.02 N [ 291.538, 14.292 ]
+brake balanced deg -6.829 compression m 0.265 0.024 N [ 326.018, 18.984 ]
+right balanced deg 10.488 compression m 0.292 0.003 N [ 404.774, 0 ]
+right soft deg 12.685 compression m 0.416 0.023 N [ 358.856, 0 ]
+right stiff deg 5.268 compression m 0.157 0.01 N [ 372.485, 0 ]
+front step m, right/left N [ 0.14, 384.053, 176.663 ] [ 0.14, 421.657, 139.058 ]
+soft peak m 0.647 sag m 0.424 return s 0.217 overshoot m 0.032
+balanced peak m 0.543 sag m 0.394 return s 0.192 overshoot m 0.024
+stiff peak m 0.39 sag m 0.303 return s 0.133 overshoot m 0.06
+tail 1 km/h 174.051 rear m 0.146 0.341 N 179.761 495.804
+tail 0 km/h 174.959 rear m 0.137 0.168 N 163.037 198.777
+tail 1 km/h 173.276 rear m 0.146 0.363 N 179.761 517.435
+tail 1 km/h 173.639 rear m 0.131 0.32 N 184.858 511.368
+takeoff m/s 45.318 glide m 139.527 bare m 62.963 gain % 121.6
+alpha 0 CL 0 CD 0.011
+alpha 8 CL 0.684 CD 0.028
+alpha 18 CL 1.539 CD 0.096
+alpha 22 CL 1.056 CD 0.232
+alpha 25 CL 0.465 CD 0.436
+alpha 30 CL 0.338 CD 0.575
+alpha 40 CL 0.384 CD 0.766
+16 vs 31 deg: lift/weight and drag N [ 3.066, 140.523 ] [ 1.128, 1072.803 ]
+fin 1 slip deg 16.616 2.037
+fin 0 slip deg 16.616 15.473
+left wing only rad/s 3.28
+forward CoL pitch deg 35.988
+control torque spread at 0/20/40 m/s [ 0, 419.032, 1676.129 ]
+{ throttle: -1 } pitch/bank/heading deg [ 25.967, -0, 0 ]
+{ pitch: -1 } pitch/bank/heading deg [ -23.413, 0, 0 ]
+{ turn: -1 } pitch/bank/heading deg [ 3.43, 50.128, -11.461 ]
+{ turn: 1 } pitch/bank/heading deg [ 3.43, -50.128, 11.461 ]
+stall m/s 16.743 min pitch deg -17.736 descent m 4.365
+V3 physics OK
+
+node checks/v4-physics.mjs
+route 11200 m, surveyed 3D 11268.27 CP 27 widths {
+  road: [ 44, 40, 38 ],
+  loop: [ 30 ],
+  wall: [ 42 ],
+  grid: [ 54 ],
+  gold: [ 4.8 ],
+  side: [ 14 ],
+  finish: [ 54 ]
+}
+loop 3950 radius 34 lateral 40
+loop 7890 radius 36 lateral -40
+loop 8310 radius 40 lateral 40
+seed 0 飞旋火箭跑车 km/h, min turn, landed at m 146.89 0.24 137.13
+seed 1 蜜瓜滑翔战机 km/h, min turn, landed at m 131.51 0.28 202.55
+seed 2 熔岩高塔战车 km/h, min turn, landed at m 120.85 0.27 137.97
+seed 3 蜜瓜高塔战车 km/h, min turn, landed at m 133.94 0.24 137.55
+seed 4 暴雨气球快艇 km/h, min turn, landed at m 118.78 0.18 166.01
+seed 5 蜜瓜高塔战车 km/h, min turn, landed at m 135.27 0.26 139.06
+seed 6 暴雨滑翔战机 km/h, min turn, landed at m 118.51 0.25 145.94
+seed 7 蜜瓜越野怪兽 km/h, min turn, landed at m 121.64 0.28 139.44
+seed 8 辣椒越野怪兽 km/h, min turn, landed at m 121.53 0.26 140.16
+seed 9 云霄火箭跑车 km/h, min turn, landed at m 141.02 0.24 137.68
+seed 10 闪电滑翔战机 km/h, min turn, landed at m 122.18 0.25 228.74
+seed 11 脆皮滑翔战机 km/h, min turn, landed at m 116.63 0.29 204.66
+seed 12 脆皮火箭跑车 km/h, min turn, landed at m 136.17 0.25 136.52
+seed 13 闪电滑翔战机 km/h, min turn, landed at m 115.96 0.25 153.88
+seed 14 脆皮特技骑士 km/h, min turn, landed at m 160.45 0.24 134.12
+seed 17 飞旋高塔战车 km/h, min turn, landed at m 118.98 0.27 137.56
+seed 18 暴走特技骑士 km/h, min turn, landed at m 174.94 0.27 138.43
+seed 19 暴雨越野怪兽 km/h, min turn, landed at m 117.79 0.24 138.98
+seed 20 闪耀高塔战车 km/h, min turn, landed at m 122.5 0.29 138.17
+seed 21 咕噜特技骑士 km/h, min turn, landed at m 155.78 0.23 135.19
+seed 23 飞旋越野怪兽 km/h, min turn, landed at m 142.35 0.23 139.77
+seed 24 闪电火箭跑车 km/h, min turn, landed at m 159.64 0.23 137.09
+seed 26 熔岩滑翔战机 km/h, min turn, landed at m 134.12 0.28 208.48
+seed 27 闪电特技骑士 km/h, min turn, landed at m 142.32 0.18 132.43
+seed 28 脆皮特技骑士 km/h, min turn, landed at m 155.26 0.28 134.27
+seed 30 咕噜气球快艇 km/h, min turn, landed at m 119.64 0.18 169.61
+seed 31 熔岩高塔战车 km/h, min turn, landed at m 116.05 0.25 137.67
+seed 32 飞旋特技骑士 km/h, min turn, landed at m 148.64 0.18 134.39
+seed 33 炸毛滑翔战机 km/h, min turn, landed at m 129.85 0.28 205.45
+seed 35 咕噜越野怪兽 km/h, min turn, landed at m 143.65 0.29 139.75
+seed 36 暴走气球快艇 km/h, min turn, landed at m 126.57 0.27 150.09
+seed 37 炸毛滑翔战机 km/h, min turn, landed at m 128.79 0.27 191.34
+seed 38 暴雨高塔战车 km/h, min turn, landed at m 132.11 0.25 137.67
+seed 39 脆皮越野怪兽 km/h, min turn, landed at m 129.81 0.2 139.97
+seed 40 咕噜滑翔战机 km/h, min turn, landed at m 126.28 0.27 184.88
+seed 41 辣椒气球快艇 km/h, min turn, landed at m 150.3 0.1 174.93
+seed 43 闪耀气球快艇 km/h, min turn, landed at m 121.49 0.21 170.09
+seed 44 炸毛气球快艇 km/h, min turn, landed at m 159.75 0.24 150.05
+seed 45 脆皮越野怪兽 km/h, min turn, landed at m 142.16 0.22 139.53
+seed 46 暴雨越野怪兽 km/h, min turn, landed at m 139.82 0.26 138.9
+seed 48 辣椒气球快艇 km/h, min turn, landed at m 120.67 0.18 188.89
+seed 49 闪耀特技骑士 km/h, min turn, landed at m 154.81 0.2 136.11
+seed 51 蜜瓜越野怪兽 km/h, min turn, landed at m 139.92 0.18 139.04
+seed 52 飞旋火箭跑车 km/h, min turn, landed at m 133.25 0.24 137.53
+seed 53 脆皮越野怪兽 km/h, min turn, landed at m 142.94 0.26 139.32
+seed 54 云霄火箭跑车 km/h, min turn, landed at m 155.96 0.23 137.7
+seed 55 炸毛特技骑士 km/h, min turn, landed at m 171.9 0.28 133.79
+seed 56 闪耀越野怪兽 km/h, min turn, landed at m 144.87 0.24 139.85
+seed 57 飞旋高塔战车 km/h, min turn, landed at m 130.44 0.22 136.53
+seed 59 炸毛特技骑士 km/h, min turn, landed at m 150.98 0.25 136.5
+50/50, types 6 parts 10 unique layouts 50
+R34 55/55 min inverted contact ticks 57 min crown m/s 38.88 peak approach m/s 74.25 stationary fall m 8.9
+R36 55/55 min inverted contact ticks 61 min crown m/s 36.28 peak approach m/s 74.25 stationary fall m 8.88
+R40 55/55 min inverted contact ticks 70 min crown m/s 35.38 peak approach m/s 74.25 stationary fall m 8.88
+83 degree walls, all three × five presets OK
+soft 15 preset walls + 15 preset loops OK
+stiff 15 preset walls + 15 preset loops OK
+
+node checks/v4-race.mjs
+grid [ -18, -12, -6, 6, 13 ] rank changes [ 3, 4, 5, 6, 2, 1 ] after 4s m [ '83.2', '74.7', '87.4', '101.9', '97.9' ]
+toggle and player fall recovery 0.25 s OK
+contact peak impulses N s 414.96 414.96 post m/s 9.43 15.04
+AI fall and stationary recovery OK
+LOD, sleeping travel m 31.65 wake step m 0.256
+coast 5.5s m [ 51, 112, 95, 96, 105 ]
+AI at R34 inverted 5 exit stations [ 4310, 4316, 4280, 4316, 4309 ]
+AI at R36 inverted 5 exit stations [ 8246, 8286, 8210, 8295, 8286 ]
+AI at R40 inverted 5 exit stations [ 8686, 8699, 8660, 8706, 8698 ]
+hinges moved 7 / 7
+time 0 CP 0 m 0 repairs 0
+time 40 CP 3 m 1425 repairs 0
+time 80 CP 6 m 2863 repairs 0
+time 120 CP 9 m 3830 repairs 1
+time 160 CP 12 m 5148 repairs 1
+time 200 CP 15 m 6546 repairs 1
+time 240 CP 18 m 7449 repairs 2
+time 280 CP 22 m 9323 repairs 2
+time 320 CP 26 m 11085 repairs 2
+race 322.38 s faults 4 repairs 2 peaks 281 km/h active 18 / 50 inverted [ 9, 19, 20 ] ranks [ 3, 1, 2, 6, 5, 4 ] impacts { car: 9135, hammer: 35, break: 19, bridge: 2, boulder: 5, arm: 10 }
+continuous six-car race OK [
+  [ 1, '彩虹小满', 11200 ],
+  [ 2, '暴走小葵', 11200 ],
+  [ 3, '追风团子', 11200 ],
+  [ 4, '我', 11200 ],
+  [ 5, '阿布快跑', 10719 ],
+  [ 6, '云朵大盗', 10677 ]
+]
+
+node checks/v4-browser.cjs
+desktop {"fps":104.3,"p95":10.1,"chunks":3,"calls":311,"triangles":221106,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+memory, repeated solo starts [ [ 137, 8 ], [ 137, 8 ], [ 137, 8 ], [ 137, 8 ], [ 137, 8 ] ]
+desktop touch/controls, toggles and navigation OK
+portrait {"fps":104.4,"p95":10.1,"chunks":3,"calls":202,"triangles":168820,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+portrait-twin-loops {"fps":104.7,"p95":10.2,"chunks":6,"calls":269,"triangles":309578,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+portrait touch/controls, toggles and navigation OK
+landscape {"fps":104.5,"p95":10.1,"chunks":3,"calls":383,"triangles":257168,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+landscape-twin-loops {"fps":104.3,"p95":10.1,"chunks":6,"calls":384,"triangles":382032,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+landscape touch/controls, toggles and navigation OK
+56 layouts 69 responses 23 URLs; 0 errors/warnings/404/failed
+issues []
+

@@ -4,7 +4,7 @@ import { PARTS,PITCH,makePart,disposeTree } from './parts.js';
 import { PRESETS,part } from './presets.js';
 import { measure,GRAVITY } from './physics.js';
 
-import {STAGES} from './track.js';
+import {STAGES,TOTAL,CHECKS} from './track.js';
 export const clockText=seconds=>{
   const t=Math.floor(seconds*10+.00001);
   return String(Math.floor(t/600)).padStart(2,'0')+':'+String(Math.floor(t/10)%60).padStart(2,'0')+'.'+t%10;
@@ -72,6 +72,7 @@ export class UI{
       const btn=document.createElement('button');btn.dataset.act='preset';btn.dataset.value=i;
       btn.dataset.short=['越野车','火箭车','特技摩托','飞天艇','滑翔战机'][i];btn.textContent=btn.title=name;$('presets').append(btn);
     });
+    CHECKS.slice(0,-1).forEach((s,i)=>$('segment').add(new Option('CP '+i+' · '+STAGES[i],i)));
     thumbnails(renderer);
     const stats=$('stats');
     const narrow=matchMedia('(max-width: 760px), (max-height: 560px)');
@@ -161,12 +162,16 @@ export class UI{
       b.innerHTML=icon(fragile?'crack':'shield')+(fragile?'真实易损':'坚固无损');
       b.title=fragile?'强撞击会震落零件，点击切换为坚固无损':'点击开启撞击解体';
     }
+    for(const b of document.querySelectorAll('[data-act=ai]')){
+      b.setAttribute('aria-pressed',String(save.opponents));
+      b.textContent=save.opponents?'人机对手 · 5 台':'人机对手 · 关闭';
+    }
     const park=map==='parkour';
     $('bestTitle').textContent=park?'最快通关':'最远行驶';
     $('best').textContent=park?(save.bestTime?clockText(save.bestTime):'待挑战'):Math.floor(save.bestDistance)+' 米';
     const resume=document.querySelector('[data-act=continue]');
     resume.hidden=!run||run.map!==map||run.finished;
-    resume.textContent=park?'继续当前关卡 · '+(run?.checkpoint||0)+'/7':'继续海崖试驾';
+    resume.textContent=park?'继续当前关卡 · '+(run?.checkpoint||0)+'/'+TOTAL:'继续海崖试驾';
     document.querySelector('[data-act=go]').classList.toggle('primary',resume.hidden);
     document.body.classList.toggle('continuing',!resume.hidden);
   }
@@ -180,12 +185,19 @@ export class UI{
     $('toast').classList.remove('show');
     if(mode==='PAUSED'||end){
       $('headline').textContent=end?(run.record?'云端通关 · 刷新纪录！':'云端挑战完成！'):'试驾暂停';
+      if(run.practice)$('headline').textContent=end?'分段练习完成':'练习暂停';
+      $('segment').value=Math.min(TOTAL-1,run.checkpoint);
       const rows=run.park?[
-        ['检查点',run.checkpoint+' / 7',end?'登顶领奖台':STAGES[run.checkpoint]],
+        ['检查点',run.checkpoint+' / '+TOTAL,end?'登顶领奖台':STAGES[run.checkpoint]],
         ['总用时',clockText(run.time),save.bestTime?'最快 '+clockText(save.bestTime):'首次挑战'],
         ['失误次数',run.faults,'含手动重生'],['总得分',run.score,'最佳 '+save.parkScore]
       ]:[['行驶距离',Math.floor(run.distance)+' 米','最佳 '+Math.floor(save.bestDistance)+' 米'],
         ['最远飞跃',run.jump.toFixed(1)+' 米','最佳 '+save.bestJump.toFixed(1)+' 米'],['本次得分',run.score,'最佳 '+save.bestScore]];
+      $('leaderboard').innerHTML='<strong>'+icon('cup')+(end?'冲线排名':'实时排名')+'</strong>'+run.standings.map(d=>{
+        const value=d.time!=null?clockText(d.time):Math.max(0,d.s/1000).toFixed(2)+' km';
+        return '<div class="'+(d===run.player?'me':'')+'"><b>'+d.rank+'</b><span>'+d.name+
+          '<small>'+d.model+'</small></span><em>'+value+'</em></div>';
+      }).join('');
       $('results').innerHTML=rows.map(([k,v,r])=>'<div>'+k+'<b>'+v+'</b><span>'+r+'</span></div>').join('');
     }
   }
@@ -262,8 +274,11 @@ export class UI{
   }
   drive(body,run,save){
     this.instruments(body);
+    $('rank').textContent='第 '+run.player.rank+' / '+run.standings.length+' 名';
+    $('mileage').textContent=(run.player.s/1000).toFixed(2)+' / '+(run.length/1000).toFixed(1)+' km';
+    $('raceLine').firstElementChild.style.transform='scaleX('+Math.min(1,run.player.s/run.length)+')';
     if(run.park){
-      $('cp').textContent='CP '+run.checkpoint+' / 7';
+      $('cp').textContent='CP '+run.checkpoint+' / '+TOTAL;
       $('stageName').textContent=STAGES[run.checkpoint]||'已通关';
       $('timer').textContent=clockText(run.time);$('faults').textContent=run.faults;
     }

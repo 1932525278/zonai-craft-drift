@@ -1,6 +1,7 @@
 import * as T from '../vendor/three.module.min.js';
+import {GRID} from './ai.js';
 import {batch} from './parts.js';
-import {at,section,surfaces,lip,gates,COINS,BRIDGES,BARRIERS,HAZARDS,pads,LOOP,LOOP_END} from './track.js';
+import {at,section,surfaces,lips,gates,COINS,BRIDGES,BARRIERS,HAZARDS,pads,LOOP,LOOPS,WALLS,RADIUS,zone,CHUNK,LENGTH,TOTAL,JUMPS,SLOPES,ZONES} from './track.js';
 import {hazardPose,ARM,PLANK,BALL_RADIUS} from './arena.js';
 const V=T.Vector3,PI=Math.PI,TAU=PI*2;
 const ink=0x183950,teal=0x008d96,mint=0x3bffd3,gold=0xffbb26,amber=0xff6b21,white=0xfffae5,purple=0x7144dc;
@@ -13,7 +14,8 @@ function surface(parent,data,color){
   const m=new T.Mesh(g,new T.MeshLambertMaterial({color,side:T.DoubleSide}));
   m.receiveShadow=true;parent.add(m);return m;
 }
-function ribbons(parent,display){
+function ribbons(parent,startS,endS,display=false){
+  const here=s=>s>=startS&&s<endS;
   const extras=[],colors=[];
   function face(color,...p){
     const c=new T.Color(color);
@@ -23,15 +25,16 @@ function ribbons(parent,display){
   }
   for(const shape of surfaces){
     const {kind,rows,width,x}=shape.strip;
-    if(display&&kind!=='loop')continue;
+    if(!here(rows[0].s)||display&&kind!=='loop')continue;
     const loop=kind==='loop',wall=kind==='wall',golden=kind==='gold',thin=golden||kind==='side';
     const start=rows[0].s;
-    const accent=wall?purple:golden?gold:start<109?amber:start<311?teal:start<460?gold:start<750?amber:start<980?purple:teal;
-    surface(parent,shape,golden?0xffc02c:loop?0x37336a:wall?0x5544ad:start<12?0x278e99:0x27778f);
+    const accent=wall?purple:golden?gold:[amber,0x10cca6,0xfa5073,gold,0xb165ff,0x31f2ef][zone(start)];
+    const circle=loop&&LOOPS.find(l=>start>=l.s&&start<l.end);
+    surface(parent,shape,golden?0xffc02c:loop?0x37336a:wall?0x5544ad:start<12?0x278e99:[0x27778f,0x275c77,0x3a4c7c,0x267d86,0x443980,0x174661][zone(start)]);
     const subdiv=wall||loop?12:1;
     for(let i=0;i<rows.length-1;i++){
       const a=rows[i],b=rows[i+1],mid=(a.s+b.s)/2;
-      const stripe=Math.floor(mid/2),color=loop?rainbow[Math.floor((mid-LOOP)/4)%7]:accent;
+      const stripe=Math.floor(mid/2),color=loop?rainbow[Math.floor((mid-circle.s)/6)%7]:accent;
       // Linear interpolation on the very same triangles keeps the painted
       // graphics flush even through the bank, crest and inverted section.
       const pt=(l,t,h=.028)=>{
@@ -51,28 +54,32 @@ function ribbons(parent,display){
         const edge=x+sign*width/2;
         const band=(c,l,r,h)=>paint(c,edge-sign*l,edge-sign*r,h);
         const curb=thin ? 0.22:.58;
-        const flag=wall||start>=630&&start<750?stripe%2?ink:gold:stripe%2?white:color;
+        const flag=wall||SLOPES.some(t=>mid>=t.s&&mid<t.end)?stripe%2?ink:gold:stripe%2?white:color;
         band(flag,0,curb);band(ink,curb,curb+.11);
         band(color,curb+.11,curb+(thin ? 0.25:1.23));
         if(!thin)band(white,curb+1.33,curb+1.45);
         for(const [top,bottom,c] of [[.01,-.29,color],[-.29,-1.06,ink],[-1.06,-1.24,stripe%3?color:white]]){
           face(c,pt(edge,0,top),pt(edge,1,top),pt(edge,1,bottom),pt(edge,0,bottom));
         }
-        if(!thin&&!loop&&stripe%4<2)paint(0x8fdce0,sign*3.54,sign*3.64);
+        if(!thin&&!loop&&stripe%4<2)paint(0x8fdce0,sign*7.54,sign*7.72);
         if(loop){
           for(let j=0;j<4;j++)band(j===0?white:color,2.14+j*1.25,2.14+(j+1)*1.25,.04);
         }
       }
       if(!thin&&stripe%4<2&&!loop&&kind!=='finish')paint(white,-.1,.1);
-      if((mid>=7&&mid<9||mid>=1139&&mid<1143)&&!display){
-        for(let k=-10;k<10;k++)paint((k+stripe)%2?ink:white,k,k+1,.07);
+      if((mid>=7&&mid<11||mid>=LENGTH-4&&mid<LENGTH)&&!display){
+        for(let k=-26;k<26;k++)paint((k+stripe)%2?ink:white,k,k+1,.07);
       }
       const pad=pads.find(o=>Math.abs(mid-o.s)<o.length*.5);
       if(pad){
-        paint(ink,-9,9,.08);
+        const w=pad.width/2;
+        for(let k=0;k<subdiv;k++){
+          const l=Math.max(-w,(k/subdiv-.5)*width),r=Math.min(w,((k+1)/subdiv-.5)*width);
+          if(l<r)paint(ink,l,r,.08);
+        }
         for(const j of [-1,1]){
-          paint(mint,j*8.5,j*8.9,.095);
-          paint(teal,j*8.14,j*8.5,.095);
+          paint(mint,j*(w-.45),j*w,.095);
+          paint(teal,j*(w-.85),j*(w-.45),.095);
         }
       }
     }
@@ -84,15 +91,18 @@ function ribbons(parent,display){
     }
   }
   if(!display){
-    surface(parent,lip,gold);
-    for(const pad of pads)for(let i=-1;i<=1;i++)for(const x of [-5.36,0,5.36])
-      arrow(pad.s+i*2.53,x,2.49,i===1?white:mint,.13);
-    for(const s of [15,19,68,71,118,128,155,161,292,298,401,405,593,601,634,639,761,765,1084,1088,1130,1135]){
-      arrow(s,0,2.65,gold,.09);
+    for(const lip of lips)if(here(lip.strip.a))surface(parent,lip,gold);
+    for(const pad of pads)if(here(pad.s))for(let i=-1;i<=1;i++)for(let j=-2;j<=2;j++)
+      arrow(pad.s+i*pad.length*.27,j*pad.width*.192,pad.width*.078,i===1?white:mint,.185);
+    for(const [jump] of JUMPS)if(here(jump))for(let k=1;k<=3;k++)for(const x of [-9,0,9])arrow(jump-3*k,x,3,gold,.12);
+    for(const wall of WALLS)for(let s=wall.s+2;s<wall.end;s+=6)if(here(s))
+      for(const x of [0,Math.sign(wall.sign)*15])arrow(s,x,2.4,x?gold:white,.16);
+    if(here(0))for(const [x,s] of [[0,0],...GRID]){
+      for(const j of [-1,1])face(white,...[[2.8,3],[3,3],[3,-3],[2.8,-3]].map(([dx,d])=>at(section(s+d),x+j*dx,.05)));
+      face(gold,...[[-3,3],[3,3],[3,3.35],[-3,3.35]].map(([dx,d])=>at(section(s+d),x+dx,.05)));
     }
-    for(let s=462;s<586;s+=5)arrow(s,0,2.22,white,.13);
   }
-  for(let s=LOOP+2;s<LOOP_END-2;s+=4.5)arrow(s,0,2.15,white,.126);
+  for(const l of LOOPS)for(let s=l.s+2;s<l.end-2;s+=5)if(here(s))arrow(s,0,2.55,white,.16);
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(extras,3));
   g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.computeVertexNormals();
@@ -110,12 +120,12 @@ function tag(text,w=7){
 }
 function arch(parent,row,i){
   const g=new T.Group(),b=batch();g.position.copy(row.c);g.rotation.y=-row.heading;parent.add(g);
-  const finish=i===7,w=finish?16:row.s===775?7.35:9.25,h=finish?12:9;
+  const finish=i===TOTAL,w=finish||!i?26:19.8,h=finish?14:10;
   const light=new T.MeshBasicMaterial({color:mint,transparent:true,opacity:.78,depthWrite:false});
   const beam=new T.MeshBasicMaterial({color:mint,transparent:true,opacity:.18,depthWrite:false});
   for(const sign of [-1,1]){
     const x=sign*w;
-    b.box(ink,x,4,0,.94,h+2,1.15);
+    b.box(ink,x,h/2,0,.94,h+2,1.15);
     b.box(teal,x,h-.8,0,1.52,2.46,1.48);
     for(const y of [.36,1.85,h-2,h+.3])b.box(gold,x,y,0,1.76,.31,1.62);
     b.box(ink,x-sign*1.52,h-1.34,0,.69,4.44,.91,0,0,-sign*PI/4);
@@ -131,29 +141,28 @@ function arch(parent,row,i){
   b.box(gold,0,h+.55,0,w*2+1.64,.19,1.1);
   for(let k=-7;k<=7;k++)b.box(finish?rainbow[(k+7)%7]:k%2?teal:mint,k*w/8,h,.55,w/8-.11,.47,.14);
   b.mesh(g);
-  const text=tag(finish?'终点  7 / 7':i?'CP  '+i+' / 7':'云端发车台',finish?11:7.6);
+  const text=tag(finish?'冠军终点':i?'CP '+i+'  '+ZONES[zone(row.s)]:'云端起航',finish?14:11);
   text.position.set(0,h+.08,.79);g.add(text);
   return {beam,light};
 }
-function machinery(parent){
-  const still=batch();
+function machinery(group){
   const hazards=HAZARDS.map((h,i)=>{
-    const b=batch(),{pivot,q}=hazardPose(h,0);
+    const b=batch(),{pivot,q}=hazardPose(h,0),parent=group(h.s),center=section(h.s).c;
+    const mount=batch();
     if(h.x){
       b.box(0xf13f3a,0,0,0,...ARM.map(x=>2*x));
-      for(let j=-8;j<=8;j+=2)b.box(white,j,0,0,.83,1.16,1.18);
-      for(const j of [-1,1])b.box(ink,j*8.66,0,0,.5,1.18,1.2);
+      for(let j=-11;j<=11;j+=2)b.box(white,j,0,0,.83,1.16,1.18);
+      for(const j of [-1,1])b.box(ink,j*11.66,0,0,.5,1.18,1.2);
       b.cyl(ink,0,.12,0,1.11,1.52,1.11,12);b.cyl(gold,0,.87,0,.9,.25);
       b.cyl(0xff353b,0,1.06,0,.58,.18);
-      still.cyl(ink,h.x,71.24,-h.s,.98,.54);
+      mount.cyl(ink,h.x,.24,0,.98,.54);
     }else{
-      const center=section(h.s).c;
       for(const j of [-1,1]){
-        still.box(ink,j*10,76.25,center.z,.86,13.3,1.07);
-        for(let t=0;t<6;t++)still.box(gold,j*10,72+t*1.7,center.z,.91,.76,1.12);
+        mount.box(ink,j*20,5.25,0,.86,13.3,1.07);
+        for(let t=0;t<6;t++)mount.box(gold,j*20,1+t*1.7,0,.91,.76,1.12);
       }
-      still.box(ink,0,82.45,center.z,21,1.24,1.11);
-      still.box(amber,0,82.44,center.z+.57,19,.44,.14);
+      mount.box(ink,0,11.45,0,41,1.24,1.11);
+      mount.box(amber,0,11.44,.57,39,.44,.14);
       b.cyl(ink,0,5.34,0,.24,7.62);
       for(let j=0;j<7;j++)b.cyl(gold,0,2.52+j,0,.255,.55);
       b.orb(0xff362c,0,0,0,2.18,2.18,2.18);
@@ -164,52 +173,59 @@ function machinery(parent){
       }
       b.cyl(gold,0,9.05,0,.81,1.9,.81,12,PI/2);
     }
+    mount.mesh(parent).position.copy(center);
     const m=b.mesh(parent);m.position.copy(pivot);m.quaternion.copy(q);return m;
   });
-  const planks=BRIDGES.map(s=>{
-    const b=batch(),[w,h,d]=PLANK;
+  const planks=BRIDGES.map(({s,x,w})=>{
+    const b=batch(),[,h,d]=PLANK,stand=batch(),parent=group(s);
     b.box(ink,0,-.12,0,w*2,h*2-.24,d*2);
     b.box(teal,0,h-.12,0,w*2,.24,d*2);
     for(const j of [-1,1]){
       b.box(gold,j*(w-.95),h,0,.21,.023,2*d);
       for(let z=-17;z<18;z+=2)b.box(z%4===1||z%4===-3?ink:gold,j*(w-.38),h,z,.74,.028,2);
       b.box(amber,0,h,j*(d-.49),w*2,.02,.98);
-      still.cyl(ink,8.52*j,70.42,-s,.2,6,2.45,3);
-      still.cyl(gold,8.42*j,70.43,-s,1.14,1.34,1.14,12,0,0,PI/2);
+      stand.cyl(ink,(w-.6)*j,-1.7,0,.2,6,2.45,3);
+      stand.cyl(gold,(w-.55)*j,-.59,0,1.14,1.34,1.14,12,0,0,PI/2);
     }
     for(let j=-4;j<=4;j++)b.box(white,0,h+.014,j*3.86,.2,.01,1.75);
-    const m=b.mesh(parent);m.position.set(0,71-h,-s);return m;
+    stand.mesh(parent).position.copy(at(section(s),x));
+    const m=b.mesh(parent);m.position.copy(at(section(s),x,-h));return m;
   });
-  const balls=rainbow.map(color=>{
+  const balls=SLOPES.flatMap(slope=>Array.from({length:slope.count},(_,i)=>{
+    const color=rainbow[i%7],parent=group((slope.s+slope.end)/2);
     const b=batch(),r=BALL_RADIUS;
     b.orb(color,0,0,0,r,r,r);
     b.cyl(white,0,0,0,r+.01,.37,r+.01,20);
     for(let i=0;i<3;i++)b.cyl(ink,Math.cos(i*TAU/3)*.34,1.825,Math.sin(i*TAU/3)*.34,.153,.061,.153,8);
     return b.mesh(parent,{flatShading:true});
-  });
+  }));
   for(const [start,end,side] of BARRIERS){
+    const still=batch();
     for(let s=start;s<end;s+=2)for(const j of [-1,1]){
       const row=section(s+1),p=at(row,side*j,-.37);
       still.box(s%4?gold:ink,...p.toArray(),.54,1.46,1.92,0,-row.heading);
     }
+    still.mesh(group(start));
   }
-  still.mesh(parent);
   return {hazards,planks,balls};
 }
-function clouds(parent){
-  let seed=137;
+const corridor=Array.from({length:LENGTH/20+1},(_,i)=>section(i*20).c);
+function clouds(parent,start){
+  let seed=137+start;
   const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
   const low=batch(),land=batch(),haze=batch();
-  for(let i=0;i<255;i++){
-    const x=rnd()*1100-340,z=190-rnd()*1100,y=6+22*rnd();
-    for(let j=0;j<5;j++)low.ball(0xfffdf7,x+17*j,y+(j===2?6:0),z+9*rnd(),25+14*rnd(),10+10*rnd(),30+rnd()*24);
+  for(let i=0;i<70;i++){
+    const s=start+rnd()*CHUNK,{c,heading}=section(s);
+    const p=c.clone().addScaledVector(new V(Math.cos(heading),0,Math.sin(heading)),(rnd()-.5)*840);
+    const {x,z}=p,y=Math.min(c.y-73,10)-rnd()*22;
+    for(let j=0;j<4;j++)low.ball(0xfffdf7,x+31*j,y+(j===2?9:0),z+15*rnd(),44+19*rnd(),14+12*rnd(),52+rnd()*21);
     if(i%2)continue;
-    const h=75+rnd()*62;
-    if(x>-70&&x<73||z>-610&&z<-460)continue;
+    const h=c.y-16+rnd()*98;
+    if(corridor.some(q=>(x-q.x)**2+(z-q.z)**2<84**2))continue;
     if(i%6===0){
       const r=6+rnd()*15;
       land.cyl(0x9d6960,x,h-r*.67,z,.24*r,r*1.34,r,7);land.cyl(0xc9976f,x,h,z,r,.25*r,r*1.04,7);
-      land.cyl(0x82cd58,x,h+.15*r,z,1.07*r,.13*r,r,7);
+      land.cyl([0x82cd58,0x17bea7,0xffb338,0x8ecf4f,0xc471ff,0xff7166][zone(s)],x,h+.15*r,z,1.07*r,.13*r,r,7);
       for(let j=0;j<6;j++){
         const xx=x+(rnd()-.5)*r,zz=z+(rnd()-.5)*r;
         land.cyl(0x2c9959,xx,h+r*.42,zz,.14*r,.5*r,.01,7);
@@ -228,9 +244,33 @@ function clouds(parent){
   }
 }
 export function skyway(parent){
-  ribbons(parent,false);clouds(parent);
-  const markers=gates.map((g,i)=>arch(parent,i===7?section(1141):i===0?section(-11):g,i));
-  const podium=batch(),center=section(1154).c;
+  const chunks=[];
+  for(let s=0;s<LENGTH;s+=CHUNK){
+    const group=new T.Group();parent.add(group);group.name='赛段 '+s+' m';
+    const bounds=new T.Box3();
+    for(let d=0;d<=CHUNK;d+=25)bounds.expandByPoint(section(s+d).c);
+    chunks.push({group,bounds:bounds.expandByScalar(55),skyBounds:bounds.clone().expandByScalar(350)});
+    ribbons(group,s||-20,s+CHUNK);
+    clouds(group,s);
+  }
+  const group=s=>chunks[Math.max(0,Math.floor(s/CHUNK))].group;
+  const markers=gates.map((g,i)=>arch(group(g.s),i?g:section(-12),i));
+  for(const [s,end,grade] of JUMPS){
+    const b=batch(),len=end-s;
+    for(const j of [-1,1])for(let i=0;i<6;i++){
+      const t=(i+.5)/6,x=20*j,y=1+grade*len*t*(1-t);
+      b.cyl(ink,x,y-3,-t*len,.13,7);
+      b.box(i%2?mint:gold,x,y,-t*len,.44,1.1,4,.23);
+      b.box(white,x,y+1,-t*len,.38,1,4,-.23);
+    }
+    const beacon=b.mesh(group(s));beacon.position.copy(section(s).c);beacon.rotation.y=-section(s).heading;
+    const label=tag(len+' m',5.3);label.position.set(19,4,3);beacon.add(label);
+  }
+  for(const [i,l] of LOOPS.entries()){
+    const label=tag('巨环 '+(i+1)+'　'+2*l.r+' m',14);
+    label.position.copy(section(l.s+PI*l.r).c).add(new V(0,7,0));group(l.s).add(label);
+  }
+  const podium=batch(),center=section(LENGTH).c;
   podium.cyl(ink,0,-.07,0,3.84,.16,3.84,48);
   podium.cyl(gold,0,-.054,0,3.65,.148,3.65,48);
   podium.cyl(teal,0,-.046,0,3.28,.15,3.28,48);
@@ -247,31 +287,43 @@ export function skyway(parent){
       podium.box(white,x,4.57,z,.11,.75,.75,PI/4);
     }
   }
-  podium.mesh(parent).position.copy(center);
-  const machines=machinery(parent);
+  podium.mesh(group(LENGTH)).position.copy(center);
+  const machines=machinery(group);
   const coins=COINS.map(s=>{
     const m=new T.Mesh(new T.TorusGeometry(1.77,.165,8,40),new T.MeshStandardMaterial({color:gold,emissive:0xff7800,emissiveIntensity:.55}));
-    m.position.copy(at(section(s),0,1.7));parent.add(m);return m;
+    const row=section(s);m.position.copy(at(row,0,1.7));m.userData.yaw=-row.heading;group(s).add(m);return m;
   });
-  return (run,t)=>{
+  const frustum=new T.Frustum(),vp=new T.Matrix4();
+  return (run,t,camera)=>{
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    let count=0;
+    for(const {group,bounds,skyBounds} of chunks){
+      const d=bounds.distanceToPoint(camera.position);
+      group.visible=d<1150&&(d<110||frustum.intersectsBox(skyBounds));
+      if(group.visible)count++;
+    }
+    run.visibleChunks=count;
     for(const [i,{light,beam}] of markers.entries()){
+      if(!group(gates[i].s).visible)continue;
       light.color.setHex(i<=run.checkpoint?0xffcf39:mint);
       beam.color.copy(light.color);beam.opacity=.19+.046*Math.sin(3*t+i);
     }
     for(const [key,meshes] of Object.entries(machines)){
       meshes.forEach((m,i)=>{
+        if(!m.parent.visible)return;
         const rb=run.arena[key][i].rb;
         m.position.copy(rb.translation());m.quaternion.copy(rb.rotation());
       });
     }
-    coins.forEach((o,i)=>{o.rotation.y=PI/2+.35*Math.sin(t*3+i);o.visible=!run.collected.has(i);});
+    coins.forEach((o,i)=>{if(!o.parent.visible)return;o.rotation.y=o.userData.yaw+.35*Math.sin(t*3+i);o.visible=!run.collected.has(i);});
   };
 }
 export function showroom(root){
-  const turn=new T.Group();ribbons(turn,true);root.add(turn);
-  const center=section(LOOP+PI*16).c;center.y-=16;
-  turn.scale.setScalar(.51);turn.rotation.y=1.06;
-  turn.position.copy(center).applyQuaternion(turn.quaternion).multiplyScalar(-.51).add(new V(51,2,2));
+  const turn=new T.Group();ribbons(turn,LOOP,LOOPS[0].end,true);root.add(turn);
+  const center=section(LOOP+PI*RADIUS).c;center.y-=RADIUS;
+  turn.scale.setScalar(.265);turn.rotation.y=1.06-PI/2;
+  turn.position.copy(center).applyQuaternion(turn.quaternion).multiplyScalar(-.265).add(new V(51,2,2));
   const b=batch();
   for(const [x,y,z,r] of [[13,-1,-31,6],[39,1,-60,7],[48,2,19,6],[24,-6,7,3],[-24,-4,-25,7],[0,-3,30,6]]){
     b.cyl(0x9c6860,x,y-r,z,.19*r,r*2,r,7);b.cyl(0xd19666,x,y,z,r,.3*r,r*1.04,7);

@@ -3,7 +3,8 @@ import RAPIER from '../vendor/rapier.mjs';
 import {makeCar,moveWheel,disposeTree,validPlan,PARTS,Y} from './parts.js';
 import {PRESETS,copyPlan} from './presets.js';
 import {Builder} from './builder.js';
-import {makeWorld} from './world.js';
+import {TOTAL} from './track.js';
+import {makeWorld,RivalsView} from './world.js';
 import {SUSPENSION} from './suspension.js';
 import {STEP} from './physics.js';
 import {Race} from './race.js';
@@ -12,24 +13,25 @@ import {Sound} from './audio.js';
 import {UI} from './ui.js';
 
 const canvas=document.getElementById('stage'),help=document.getElementById('help'),fsTip=document.getElementById('fsTip');
-const save={suspension:'balanced',touchMode:'stick',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
+const save={opponents:true,suspension:'balanced',touchMode:'stick',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
+const storageKey=k=>k==='bestTime'||k==='parkScore'?'v4.'+k:k;
 try{
   for(const key of Object.keys(save)){
-    const value=JSON.parse(localStorage.getItem(key));
+    const value=JSON.parse(localStorage.getItem(storageKey(key)));
     if(key==='suspension'?typeof value==='string'&&Object.hasOwn(SUSPENSION,value):
       key==='touchMode'?(value==='stick'||value==='pad'):
-      key==='savedBlueprint'?validPlan(value):key==='muted'?typeof value==='boolean':Number.isFinite(value)&&value>=0)save[key]=value;
+      key==='savedBlueprint'?validPlan(value):(key==='muted'||key==='opponents')?typeof value==='boolean':Number.isFinite(value)&&value>=0)save[key]=value;
   }
 }catch{/* A blocked or corrupt store leaves the in-memory defaults usable. */}
 function store(key,value){
   save[key]=value;
-  try{localStorage.setItem(key,JSON.stringify(value));}catch{/* Private browsing may block storage. */}
+  try{localStorage.setItem(storageKey(key),JSON.stringify(value));}catch{/* Private browsing may block storage. */}
 }
 store('savedBlueprint',save.savedBlueprint);
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(47,innerWidth/innerHeight,.075,510);
-const world=makeWorld(scene),fx=new Particles(scene),audio=new Sound(save.muted);
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(47,innerWidth/innerHeight,.12,1650);
+const rivals=new RivalsView(scene),world=makeWorld(scene),fx=new Particles(scene),audio=new Sound(save.muted);
 const keys=new Set(),ui=new UI(renderer,action,keys);
 const builder=new Builder(scene,camera,canvas,save.savedBlueprint,(b,changed)=>{
   ui.updateBuilder(b);if(changed)store('savedBlueprint',b.plan);
@@ -65,7 +67,7 @@ function driveView(dt,snap=false){
   orbit.slerp(aim,snap?1:1-Math.exp(-dt*(riding?14:5)));
   const view=orbit.clone().multiply(new Q().setFromAxisAngle(Y,pan));
   const steep=1-THREE.MathUtils.clamp(up.y,0,1);
-  const pull=1+steep*.085+Math.min(.15,body.air*.23);
+  const pull=1+(run.bots.length ? .32*Math.max(0,1-run.time/3):0)+steep*.085+Math.min(.15,body.air*.23);
   const dist=(9.1+Math.min(speed,70)*.024)*pull*Math.max(1,.85/camera.aspect);
   const rise=4.28+steep*1.8+tilt+Math.max(0,dist-10)*.43;
   eye.set(0,rise,dist).applyQuaternion(view);
@@ -90,7 +92,7 @@ function podiumView(){
 function resize(){
   pausedDrawn=false;
   const w=Math.round(window.visualViewport?.width||innerWidth),h=Math.round(window.visualViewport?.height||innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio||1,2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,ui.touch?1.5:2));
   renderer.setSize(w,h,false);camera.aspect=w/Math.max(1,h);
   if(mode==='TITLE')titleView();
   else if(mode==='BUILD')builder.cameraView();
@@ -103,6 +105,7 @@ function state(next){
   ui.settings(map,fragile,save,run);ui.state(mode,save,run);
 }
 function clearCar(){
+  rivals.clear();
   if(mode==='BUILD')builder.leave();
   if(car)disposeTree(car);
   car=null;fx.clear();camera.up.copy(Y);pan=tilt=0;
@@ -119,15 +122,16 @@ function garage(){
   if(run?.finished){run.free();run=null;}
   state('BUILD');builder.enter(plan);
 }
-function launch(plan,continuing=false){
+function launch(plan,continuing=false,start=0){
   clearCar();
   if(continuing&&run&&run.map===map&&!run.finished){
     run.rebuild(plan);
   }else{
-    run?.free();run=new Race(plan,map,fragile,save.suspension);world.reset();
+    run?.free();run=new Race(plan,map,fragile,save.suspension,save.opponents,undefined,start);world.reset();
   }
   run.car.fragile=fragile;car=makeCar(plan);scene.add(car);
   state('DRIVE');run.car.sync(car,0);driveView(0,true);ui.drive(run.car,run,save);
+  if(start)ui.show('分段练习 · 不计通关纪录',1500);
   if(continuing)ui.show('改装完成 · 从检查点继续',1200);
 }
 function isFullscreen(){return !!(document.fullscreenElement||document.webkitFullscreenElement);}
@@ -168,6 +172,20 @@ function action(act,value){
     store('suspension',value);
     if(run)run.car.tune=SUSPENSION[value];
     ui.settings(map,fragile,save,run);return;
+  }
+  if(act==='ai'){
+    store('opponents',!save.opponents);
+    if(run){
+      run.setAI(save.opponents);rivals.clear();pausedDrawn=false;
+      if(mode==='PAUSED'){
+        rivals.update(run,camera,fx,0);
+        ui.state(mode,save,run);
+      }
+    }
+    ui.settings(map,fragile,save,run);return;
+  }
+  if(act==='practice'&&mode==='PAUSED'&&run.park){
+    launch(run.car.plan,false,Number(document.getElementById('segment').value));return;
   }
   if(act==='map'||act==='durability'){
     if(act==='map')map=value;
@@ -255,12 +273,13 @@ function event(type,data){
   else if(type==='break'){
     fx.burst('break',data.pos,63);ui.show(PARTS[data.part].name+' 飞脱！按 R 修复',1300);
   }else if(type==='checkpoint'){
-    fx.burst('ring',body.pos,55);ui.show('检查点 '+data+'/7 已激活！',1200);
-  }else if(type==='fall')ui.show(['云海吸尘器启动！','牛顿表示赞同…','掉进棉花糖里了！'][run.faults%3],1200);
+    fx.burst('ring',body.pos,55);ui.show('检查点 '+data+'/'+TOTAL+' 已激活！',1200);
+  }else if(type==='reef')ui.show('进入特技赛段 · 已收气球',1100);
+  else if(type==='fall')ui.show(['云海吸尘器启动！','牛顿表示赞同…','掉进棉花糖里了！'][run.faults%3],1200);
   else if(type==='finish'){
-    run.record=!save.bestTime||run.time<save.bestTime;
+    run.record=!run.practice&&(!save.bestTime||run.time<save.bestTime);
     if(run.record)store('bestTime',run.time);
-    if(run.score>save.parkScore)store('parkScore',run.score);
+    if(!run.practice&&run.score>save.parkScore)store('parkScore',run.score);
     fireworks=0;
   }
 }
@@ -286,7 +305,7 @@ function drive(dt){
     if(run.score>save.bestScore)store('bestScore',run.score);
   }
   body.sync(car,dt);fx.trail(body);audio.drive(run.rescue?null:body,control.throttle);
-  driveView(dt);ui.drive(body,run,save);
+  driveView(dt);rivals.update(run,camera,fx,dt);ui.drive(body,run,save);
   if(run.finished){state('FINISHED');podiumView();}
 }
 let last=performance.now();

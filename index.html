@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="左纳乌怪车">
   <link rel="manifest" href="./manifest.webmanifest">
-  <title>左纳乌怪车工坊 V3 · 悬架与滑翔</title>
+  <title>左纳乌怪车工坊 V4 · 史诗狂欢版</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Ccircle cx='25' cy='25' r='25' fill='%23027064'/%3E%3Cpath d='M25 4 42 25 25 46 8 25Z' fill='%23ffcb45'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -42,12 +42,13 @@
             <use href="#logotype" fill="url(#ivory)" stroke="url(#ivory)" stroke-width="3"/>
           </g>
           <use href="#star" x="49" y="74"/><use href="#star" x="817" y="152"/>
-          <path fill="#ffdc64" stroke="#095444" stroke-width="4" d="M176 198 399 198 430 191 461 198 684 198 462 207 430 220 398 207Z"/>
-          <path fill="#117260" d="M414 204 430 197 446 204 430 212Z"/>
+          <path fill="#ffdc64" stroke="#095444" stroke-width="4" d="M155 201 430 193 705 201 430 214Z"/>
+          <path fill="#075749" stroke="#ffdc64" stroke-width="3" d="M303 188H557L544 204 549 223H311L316 204Z"/>
+          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="25" letter-spacing="2" font-weight="900">V4 史诗狂欢版</text>
         </svg>
       </h1>
       <div class="launch"><div class="maps glass" aria-label="地图">
-          <button data-act="map" data-value="parkour"><i data-i="cloud"></i>云端毒图跑酷</button>
+          <button data-act="map" data-value="parkour"><i data-i="cloud"></i>云端史诗毒图</button>
           <button data-act="map" data-value="coast"><i data-i="island"></i>阳光海崖沙盒</button>
         </div>
       <div class="choices">
@@ -61,6 +62,7 @@
       <header>
         <button data-act="home" class="circle" title="回到标题页"><i data-i="home"></i></button>
         
+        <button data-act="random" class="random">🎲 随机造车</button>
         <div id="presets"></div>
         <div class="edits">
           <button data-act="undo" id="undo" title="撤销上一步"><i data-i="undo"></i><span>撤销</span></button>
@@ -70,9 +72,10 @@
         <button data-act="continue" class="primary" hidden>继续当前关卡</button>
       </header>
       <div class="setting"><div class="maps glass" aria-label="地图">
-          <button data-act="map" data-value="parkour"><i data-i="cloud"></i>云端毒图跑酷</button>
+          <button data-act="map" data-value="parkour"><i data-i="cloud"></i>云端史诗毒图</button>
           <button data-act="map" data-value="coast"><i data-i="island"></i>阳光海崖沙盒</button>
         </div><button data-act="durability" class="durability" aria-pressed="true"></button>
+        <button data-act="ai" class="opponents"></button>
         <div class="tuning" role="group" aria-label="悬挂调校"></div>
       </div>
       <aside class="panel" id="stats"></aside>
@@ -90,10 +93,13 @@
       <div class="buildhint glass">单击拼接 · 右键拆除 · 拖动环视 · 滚轮缩放</div>
     </section>
     <section id="drive" hidden>
+      <div id="rivals" aria-hidden="true"></div>
       <div id="dials" class="glass">
         <div class="speedRow"><span><b id="speed">0</b> km/h</span>
           <span id="travel" role="img" title="悬架压缩 · 上排前轮，下排后轮" aria-label="悬架压缩，上排前轮，下排后轮"><i></i><i></i><i></i><i></i></span>
         </div>
+        <div class="position"><b id="rank"></b><span id="mileage"></span></div>
+        <div id="raceLine"><i></i></div>
         <div class="skyOnly" id="progress"><b id="cp"></b><span id="stageName"></span></div>
         <div class="skyOnly"><b id="timer"></b>　失误 <b id="faults">0</b></div>
         <div class="coastOnly">距离 <b id="distance"></b><span id="personal"></span></div>
@@ -148,7 +154,10 @@
     <section id="pause" class="overlay" hidden>
       <div class="panel modal">
         <h2 id="headline">试驾暂停</h2>
-        <button data-act="durability" class="durability" aria-pressed="true"></button>
+        <div class="raceSummary">
+          <div class="pauseSetup">
+        <div class="switches"><button data-act="durability" class="durability" aria-pressed="true"></button>
+          <button data-act="ai" class="opponents"></button></div>
         <div class="tuning" role="group" aria-label="悬挂调校"></div>
         <div class="controlMode glass" role="group" aria-label="触屏操控">
           <span>触屏操控</span>
@@ -156,6 +165,11 @@
           <button data-act="touchMode" data-value="pad">独立按键</button>
         </div>
         <div id="results"></div>
+        <div class="practice skyOnly"><select id="segment" aria-label="选择分段练习起点"></select>
+          <button data-act="practice" title="分段练习不计通关纪录">分段练习</button></div>
+          </div>
+          <div id="leaderboard"></div>
+        </div>
         <button class="primary" data-act="resume"><i data-i="play"></i>继续试驾</button>
         <div><button data-act="restart">重新发车</button><button data-act="build">回车库改车</button><button data-act="home">标题页</button></div>
       </div>
@@ -167,7 +181,7 @@
         <p><b>方向</b>　按 1～9、0 选零件，Q / E 旋转，F 切换喷口。金色箭头指车头，绿色箭头指喷气方向。气球占两格高。金球标质心，青球标气动中心，建议青球略靠后。</p>
         <p><b>上路</b>　W / S 前进倒车，A / D 转向，Shift 漂移，空格喷射。E 弹射，G 收放气球。装上不倒翁可平衡车身，保留足够车速才能贴墙和倒挂。</p>
         <p><b>滑翔</b>　装 9 号滑翔翼和 0 号尾翼。离地松开油门滑翔，S / ↓ 抬头，↑ 压头增速，W 离地 0.35 秒后轻压头。A / D 倾斜转弯。失速时先压头恢复空速，再轻拉抬头。</p>
-        <p><b>跑酷</b>　依次穿过七道青金拱门。看准摆锤空隙，沿中心冲入贴墙弯和回环。金桥适合窄车，宽车走两侧。飞天艇按空格前进，落地跑环前先收气球。</p>
+        <p><b>跑酷</b>　全程 11.2 公里，依次穿过 27 道青金拱门。暂停可选分段练习，练习不计纪录。看准摆锤空隙，沿中心冲入贴墙弯和回环。金桥适合窄车，宽车走两侧。飞天艇按空格前进，按 G 收气球。贴墙和回环入口的加速带也会自动收球。</p>
         <p><b>救援</b>　R 回检查点修复，T 从头重跑，B 改车后继续当前关卡，P 或 Esc 暂停。手机端支持「左手全向摇杆（上下控制抬头/压头）」与「独立十字俯仰按键」一键切换，横屏视野更宽。</p>
         <button class="primary" data-act="close">知道了</button>
       </div>

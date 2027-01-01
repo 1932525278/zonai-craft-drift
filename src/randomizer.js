@@ -1,0 +1,142 @@
+import {part} from './presets.js';
+import {validPlan} from './parts.js';
+import {measure,GRAVITY} from './physics.js';
+
+export const TYPES=['越野怪兽','火箭跑车','特技骑士','滑翔战机','高塔战车','气球快艇'];
+export const modelNames=new WeakMap();
+const surnames=['脆皮','闪电','暴走','炸毛','咕噜','蜜瓜','飞旋','暴雨','云霄','辣椒','闪耀','熔岩'];
+const key=(x,y,z)=>x+10*y+100*z;
+export function connected(plan){
+  const cells=new Set();
+  for(const p of plan){
+    cells.add(key(p.x,p.y,p.z));
+    if(p.type==='balloon')cells.add(key(p.x,p.y+1,p.z));
+  }
+  if(!cells.size)return false;
+  const queue=[cells.values().next().value];
+  cells.delete(queue[0]);
+  for(const k of queue)for(const d of [1,-1,10,-10,100,-100])if(cells.delete(k+d))queue.push(k+d);
+  return cells.size===0;
+}
+const span=(ps,k)=>Math.max(...ps.map(p=>p[k]))-Math.min(...ps.map(p=>p[k]));
+const symmetric=ps=>ps.every(a=>ps.some(b=>b.x===-a.x&&b.y===a.y&&b.z===a.z&&a.rot===b.rot&&a.pitch===b.pitch));
+export function roadworthy(plan){
+  if(!validPlan(plan)||!connected(plan)||plan.some(p=>p.type==='balloon'&&p.y>3))return false;
+  const of=type=>plan.filter(p=>p.type===type);
+  const [seat,...extra]=of('seat'),wheels=of('wheel'),jets=of('thruster'),wings=of('wing');
+  if(extra.length||seat.rot||seat.y<1||!plan.some(p=>p.type==='frame'&&p.x===seat.x&&p.z===seat.z&&p.y===seat.y-1))return false;
+  if(plan.some(p=>p.y>seat.y&&p.x===seat.x&&p.z<seat.z))return false;
+  if(wheels.length<2||wheels.some(p=>p.y||p.rot)||!symmetric(wheels)||span(wheels,'z')<2)return false;
+  if(wheels.length===2&&wheels.some(p=>p.x!==0))return false;
+  if(!jets.length||jets.length>4||!symmetric(jets)||jets.some(p=>p.pitch||p.rot||p.z<=seat.z))return false;
+  const m=measure(plan);
+  if(-m.net.z<.48*m.mass*GRAVITY||Math.abs(m.moment.y)>=25||m.lift>=.72*m.mass*GRAVITY)return false;
+  const top=plan.some(p=>p.y>=2);
+  if((top||m.center.y>.42||wheels.length<4||span(wheels,'x')<=2)&&m.gyros!==1)return false;
+  if(wings.length&&(!symmetric(wings)||wings.some(p=>!p.x||p.rot)||m.col.z<=m.center.z||
+    !of('fin').some(p=>p.z>m.center.z&&!p.rot)))return false;
+  return true;
+}
+
+// Seeded independently from particles and scenery, so a failed trial is replayable.
+export function generator(seed){
+  let n=seed>>>0;
+  return ()=>{
+    n=(n+0x6d2b79f5)>>>0;
+    let t=Math.imul(n^n>>>15,1|n);
+    t^=t+Math.imul(t^t>>>7,61|t);
+    return ((t^t>>>14)>>>0)/4294967296;
+  };
+}
+function skeleton(type,rnd){
+  const plan=[],coin=()=>rnd()<.5;
+  const put=(t,x,y,z)=>plan.push(part(t,x,y,z));
+  const pair=(t,w,y,z)=>{put(t,-w,y,z);put(t,w,y,z);};
+  const rocket=type===1,stunt=type===2,plane=type===3,tower=type===4,boat=type===5;
+  const front=rocket||plane||coin()?2:1,rear=rocket||coin()?2:1;
+  const w=rocket||plane||type===0?2:coin()?2:1;
+  for(let z=-front;z<=rear;z++)put('frame',0,0,z);
+  put('seat',0,1,0);put('stabilizer',0,1,1);
+  if(stunt){
+    if(coin())put('wheel',0,0,-front-1);
+    else pair('wheel',1,0,-front);
+    put('wheel',0,0,rear+1);
+    put('spring',0,1,-front);
+    pair('thruster',1,0,rear);
+    if(coin())put('fin',0,1,rear+1);
+    if(coin())pair('bumper',1,0,0);
+    return plan;
+  }
+  const trike=boat&&coin();
+  for(const z of [-front,rear]){
+    if(z>0&&trike){put('wheel',0,0,z+1);continue;}
+    if(w===2)pair('frame',1,0,z);
+    pair('wheel',w,0,z);
+  }
+  if(type===0||plane||tower||boat||coin())pair('frame',1,0,0);
+  if(type===0&&coin())pair('wheel',2,0,0);
+  if(!boat||coin()){
+    put('bumper',0,0,-front-1);
+    if(type===0||tower||coin())pair('bumper',1,0,-front-1);
+  }
+  pair('thruster',1,0,rear+1);
+  if(rocket&&coin())pair('thruster',2,0,rear+1);
+  else if(!trike&&(rocket||coin()))put('thruster',0,0,rear+1);
+  if(plane||rocket){
+    put('fin',0,1,rear+1);
+    if(rear>1)put('frame',0,1,rear);
+    if(plane){
+      pair('frame',1,1,0);
+      pair('wing',2,1,0);
+      if(coin())pair('wing',3,1,0);
+    }
+  }
+  if(tower){
+    pair('frame',1,1,1);
+    pair(coin()?'bumper':'frame',1,2,1);
+    put('frame',0,2,1);
+    put('spring',0,3,1);
+    if(coin())put('fin',0,1,rear+1);
+  }else if(boat){
+    if(coin())pair('balloon',1,1,0);
+    else put('balloon',0,2,1);
+    if(coin())put('fin',0,1,rear+1);
+  }else if(coin())put('spring',0,1,-front);
+  return plan;
+}
+export function randomCar(seed=Math.floor(Math.random()*2**32),type){
+  const rnd=generator(seed);
+  type??=Math.floor(rnd()*TYPES.length);
+  if(!TYPES[type])throw new RangeError('未知车型');
+  // Each archetype has a validated all-options configuration. Keep this
+  // deterministic last candidate independent of the random stream.
+  for(let i=0;i<=96;i++){
+    const parts=skeleton(type,i===96?()=>0:rnd);
+    if(!roadworthy(parts))continue;
+    if(type===3){
+      const {center,col,wings}=measure(parts);
+      if(center.z>.2||wings===4&&col.z-center.z>.4)continue;
+      if(col.z-center.z<.12||col.z-center.z>.72)continue;
+    }
+    const name=surnames[Math.floor(rnd()*surnames.length)]+TYPES[type];
+    modelNames.set(parts,name);
+    return {name,parts,type,seed};
+  }
+  throw new Error('随机蓝图未能通过校验');
+}
+
+// The workshop avoids repeating a recent layout even if two different
+// seeds produce the same combination of axles, boosters and accessories.
+export function workshopRolls(seed=Math.floor(Math.random()*2**32)){
+  const recent=new Set();
+  return ()=>{
+    let roll,key;
+    for(let retry=0;retry<32;retry++){
+      roll=randomCar(seed++>>>0);key=JSON.stringify(roll.parts);
+      if(!recent.has(key))break;
+    }
+    recent.add(key);
+    if(recent.size>50)recent.delete(recent.values().next().value);
+    return roll;
+  };
+}

@@ -4,7 +4,7 @@ import { PARTS,moveWheel,exhaust,yaw,Y,thrustOf } from './parts.js';
 import { Arena,GRAVITY,STEP } from './arena.js';
 import { SUSPENSION,axles,suspension } from './suspension.js';
 import { aeroBalance,aeroNode,aerodynamics } from './aero.js';
-import { pads } from './track.js';
+import { pads,LOOPS,WALLS,section,progress,CHECKS } from './track.js';
 import { sampleWorldHeight } from './coast.js';
 export {GRAVITY,STEP};
 const V=THREE.Vector3, Q=THREE.Quaternion, R=RAPIER, clamp=THREE.MathUtils.clamp;
@@ -64,21 +64,33 @@ export class Vehicle{
     this.reset(cp);
   }
   dispose(){
-    if(this.rb)this.world.removeRigidBody(this.rb);
+    if(this.rb){
+      for(const n of this.nodes)this.arena.types.delete(n.col.handle);
+      this.world.removeRigidBody(this.rb);
+    }
     for(const d of this.debris)this.world.removeRigidBody(d.rb);
     this.debris.length=0;this.rb=null;
   }
   reset(cp=0){
-    const {pos,angle}=this.arena.start(cp);
-    this.dispose();this.cp=cp;this.baseHeight=pos.y;
+    const {pos,angle,bank}=this.arena.start(cp);
+    this.dispose();this.cp=cp;this.s=this.arena.map==='parkour'?CHECKS[cp]:cp;this.baseHeight=pos.y;
     const clearance=Math.max(...this.plan.map(p=>(p.type==='wheel'?this.tune.rest:.52)-p.y));
     this.q.setFromAxisAngle(Y,angle-this.seatYaw);
+    if(bank){
+      // A restart on the mountain section must follow the bank, even when
+      // the seat has been turned relative to the chassis in the workshop.
+      this.q.setFromAxisAngle(Y,angle).multiply(new Q().setFromAxisAngle(new V(0,0,-1),bank))
+        .multiply(new Q().setFromAxisAngle(Y,-this.seatYaw));
+      pos.addScaledVector(Y.clone().applyQuaternion(this.q).sub(Y),clearance+.025);
+    }
     this.rb=this.world.createRigidBody(R.RigidBodyDesc.dynamic().setCcdEnabled(true)
       .setTranslation(pos.x,pos.y+clearance+.025,pos.z).setRotation(this.q)
       .setCanSleep(false).setAngularDamping(.36).setLinearDamping(.018));
     this.nodes=this.plan.map((p,i)=>node(p,i,this));
     this.recalculate();
-    this.target.copy(Y);this.lastTarget.copy(Y);
+    // A buoyant design needs tyre contact to engage the bank's run-up pads.
+    if(this.lift>this.mass*GRAVITY&&this.arena.map==='parkour'&&[...LOOPS,...WALLS].some(l=>l.s>this.s&&l.s-this.s<165))this.float=false;
+    this.target.copy(Y).applyQuaternion(this.q);this.lastTarget.copy(this.target);
     this.steer=0;this.energy=1;this.cooling=false;this.cooldown=0;this.springHeld=false;
     this.grounded=this.boost=this.drifting=false;this.air=0;this.jumpStart=null;
     this.padTime=0;this.lastPad=null;this.breakDelay=0;this.contacts=0;this.lean=0;
@@ -96,6 +108,7 @@ export class Vehicle{
     for(const n of this.nodes){
       n.front=n.base.clone().sub(this.center).dot(this.localFront)>.05;
       this.byHandle.set(n.col.handle,n);
+      this.arena.types.set(n.col.handle,{kind:'car',owner:this});
     }
   }
   read(){
@@ -133,10 +146,34 @@ export class Vehicle{
     accel.clampLength(0,185*response).applyQuaternion(frame.clone().invert()).multiply(this.inertia).applyQuaternion(frame);
     this.rb.addTorque(accel,true);
   }
+  // Directional tyre assistance on the painted banks. Only turns about the
+  // contact normal. Never adds support, clamps height or changes velocity.
+  guide(turn){
+    if(!this.contacts||this.speed<19||this.arena.map!=='parkour')return;
+    const {s}=this,l=LOOPS.find(t=>s>t.s-40&&s<t.end+68);
+    if(!l&&!WALLS.some(t=>s>t.s-25&&s<t.end+68))return;
+    const row=section(s),v=this.vel.dot(row.f);
+    if(v<15)return;
+    const x=this.pos.clone().sub(row.c).dot(row.r);
+    const target=this.guideLane??0;
+    const slope=l?l.offset/(4*l.r)*Math.sin(clamp((s-l.s)/l.r,0,2*Math.PI)*.5):0;
+    const tangent=row.f.addScaledVector(new V(1,0,0),slope)
+      .addScaledVector(row.r,clamp((target-x)/21,-.42,.42)+turn*.38)
+      .projectOnPlane(this.surface).normalize();
+    const yaw=this.forward.clone().cross(tangent).dot(this.surface);
+    const rate=this.omega.dot(this.surface);
+    const moment=clamp(110*yaw-13*rate,-28,28);
+    const frame=this.q.clone().multiply(this.axes);
+    const torque=this.surface.clone().applyQuaternion(frame.clone().invert()).multiply(this.inertia).applyQuaternion(frame);
+    this.rb.addTorque(torque.multiplyScalar(moment),true);
+  }
   step(input={},emit=empty){
-    const {rb,arena,world,vel,up,forward,pos}=this;
+    simulate(this.arena,[{car:this,input,emit}]);
+  }
+  prepare(input={},emit=empty){
+    const {rb,arena,vel,up,forward,pos}=this;
     const {turn=0,throttle=0}=input;
-    arena.beforeStep();rb.resetForces(false);rb.resetTorques(false);
+    rb.resetForces(false);rb.resetTorques(false);
     this.cooldown=Math.max(0,this.cooldown-STEP);this.breakDelay-=STEP;this.padTime-=STEP;
     this.steer+=(turn-this.steer)*(1-Math.exp(-STEP*10));
     this.boost=!!(input.boost&&this.thrust&&!this.cooling&&this.energy>0);
@@ -150,6 +187,7 @@ export class Vehicle{
       this.grip=surface==='sand' ? 0.56:surface==='grass' ? 0.76:1;
     }
     suspension(this,throttle);
+    this.guide(turn);
     aerodynamics(this,input);
     for(const n of this.nodes){
       if(n.nozzle&&this.boost){
@@ -184,13 +222,18 @@ export class Vehicle{
     if(this.contacts&&arena.map==='parkour'){
       let current=null;
       for(const pad of pads){
+        if(pad.c.distanceToSquared(pos)>650)continue;
         const delta=pos.clone().sub(pad.c);
-        if(Math.abs(delta.dot(pad.f))>pad.length/2||Math.abs(delta.dot(pad.r))>9||Math.abs(delta.y)>4)continue;
+        if(Math.abs(delta.dot(pad.f))>pad.length/2||Math.abs(delta.dot(pad.r))>pad.width/2||
+          Math.abs(delta.dot(pad.u))>5||this.surface.dot(pad.u)<.6)continue;
         current=pad;
         if(this.lastPad===pad)break;
         const dir=pad.f.clone().projectOnPlane(this.surface).normalize();
         const speed=vel.dot(dir);
         if(speed>0){
+          if(this.lift&&this.float&&[...LOOPS,...WALLS].some(l=>pad.s>=l.s-85&&pad.s<l.s)){
+            this.float=false;emit('reef');
+          }
           rb.applyImpulse(dir.multiplyScalar(Math.max(0,pad.speed-speed)*this.mass),true);
           this.padTime=.55;emit('pad',pad.s);
         }
@@ -198,13 +241,17 @@ export class Vehicle{
       }
       this.lastPad=current;
     }
-    const oldSpeed=vel.dot(forward);
-    const incoming=vel.clone();
-    world.step(arena.queue);
+    this.oldSpeed=vel.dot(forward);
+    (this.incoming??=new V()).copy(vel);
+    this.support=false;this.stress=this.slam=0;this.hit=null;
+  }
+  finishStep(emit=empty){
+    const {vel,forward,pos,oldSpeed}=this;
     this.read();
+    this.s=this.arena.map==='parkour'?progress(pos,this.s):-pos.z;
     this.lean+=.09*(clamp((vel.dot(forward)-oldSpeed)*.49,-.23,.23)-this.lean);
-    const support=this.impacts(emit,incoming);
-    const landed=!!this.contacts||support;
+    if(this.hit&&this.fragile&&this.breakDelay<=0&&(this.stress>1||this.slam>this.mass*24))this.breakPart(this.hit,emit);
+    const landed=!!this.contacts||this.support;
     if(!landed){
       if(this.grounded)this.jumpStart=pos.clone();
       this.air+=STEP;
@@ -220,36 +267,31 @@ export class Vehicle{
       this.reset(this.cp);emit('invalid');
     }
   }
-  impacts(emit,incoming){
-    const {arena,byHandle}=this;
-    let support=false,peak=0,hit=null,slam=0;
-    arena.queue.drainContactForceEvents(e=>{
-      const a=e.collider1(),b=e.collider2(),n=byHandle.get(a)||byHandle.get(b);
-      if(!n)return;
-      const other=arena.types.get(n.col.handle===a?b:a);
-      const impulse=e.totalForceMagnitude()*STEP;
-      const kind=other?.kind??'ground';
-      if(!other||kind==='bridge')support=true;
-      if(kind==='box'&&!other.hit){
-        other.hit=true;emit('box',new V().copy(other.rb.translation()));
-        const offset=new V().copy(other.rb.translation()).sub(this.pos).dot(this.right);
-        const impulse=this.forward.clone().multiplyScalar(this.bumpers?6:2)
-          .addScaledVector(Y,this.bumpers?5:2).addScaledVector(this.right,offset<0?-3:3);
-        other.rb.applyImpulse(impulse,true);
-        this.rb.applyImpulse(impulse.negate(),true);
-      }
-      if(impulse>1&&other)emit('impact',{kind,impulse,index:n.index});
-      const protection=this.nodes.some(k=>k.p.type==='bumper'&&k.base.distanceToSquared(n.base)<=2.1);
-      const dangerous=kind==='arm'||kind==='hammer'||kind==='boulder';
-      // CCD can concentrate a full landing into a single substep. Require
-      // severe closing speed as well as stress for road and deck impacts.
-      if(!dangerous&&(kind==='box'||Math.abs(incoming.dot(e.maxForceDirection()))<26))return;
-      if(!dangerous)slam+=impulse;
-      const stress=impulse/(this.mass*(dangerous?3.75:13.5)*(protection?1.85:1));
-      if(stress>peak){peak=stress;hit=n;}
-    });
-    if(hit&&this.fragile&&this.breakDelay<=0&&(peak>1||slam>this.mass*24))this.breakPart(hit,emit);
-    return support;
+  impact(e,emit=empty){
+    const {arena,byHandle,incoming}=this;
+    const a=e.collider1(),b=e.collider2(),n=byHandle.get(a)||byHandle.get(b);
+    if(!n)return;
+    const other=arena.types.get(n.col.handle===a?b:a);
+    const impulse=e.totalForceMagnitude()*STEP;
+    const kind=other?.kind??'ground';
+    if(!other||kind==='bridge')this.support=true;
+    if(kind==='box'&&!other.hit){
+      other.hit=true;emit('box',new V().copy(other.rb.translation()));
+      const offset=new V().copy(other.rb.translation()).sub(this.pos).dot(this.right);
+      const impulse=this.forward.clone().multiplyScalar(this.bumpers?6:2)
+        .addScaledVector(Y,this.bumpers?5:2).addScaledVector(this.right,offset<0?-3:3);
+      other.rb.applyImpulse(impulse,true);
+      this.rb.applyImpulse(impulse.negate(),true);
+    }
+    if(impulse>1&&other)emit('impact',{kind,impulse,index:n.index});
+    const protection=this.nodes.some(k=>k.p.type==='bumper'&&k.base.distanceToSquared(n.base)<=2.1);
+    const dangerous=kind==='arm'||kind==='hammer'||kind==='boulder';
+    // CCD can concentrate a full landing into a single substep. Require
+    // severe closing speed as well as stress for road and deck impacts.
+    if(!dangerous&&(kind==='box'||Math.abs(incoming.dot(e.maxForceDirection()))<26))return;
+    if(!dangerous)this.slam+=impulse;
+    const stress=impulse/(this.mass*(dangerous?3.75:13.5)*(protection?1.85:1));
+    if(stress>this.stress){this.stress=stress;this.hit=n;}
   }
   breakPart(hit,emit){
     const candidates=this.nodes.filter(n=>n.p.type!=='seat');
@@ -262,6 +304,7 @@ export class Vehicle{
       .setLinvel(...v.toArray()).setAngvel(this.omega.clone().add(new V(3,6,-5))).setCcdEnabled(true));
     this.world.createCollider(cuboid(n.p).setRestitution(.35),rb);
     this.debris.push({rb,n});
+    this.arena.types.delete(n.col.handle);
     this.world.removeCollider(n.col,true);
     this.nodes.splice(this.nodes.indexOf(n),1);
     this.recalculate();this.read();this.breakDelay=.24;
@@ -280,7 +323,10 @@ export class Vehicle{
         if(a.rudder)a.rudder.rotation.y=-n.aero.rudder;
       }
       if(a.rider){a.rider.rotation.z=-this.steer*.215;a.rider.rotation.x=-this.lean;}
-      if(a.bag)a.bag.material.color.setHex(this.float?0xffffff:0x738a98);
+      if(a.bag){
+        a.bag.material.color.setHex(this.float?0xffffff:0x738a98);
+        a.bag.scale.y=this.float?1.19:.62;
+      }
       if(a.rotor)a.rotor.rotation.y+=dt*(7+this.speed*.18);
       if(a.piston){
         const t=1.8-this.cooldown,k=clamp(Math.min(t/.045,(1.2-t)/1.155),0,1);
@@ -299,4 +345,20 @@ export class Vehicle{
       if(o.userData.flame)o.userData.flame.visible=false;
     }
   }
+}
+
+// All drivers submit forces before a single world step. Read both sides of
+// each contact while the event is valid, defer detachment until after draining.
+export function simulate(arena,drivers){
+  arena.beforeStep(drivers.map(d=>d.car));
+  for(const {car,input,emit} of drivers){
+    car.listener=emit;car.prepare(input,emit);
+  }
+  arena.world.step(arena.queue);
+  arena.queue.drainContactForceEvents(e=>{
+    const a=arena.types.get(e.collider1())?.owner,b=arena.types.get(e.collider2())?.owner;
+    if(a)a.impact(e,a.listener);
+    if(b&&a!==b)b.impact(e,b.listener);
+  });
+  for(const {car,emit} of drivers)car.finishStep(emit);
 }

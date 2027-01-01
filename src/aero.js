@@ -129,7 +129,8 @@ export function aerodynamics(car,input){
     if(p.type==='balloon')point.addScaledVector(car.up,.475);
     const v=velocity.copy(car.rb.velocityAtPoint(point));
     const projected=a.area.x*Math.abs(v.dot(right))+a.area.y*Math.abs(v.dot(car.up))+a.area.z*Math.abs(v.dot(fwd));
-    force.copy(v).multiplyScalar(-.5*RHO*projected);
+    const exposed=p.type==='balloon'&&!car.float ? .52 : 1;
+    force.copy(v).multiplyScalar(-.5*RHO*projected*exposed);
     // An exposed frame floor is a shallow diffuser in ground effect.
     if(p.type==='frame'&&car.wheels&&car.contacts)
       force.addScaledVector(car.up,-.012*v.dot(fwd)**2);
