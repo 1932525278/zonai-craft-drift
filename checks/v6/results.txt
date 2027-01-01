@@ -1,0 +1,259 @@
+左纳乌怪车工坊 V6 · 自动验收原始输出
+v24.22.3 / Rapier 120 Hz / Edge + Playwright
+
+$ node checks/v6-geometry.mjs
+widths {"grid":[36],"finish":[36],"road":[24,22,21],"machine":[25.6],"wall":[26],"loop":[22],"gold":[3.8],"side":[8.5],"approach":[11]}
+loop 3950 R 34 bearing -31 offset 62
+loop 7890 R 36 bearing 17 offset -62
+loop 8310 R 40 bearing 4 offset 62
+chainage 11200 3D 11279.3044 abs yaw rad 48.5027 deg 2779 curvature >= 0.001 rad/m 6875 m 61.3839% turns >=30deg 40
+nearest 1m samples [ 3984, 4193 ] distance 60.2497 m; continuous lower bound 58.2497 m
+refined cells 6371 1/64 m grid; nearest pair [ 3983.6328125, 4192.3828125 ] distance 60.2478 certified lower bound (rounded down) 60.21
+
+$ node checks/v6-course.mjs
+course 0=funnel/divider/wall/jump 1=island/wall/jump 2=island/arm 3=arm/hammer 4=funnel/seesaw 5=funnel/bank 6=slider/shear 7=funnel/bank 8=wall/island 9=loop 10=pin 11=slider/shear 12=funnel/jump 13=arm 14=wall/slider 15=funnel/island 16=arm/hammer/shear 17=arm/beam 18=funnel/jump 19=loop 20=loop 21=funnel/bank 22=pin 23=wall/island 24=shear 25=arm/beam 26=funnel/jump
+wall x=-8/0/+8 first >20 N.s, W-only start 220 bearing chord 0 [ 1831.29, 2641.24, 4427.19 ] fixed lane start 200 [ 9471.64, 1253.88, 4846.34 ]
+arm x=-8/0/+8 first >20 N.s, W-only start 1240 bearing chord 0 [ 3350.53, 376.78, 5364.69 ] fixed lane start 1240 [ 2511.4, 1620.79, 13971.51 ]
+hammer x=-8/0/+8 first >20 N.s, W-only start 1450 bearing chord 0 [ 2636.16, 4362.4, 969 ] fixed lane start 1420 [ 1728.82, 3984.84, 13528.13 ]
+slider x=-8/0/+8 first >20 N.s, W-only start 4760 bearing chord 140 [ 1181.84, 3161.65, 3081.13 ] fixed lane start 4690 [ 4345.2, 1257.15, 47530.84 ]
+shear x=-8/0/+8 first >20 N.s, W-only start 9930 bearing chord 0 [ 3844.99, 11569.75, 9522.44 ] fixed lane start 9870 [ 6805.73, 11665.48, 1786.96 ]
+boulder x=-8/0/+8 first >20 N.s, W-only start 4310 bearing chord 0 [ 104.79, 182.78, 81.58 ] fixed lane start 4280 [ 5735.39, 196.57, 159.47 ]
+boulder x=-8/0/+8 first >20 N.s, W-only start 9130 bearing chord 110 [ 7261.18, 126.24, 105.74 ] fixed lane start 9110 [ 2686.76, 229.03, 45.49 ]
+maze constant lane scan -10..10 by 1 m: 21/21
+phase sweep 1240 arm x=-10/-8/0/8/10 hits in 5 launches [ 5, 5, 4, 5, 5 ]
+phase sweep 1420 hammer x=-10/-8/0/8/10 hits in 5 launches [ 5, 5, 5, 5, 5 ]
+phase sweep 4690 slider x=-10/-8/0/8/10 hits in 5 launches [ 5, 5, 5, 5, 4 ]
+phase sweep 9870 shear x=-10/-8/0/8/10 hits in 5 launches [ 4, 5, 2, 5, 5 ]
+phase sweep 4280 boulder x=-10/-8/0/8/10 hits in 5 launches [ 5, 5, 5, 5, 5 ]
+phase sweep 9110 boulder x=-10/-8/0/8/10 hits in 5 launches [ 5, 5, 5, 5, 5 ]
+triple fan W-only 1140 [ 1725.08, 1288.7, 921.53 ]
+triple fan W-only 5706 [ 1074.72, 2386.32, 15385.7 ]
+triple fan W-only 6918 [ 93.61, 1586.22, 2454.07 ]
+paired decks W-only roll -7.5 tyre impulse N.s 1171.27 max angle deg 11.75 [ 'roll' ]
+paired decks W-only roll 0 tyre impulse N.s 815.29 max angle deg 11.75 [ 'roll' ]
+paired decks W-only roll 7.5 tyre impulse N.s 884.85 max angle deg 11.75 [ 'roll' ]
+paired decks W-only pitch -7.5 tyre impulse N.s 838.6 max angle deg 3.08 [ 'pitch' ]
+paired decks W-only pitch 0 tyre impulse N.s 891.7 max angle deg 1.7 [ 'pitch' ]
+paired decks W-only pitch 7.5 tyre impulse N.s 931.06 max angle deg 3.58 [ 'pitch' ]
+loaded hinge degrees [["pitch",3.37],["roll",11.76],["roll",11.76],["pitch",3.83],["pitch",3.83],["roll",11.76],["roll",11.76]]
+slope 4340 active 20 pins 7 distinct balls changing lateral speed >2 m/s near pin 14
+slope 9160 active 22 pins 8 distinct balls changing lateral speed >2 m/s near pin 18
+activation 359/361 m, phase on re-entry OK. Bodies 109 timestep 0.008333333333333333
+centre route 452 contacts/height/speed [ 0, 4.95, 29.88 ] rings 0 longest jump 29.83
+centre route 5350 contacts/height/speed [ 0, 10.22, 50.79 ] rings 1 longest jump 93.16
+centre route 7130 contacts/height/speed [ 4, 1.01, 53.21 ] rings 13 longest jump 0
+
+$ node checks/v6-physics.mjs
+route 11200 m, surveyed 3D 11279.3 CP 27 widths {
+  approach: [ 11 ],
+  road: [ 24, 22, 21 ],
+  machine: [ 25.6 ],
+  loop: [ 22 ],
+  wall: [ 26 ],
+  grid: [ 36 ],
+  gold: [ 3.8 ],
+  side: [ 8.5 ],
+  finish: [ 36 ]
+}
+loop 3950 radius 34 lateral 62.00000000002153
+loop 7890 radius 36 lateral -62.00000000002659
+loop 8310 radius 40 lateral 61.99999999998484
+seed 0 飞旋火箭跑车 km/h, min turn, landed at m 146.89 0.24 137.01
+seed 1 蜜瓜滑翔战机 km/h, min turn, landed at m 131.51 0.28 163.21
+seed 2 熔岩高塔战车 km/h, min turn, landed at m 120.85 0.27 137.83
+seed 3 蜜瓜高塔战车 km/h, min turn, landed at m 133.94 0.24 137.4
+seed 4 暴雨气球快艇 km/h, min turn, landed at m 118.78 0.18 165.54
+seed 5 蜜瓜高塔战车 km/h, min turn, landed at m 135.27 0.26 138.93
+seed 6 暴雨滑翔战机 km/h, min turn, landed at m 118.51 0.25 227.37
+seed 7 蜜瓜越野怪兽 km/h, min turn, landed at m 121.64 0.28 139.34
+seed 8 辣椒越野怪兽 km/h, min turn, landed at m 121.53 0.26 140.05
+seed 9 云霄火箭跑车 km/h, min turn, landed at m 141.02 0.24 137.53
+seed 10 闪电滑翔战机 km/h, min turn, landed at m 122.18 0.25 183.75
+seed 11 脆皮滑翔战机 km/h, min turn, landed at m 116.63 0.29 162.69
+seed 12 脆皮火箭跑车 km/h, min turn, landed at m 136.17 0.25 136.04
+seed 13 闪电滑翔战机 km/h, min turn, landed at m 115.96 0.25 217.08
+seed 14 脆皮特技骑士 km/h, min turn, landed at m 160.45 0.24 133.91
+seed 17 飞旋高塔战车 km/h, min turn, landed at m 118.98 0.27 137.28
+seed 18 暴走特技骑士 km/h, min turn, landed at m 174.94 0.27 138.3
+seed 19 暴雨越野怪兽 km/h, min turn, landed at m 117.79 0.24 138.87
+seed 20 闪耀高塔战车 km/h, min turn, landed at m 122.5 0.29 138
+seed 21 咕噜特技骑士 km/h, min turn, landed at m 155.78 0.23 135.06
+seed 23 飞旋越野怪兽 km/h, min turn, landed at m 142.35 0.23 139.67
+seed 24 闪电火箭跑车 km/h, min turn, landed at m 159.64 0.23 137.08
+seed 26 熔岩滑翔战机 km/h, min turn, landed at m 134.12 0.28 165.43
+seed 27 闪电特技骑士 km/h, min turn, landed at m 142.32 0.18 132.26
+seed 28 脆皮特技骑士 km/h, min turn, landed at m 155.26 0.28 134.06
+seed 30 咕噜气球快艇 km/h, min turn, landed at m 119.64 0.18 168.92
+seed 31 熔岩高塔战车 km/h, min turn, landed at m 116.05 0.25 136.96
+seed 32 飞旋特技骑士 km/h, min turn, landed at m 148.64 0.18 134.22
+seed 33 炸毛滑翔战机 km/h, min turn, landed at m 129.85 0.28 182.89
+seed 35 咕噜越野怪兽 km/h, min turn, landed at m 143.65 0.29 139.66
+seed 36 暴走气球快艇 km/h, min turn, landed at m 126.57 0.27 149.75
+seed 37 炸毛滑翔战机 km/h, min turn, landed at m 128.79 0.27 160.34
+seed 38 暴雨高塔战车 km/h, min turn, landed at m 132.11 0.25 137.52
+seed 39 脆皮越野怪兽 km/h, min turn, landed at m 129.81 0.2 139.87
+seed 40 咕噜滑翔战机 km/h, min turn, landed at m 126.28 0.27 158.04
+seed 41 辣椒气球快艇 km/h, min turn, landed at m 150.3 0.1 173.61
+seed 43 闪耀气球快艇 km/h, min turn, landed at m 121.49 0.21 167.58
+seed 44 炸毛气球快艇 km/h, min turn, landed at m 159.75 0.24 150.48
+seed 45 脆皮越野怪兽 km/h, min turn, landed at m 142.16 0.22 139.7
+seed 46 暴雨越野怪兽 km/h, min turn, landed at m 139.82 0.26 138.79
+seed 48 辣椒气球快艇 km/h, min turn, landed at m 120.67 0.18 182.06
+seed 49 闪耀特技骑士 km/h, min turn, landed at m 154.81 0.2 135.93
+seed 51 蜜瓜越野怪兽 km/h, min turn, landed at m 139.92 0.18 138.94
+seed 52 飞旋火箭跑车 km/h, min turn, landed at m 133.25 0.24 137.51
+seed 53 脆皮越野怪兽 km/h, min turn, landed at m 142.94 0.26 139.22
+seed 54 云霄火箭跑车 km/h, min turn, landed at m 155.96 0.23 137.12
+seed 55 炸毛特技骑士 km/h, min turn, landed at m 171.9 0.28 133.59
+seed 56 闪耀越野怪兽 km/h, min turn, landed at m 144.87 0.24 139.75
+seed 57 飞旋高塔战车 km/h, min turn, landed at m 130.44 0.22 136.19
+seed 59 炸毛特技骑士 km/h, min turn, landed at m 150.98 0.25 136.38
+50/50, types 6 parts 10 unique layouts 50
+R34 55/55 min inverted contact ticks 62 min crown m/s 38.58 peak approach m/s 74.25 stationary fall m 8.86
+R36 55/55 min inverted contact ticks 67 min crown m/s 36.4 peak approach m/s 74.25 stationary fall m 8.84
+R40 55/55 min inverted contact ticks 75 min crown m/s 34.71 peak approach m/s 74.25 stationary fall m 8.85
+83 degree walls, all three × five presets OK
+soft 15 preset walls + 15 preset loops OK
+stiff 15 preset walls + 15 preset loops OK
+
+$ node checks/v6-runs.mjs
+全能稳健越野车 {"seconds":346.2,"cp":27,"finish":1,"inverted":[9,19,20],"turns":10915,"springs":0,"manualR":0,"falls":2,"gateKmh":[265.44,273.09,273.16,265.58],"awakeMax":25,"objects":109,"hits":{"arm":384,"slider":1,"boulder":25}}
+大回环极速火箭车 {"seconds":330.2,"cp":27,"finish":1,"inverted":[9,19,20],"turns":12029,"springs":12,"manualR":0,"falls":1,"gateKmh":[265.58,273.28,273.58,265.76],"awakeMax":25,"objects":109,"hits":{"hammer":27,"boulder":48}}
+不倒窄桥特技摩托 {"seconds":335.22,"cp":27,"finish":1,"inverted":[9,19,20],"turns":10097,"springs":8,"manualR":1,"falls":1,"gateKmh":[265.16,273.11,272.85,265.31],"awakeMax":25,"objects":109,"hits":{"hammer":2,"funnel":2,"boulder":39,"pin":3}}
+左纳乌飞天逃课艇 {"seconds":396.32,"cp":27,"finish":1,"inverted":[9,19,20],"turns":10646,"springs":0,"manualR":2,"falls":6,"gateKmh":[259.8,267.27,267.26,259.97],"awakeMax":25,"objects":109,"hits":{"arm":84,"boulder":48,"pin":2}}
+左纳乌滑翔战机车 {"seconds":340.64,"cp":27,"finish":1,"inverted":[9,19,20],"turns":11805,"springs":8,"manualR":0,"falls":2,"gateKmh":[261.09,268.1,268.09,260.59],"awakeMax":25,"objects":109,"hits":{"boulder":65,"pin":1,"hammer":3,"shear":2}}
+pack 1324 {"seconds":421.13,"cp":27,"finish":1,"inverted":[9,19,20],"turns":16804,"springs":0,"manualR":5,"falls":3,"gateKmh":[264.93,273.69,273.37,265.59],"awakeMax":30,"objects":109,"hits":{"arm":30,"car":4812,"shear":177,"boulder":47,"sleeve":253}}
+competition {"passes":15,"lost":15,"drifts":406,"contacts":50858,"ranks":[1,2,3,5,4,6],"notices":{"closing":5,"passed":7,"pass":7},"minInterval":3.77,"samples":4212,"physicalHairpinExits":2,"aiFalls":[6,10,2,1,1],"missedGates":[0,1,2,0,1],"two100mPct":53.28,"two50mPct":39.27,"one25mPct":60.4,"atPlayerFinish":[10869,10944,10870,10873,11200]}
+post-podium continuation [cp, seconds, rescues] [[27,428.12,11],[27,426.99,16],[27,435.76,11],[27,435,7],[27,420.97,5]]
+pack 905317 {"seconds":456.48,"cp":27,"finish":1,"inverted":[9,19,20],"turns":17602,"springs":0,"manualR":5,"falls":4,"gateKmh":[265.46,273.09,273.16,265.58],"awakeMax":27,"objects":109,"hits":{"car":5402,"arm":9,"slider":3,"boulder":39,"sleeve":68,"shear":104}}
+competition {"passes":14,"lost":10,"drifts":384,"contacts":28112,"ranks":[1,2,3,4,5,6],"notices":{"closing":5,"passed":9,"pass":11},"minInterval":3.72,"samples":4565,"physicalHairpinExits":5,"aiFalls":[2,5,3,5,12],"missedGates":[0,1,1,0,0],"two100mPct":61.8,"two50mPct":34.65,"one25mPct":55.82,"atPlayerFinish":[10937,10879,10889,11200,11200]}
+post-podium continuation [cp, seconds, rescues] [[27,461.82,11],[27,463.17,12],[27,463.48,14],[27,456.28,10],[27,456.48,14]]
+
+$ node checks/v6-pack.mjs
+curve lead, target m/s, chase, wait -600 66 1 0
+curve lead, target m/s, chase, wait -300 66 1 0
+curve lead, target m/s, chase, wait -150 60 1 0
+curve lead, target m/s, chase, wait -65 51.67 0.62 0
+curve lead, target m/s, chase, wait 0 37.12 0 0.05
+curve lead, target m/s, chase, wait 75 25.73 0 0.72
+curve lead, target m/s, chase, wait 130 20.57 0 1
+curve lead, target m/s, chase, wait 300 14 0 1
+curve lead, target m/s, chase, wait 600 9 0 1
+420/315/210/105/0m chase fraction [ 1, 0.84, 0.68, 0.51, 0.35 ]
+hairpin approach, apex, exit speed limits 44.27 29.93 48.57
+stationary 25s {"nominal":37.45,"physicalLeader170to250":16.17,"final5sMean":12.27,"final5sCruiseTicks":543,"maxLead":415.84,"boostWhileWaiting":0,"lastSpeeds":[11.43,41.44,11.77,11.21,11.38],"slots":[20.69,-6.38,-20.68,-45.81,-26.21]}
+player steering + continuous W+boost, 2.75s head start {"playerPeak":73.21,"base":37.45,"target":50.93,"physical":49.95,"sampleTicks":1292,"peakMps":[53.73,52.12,53.07,52.94,50.64],"maxGap":227.41,"jets":5,"recharge":1.77,"draftMS2":7.64}
+far chase, initial mean gap, peak speed, rejoin [id,gap,step] 383.11 66.94 [[3,310.06,0.54],[1,309.91,0.53],[2,309.46,0.53],[4,309.61,0.55],[0,309.87,0.53]]
+idle 60 s [ [ 0, 429 ], [ 2, 447 ], [ 3, 456 ], [ 4, 465 ] ] parked distance 8.915935422966605
+wake count 4 min spacing at wake 13.510366657375087 peak contact 0
+
+$ node checks/v3-physics.mjs
+gas balanced deg 6.33 compression m 0.243 0.02 N [ 291.538, 14.292 ]
+brake balanced deg -6.829 compression m 0.265 0.024 N [ 326.018, 18.984 ]
+right balanced deg 10.488 compression m 0.292 0.003 N [ 404.774, 0 ]
+right soft deg 12.685 compression m 0.416 0.023 N [ 358.856, 0 ]
+right stiff deg 5.268 compression m 0.157 0.01 N [ 372.485, 0 ]
+front step m, right/left N [ 0.14, 384.053, 176.663 ] [ 0.14, 421.657, 139.058 ]
+soft peak m 0.647 sag m 0.424 return s 0.217 overshoot m 0.032
+balanced peak m 0.543 sag m 0.394 return s 0.192 overshoot m 0.024
+stiff peak m 0.39 sag m 0.303 return s 0.133 overshoot m 0.06
+tail 1 km/h 174.051 rear m 0.146 0.341 N 179.761 495.804
+tail 0 km/h 174.959 rear m 0.137 0.168 N 163.037 198.777
+tail 1 km/h 173.276 rear m 0.146 0.363 N 179.761 517.435
+tail 1 km/h 173.639 rear m 0.131 0.32 N 184.858 511.368
+takeoff m/s 45.318 glide m 131.122 bare m 62.963 gain % 108.251
+alpha 0 CL 0 CD 0.011
+alpha 8 CL 0.684 CD 0.028
+alpha 18 CL 1.539 CD 0.096
+alpha 22 CL 1.056 CD 0.232
+alpha 25 CL 0.465 CD 0.436
+alpha 30 CL 0.338 CD 0.575
+alpha 40 CL 0.384 CD 0.766
+16 vs 31 deg: lift/weight and drag N [ 3.066, 140.523 ] [ 1.128, 1072.803 ]
+fin 1 slip deg 16.616 2.037
+fin 0 slip deg 16.616 15.473
+left wing only rad/s 3.28
+forward CoL pitch deg 35.988
+control torque spread at 0/20/40 m/s [ 0, 419.032, 1676.129 ]
+{ throttle: -1 } pitch/bank/heading deg [ 25.967, -0, 0 ]
+{ pitch: -1 } pitch/bank/heading deg [ -23.413, 0, 0 ]
+{ turn: -1 } pitch/bank/heading deg [ 3.43, 50.128, -11.461 ]
+{ turn: 1 } pitch/bank/heading deg [ 3.43, -50.128, 11.461 ]
+stall m/s 16.743 min pitch deg -17.736 descent m 4.365
+V3 physics OK
+
+$ node checks/v4-race.mjs --quick
+grid [ -7, -12, -6, 7, 6 ] rank changes [ 1, 2, 3 ] after 4s m [ '87.7', '45.6', '74.8', '98.5', '87.3' ]
+toggle and player fall recovery 0.25 s OK
+contact peak impulses N s 337.54 337.54 post m/s 9.31 15.74
+AI fall and stationary recovery OK
+LOD, sleeping travel m 11.52 wake step m 0.084
+coast 5.5s m [ 61, 113, 96, 91, 44 ]
+AI at R34 inverted 5 exit stations [ 4229, 4238, 4239, 4240, 4241 ]
+AI at R36 inverted 5 exit stations [ 8209, 8218, 8204, 8207, 8215 ]
+AI at R40 inverted 5 exit stations [ 8639, 8648, 8656, 8661, 8660 ]
+hinges moved 3 / 7
+
+$ node checks/v6-browser.cjs <local-url>
+unlit direction signs 312 batches 20
+desktop {"fps":103.8,"p95":10.2,"active":0,"balls":0,"distance":15.58,"chunks":3,"calls":338,"triangles":228680,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+desktop-windmill {"fps":103.6,"p95":10.1,"active":18,"balls":0,"distance":31.97,"chunks":6,"calls":445,"triangles":373470,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+desktop-bowling {"fps":103.7,"p95":10.2,"active":20,"balls":20,"distance":46.59,"chunks":6,"calls":407,"triangles":328432,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+desktop-hairpins {"fps":103.9,"p95":10.1,"active":6,"balls":0,"distance":22.74,"chunks":5,"calls":442,"triangles":319974,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+desktop-inferno {"fps":103.5,"p95":10.1,"active":22,"balls":22,"distance":46.26,"chunks":7,"calls":449,"triangles":347940,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+desktop-shears {"fps":103.9,"p95":10.2,"active":8,"balls":0,"distance":47.56,"chunks":5,"calls":375,"triangles":311416,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+memory geometry/texture/post-GC heap MiB, ten solo restarts [[695,30,27.31],[695,30,27.73],[695,30,27.51],[695,30,27.55],[695,30,27.58],[695,30,27.57],[695,30,27.6],[695,30,27.59],[695,30,27.62],[695,30,27.87]]
+desktop touch/controls, toggles and navigation OK
+portrait {"fps":104.4,"p95":10.1,"active":0,"balls":0,"distance":0,"chunks":3,"calls":323,"triangles":223122,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+portrait-twin-loops {"fps":103.8,"p95":10.1,"active":0,"balls":0,"distance":0,"chunks":7,"calls":398,"triangles":378220,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+portrait-windmill {"fps":104.7,"p95":10.1,"active":18,"balls":0,"distance":32.69,"chunks":7,"calls":456,"triangles":383380,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+portrait-bowling {"fps":104.9,"p95":10.1,"active":20,"balls":20,"distance":37.33,"chunks":8,"calls":410,"triangles":330584,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+portrait-hairpins {"fps":103.8,"p95":10.1,"active":6,"balls":0,"distance":23.74,"chunks":5,"calls":304,"triangles":249750,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+portrait-inferno {"fps":104.3,"p95":10.1,"active":22,"balls":22,"distance":54.58,"chunks":7,"calls":427,"triangles":341660,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+portrait-shears {"fps":104.6,"p95":10.2,"active":8,"balls":0,"distance":37.67,"chunks":6,"calls":358,"triangles":322784,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+portrait touch/controls, toggles and navigation OK
+landscape {"fps":104.2,"p95":10.1,"active":0,"balls":0,"distance":0,"chunks":3,"calls":463,"triangles":289918,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+landscape-twin-loops {"fps":104.2,"p95":10.1,"active":0,"balls":0,"distance":-0.37,"chunks":7,"calls":495,"triangles":428110,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+landscape-windmill {"fps":104.2,"p95":10.2,"active":18,"balls":0,"distance":26.64,"chunks":6,"calls":469,"triangles":380518,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+landscape-bowling {"fps":103.1,"p95":10.2,"active":20,"balls":20,"distance":39.06,"chunks":6,"calls":416,"triangles":330252,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+landscape-hairpins {"fps":103.4,"p95":10.2,"active":6,"balls":0,"distance":17.75,"chunks":5,"calls":469,"triangles":330086,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+landscape-inferno {"fps":103.4,"p95":10.2,"active":22,"balls":22,"distance":51.91,"chunks":8,"calls":466,"triangles":347262,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+landscape-shears {"fps":104.5,"p95":10.1,"active":8,"balls":0,"distance":34.87,"chunks":5,"calls":421,"triangles":324424,"near":5,"gpu":"ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 Ti (0x00002C05) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+landscape touch/controls, toggles and navigation OK
+71 layouts 72 responses 24 URLs; 0 errors/warnings/404/failed
+issues []
+
+Control: V5 918d5c4 environment with current src/physics.js, src/aero.js and src/suspension.js.
+gas balanced deg 6.33 compression m 0.243 0.02 N [ 291.538, 14.292 ]
+brake balanced deg -6.829 compression m 0.265 0.024 N [ 326.018, 18.984 ]
+right balanced deg 10.488 compression m 0.292 0.003 N [ 404.774, 0 ]
+right soft deg 12.685 compression m 0.416 0.023 N [ 358.856, 0 ]
+right stiff deg 5.268 compression m 0.157 0.01 N [ 372.485, 0 ]
+front step m, right/left N [ 0.14, 384.053, 176.663 ] [ 0.14, 421.657, 139.058 ]
+soft peak m 0.647 sag m 0.424 return s 0.217 overshoot m 0.032
+balanced peak m 0.543 sag m 0.394 return s 0.192 overshoot m 0.024
+stiff peak m 0.39 sag m 0.303 return s 0.133 overshoot m 0.06
+tail 1 km/h 174.051 rear m 0.146 0.341 N 179.761 495.804
+tail 0 km/h 174.959 rear m 0.137 0.168 N 163.037 198.777
+tail 1 km/h 173.276 rear m 0.146 0.363 N 179.761 517.435
+tail 1 km/h 173.639 rear m 0.131 0.32 N 184.858 511.368
+takeoff m/s 45.318 glide m 139.527 bare m 62.963 gain % 121.6
+alpha 0 CL 0 CD 0.011
+alpha 8 CL 0.684 CD 0.028
+alpha 18 CL 1.539 CD 0.096
+alpha 22 CL 1.056 CD 0.232
+alpha 25 CL 0.465 CD 0.436
+alpha 30 CL 0.338 CD 0.575
+alpha 40 CL 0.384 CD 0.766
+16 vs 31 deg: lift/weight and drag N [ 3.066, 140.523 ] [ 1.128, 1072.803 ]
+fin 1 slip deg 16.616 2.037
+fin 0 slip deg 16.616 15.473
+left wing only rad/s 3.28
+forward CoL pitch deg 35.988
+control torque spread at 0/20/40 m/s [ 0, 419.032, 1676.129 ]
+{ throttle: -1 } pitch/bank/heading deg [ 25.967, -0, 0 ]
+{ pitch: -1 } pitch/bank/heading deg [ -23.413, 0, 0 ]
+{ turn: -1 } pitch/bank/heading deg [ 3.43, 50.128, -11.461 ]
+{ turn: 1 } pitch/bank/heading deg [ 3.43, -50.128, 11.461 ]
+stall m/s 16.743 min pitch deg -17.736 descent m 4.365
+V3 physics OK

@@ -5,7 +5,7 @@ $mime = @{'.html'='text/html; charset=utf-8'; '.css'='text/css; charset=utf-8'; 
 $root = [IO.Path]::GetFullPath($PSScriptRoot)
 # Fail early if only part of the archive was extracted.
 foreach ($asset in 'index.html','styles.css','manifest.webmanifest','.nojekyll','src/main.js','src/ai.js','src/obstacles.js','src/randomizer.js','vendor/three.module.min.js','vendor/rapier.mjs') {
-    if (![IO.File]::Exists((Join-Path $root $asset))) { throw "缺少文件 $asset，请完整解压 V5 游戏包。" }
+    if (![IO.File]::Exists((Join-Path $root $asset))) { throw "缺少文件 $asset，请完整解压 V6 游戏包。" }
 }
 function Get-GameFile([string]$path) {
     $path = [Uri]::UnescapeDataString($path)
@@ -15,7 +15,7 @@ function Get-GameFile([string]$path) {
     if ([IO.File]::Exists($file)) { return $file }
 }
 function Show-GameUrl([string]$url) {
-    Write-Host "左纳乌怪车工坊 V5 机关竞速版    $url"
+    Write-Host "左纳乌怪车工坊 V6 云端秋名山    $url"
     Write-Host '游玩期间请保留此窗口。按 Ctrl+C 停止本地服务。'
     if (!$NoBrowser) { Start-Process -FilePath $url }
 }

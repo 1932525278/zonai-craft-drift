@@ -1,7 +1,7 @@
 import * as T from '../vendor/three.module.min.js';
 import {GRID} from './ai.js';
 import {batch} from './parts.js';
-import {at,section,surfaces,lips,gates,AIR_RING,COINS,BRIDGES,BARRIERS,HAZARDS,FIXED,ROWS,HAMMER_R,ROD,coinHeight,opening,RIPPLES,pads,LOOP,LOOPS,WALLS,RADIUS,zone,CHUNK,LENGTH,TOTAL,JUMPS,SLOPES,ZONES} from './track.js';
+import {widthAt,TURNS,BEAMS,LANES,at,section,surfaces,lips,gates,AIR_RING,COINS,BRIDGES,BARRIERS,HAZARDS,FIXED,ROWS,HAMMER_R,ROD,coinHeight,opening,RIPPLES,pads,LOOP,LOOPS,WALLS,RADIUS,zone,CHUNK,LENGTH,TOTAL,JUMPS,SLOPES,ZONES} from './track.js';
 import {hazardPose,baseFrame,ramps,extents,PLANK,BALL_RADIUS} from './arena.js';
 const V=T.Vector3,PI=Math.PI,TAU=PI*2;
 const ink=0x183950,teal=0x008d96,mint=0x3bffd3,gold=0xffbb26,amber=0xff6b21,white=0xfffae5,purple=0x7144dc;
@@ -61,14 +61,14 @@ function ribbons(parent,startS,endS,display=false){
         for(const [top,bottom,c] of [[.01,-.29,color],[-.29,-1.06,ink],[-1.06,-1.24,stripe%3?color:white]]){
           face(c,pt(edge,0,top),pt(edge,1,top),pt(edge,1,bottom),pt(edge,0,bottom));
         }
-        if(!thin&&!loop&&stripe%4<2)paint(0x8fdce0,sign*7.54,sign*7.72);
+        if(!thin&&!loop&&stripe%4<2)paint(0x8fdce0,sign*width*.19,sign*(width*.19+.15));
         if(loop){
           for(let j=0;j<4;j++)band(j===0?white:color,2.14+j*1.25,2.14+(j+1)*1.25,.04);
         }
       }
       if(!thin&&stripe%4<2&&!loop&&kind!=='finish')paint(white,-.1,.1);
       if((mid>=7&&mid<11||mid>=LENGTH-4&&mid<LENGTH)&&!display){
-        for(let k=-26;k<26;k++)paint((k+stripe)%2?ink:white,k,k+1,.07);
+        for(let k=1-width/2;k<width/2-1;k++)paint((k+stripe)%2?ink:white,k,k+1,.07);
       }
       const pad=pads.find(o=>Math.abs(mid-o.s)<o.length*.5);
       if(pad&&kind!=='side'){
@@ -95,27 +95,30 @@ function ribbons(parent,startS,endS,display=false){
     for(const pad of pads)if(here(pad.s))for(let i=-1;i<=1;i++)for(let j=-2;j<=2;j++)
       arrow(pad.s+i*pad.length*.27,j*pad.width*.192,pad.width*.078,i===1?white:mint,.185);
     for(const k of RIPPLES)if(here(k))for(const j of [-1,1])
-      face(gold,...[[-.5,-.2],[.5,-.2],[.5,-19],[-.5,-19]].map(([ds,x])=>at(section(k+ds),x*j,.08)));
+      face(gold,...[[-.5,-.2],[.5,-.2],[.5,1-widthAt(k)/2],[-.5,1-widthAt(k)/2]].map(([ds,x])=>at(section(k+ds),x*j,.08)));
     for(const {s,kind,sign,ramp,parts,side} of ROWS)if(here(s)){
-      const lanes=kind==='wall'?[sign*11]:kind==='shear'?[0]:kind==='island'?[-11,0,11]:
-        kind==='arm'?parts.length===2?[0]:[-6.7,6.7]:kind==='funnel'&&sign===1?[0]:[];
+      const lanes=kind==='wall'?[sign*6.2]:kind==='shear'?[0]:kind==='island'?[-7.6,0,7.6]:
+        kind==='arm'?parts.length===2?[0]:[-4.25,4.25]:kind==='funnel'&&sign===1?[0]:[];
       for(const lane of lanes)for(const ds of [17,24,31]){
         if(s<60||ramp&&!lane)continue;
-        arrow(s-ds,lane,1.9,ds===17?white:mint,.17);
+        arrow(s-ds,lane,side?1.3:1.8,ds===17?white:mint,.17);
       }
       if(kind==='shear'||kind==='slider'||kind==='hammer'||kind==='arm'){
-        for(let i=-18;i<19;i+=2){
-          if(side&&Math.abs(i)===4)continue;
-          face(i%4?ink:gold,...[[-2,-.96],[-2,.96],[-1.1,.96],[-1.1,-.96]].map(([ds,x])=>at(section(s+ds),x+i,.12)));
+        for(const [x,w] of side?LANES.slice(1):[[0,widthAt(s)]]){
+          const n=Math.round(w/1.7),step=w/n;
+          for(let i=0;i<n;i++){
+            const a=x-w/2+i*step,b=a+step;
+            face(i%2?ink:gold,...[[-2,a],[-2,b],[-1.1,b],[-1.1,a]].map(([ds,l])=>at(section(s+ds),l,.12)));
+          }
         }
       }
     }
-    for(const [jump] of JUMPS)if(here(jump))for(let k=1;k<=3;k++)for(const x of [-9,0,9])arrow(jump-3*k,x,3,gold,.12);
+    for(const [jump] of JUMPS)if(here(jump))for(let k=1;k<=3;k++)for(const x of [-6.7,0,6.7])arrow(jump-3*k,x,2.55,gold,.12);
     for(const wall of WALLS)for(let s=wall.s+2;s<wall.end;s+=6)if(here(s))
-      for(const x of [0,Math.sign(wall.sign)*15])arrow(s,x,2.4,x?gold:white,.16);
+      for(const x of [0,Math.sign(wall.sign)*8.6])arrow(s,x,2.4,x?gold:white,.16);
     if(here(0))for(const [x,s] of [[0,0],...GRID]){
-      for(const j of [-1,1])face(white,...[[2.8,3],[3,3],[3,-3],[2.8,-3]].map(([dx,d])=>at(section(s+d),x+j*dx,.05)));
-      face(gold,...[[-3,3],[3,3],[3,3.35],[-3,3.35]].map(([dx,d])=>at(section(s+d),x+dx,.05)));
+      for(const j of [-1,1])face(white,...[[2.49,3],[2.68,3],[2.68,-3],[2.49,-3]].map(([dx,d])=>at(section(s+d),x+j*dx,.05)));
+      face(gold,...[[-2.68,3],[2.68,3],[2.68,3.35],[-2.68,3.35]].map(([dx,d])=>at(section(s+d),x+dx,.05)));
     }
   }
   for(const l of LOOPS)for(let s=l.s+2;s<l.end-2;s+=5)if(here(s))arrow(s,0,2.55,white,.16);
@@ -124,6 +127,45 @@ function ribbons(parent,startS,endS,display=false){
   g.setAttribute('color',new T.Float32BufferAttribute(colors,3));g.computeVertexNormals();
   const graphics=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
   graphics.receiveShadow=true;parent.add(graphics);
+}
+// A single unlit vertex-colour batch per 500 m. The face turns towards
+// approaching drivers, with the foot bolted to the outside kerb.
+function chevrons(parent,start){
+  const b=batch();
+  let count=0;
+  for(const [a,end,degrees] of TURNS){
+    if(Math.abs(degrees)<19)continue;
+    const dir=Math.sign(degrees),hair=Math.abs(degrees)>=110;
+    const step=hair?16:28;
+    for(let s=a-16;s<end-10;s+=step){
+      if(s<start||s>=start+CHUNK||JUMPS.some(([x,y])=>s>x&&s<y)||
+        LOOPS.some(l=>s>=l.s&&s<l.end)||BEAMS.some(([x,y])=>s>x&&s<y)||
+        gates.some(g=>Math.abs(s-g.s)<5)||BRIDGES.some(p=>Math.abs(p.s-s)<20))continue;
+      const row=section(s),foot=at(row,-dir*(widthAt(s)/2-.28));
+      const point=(x,y,z=0)=>foot.clone().addScaledVector(row.r,dir*(.88*x+.47*z-1.55))
+        .addScaledVector(row.u,y).addScaledVector(row.f,.47*x-.88*z).toArray();
+      function rect(c,l,r,h,t,z){
+        b.quad(c,point(l,h,z),point(r,h,z),point(r,t,z),point(l,t,z));
+      }
+      const trim=hair?0xff3722:0xffc609,arrow=hair?0xfffbed:0xffdf12;
+      rect(0x12223a,1.43,1.95,-.14,1.1,-.025);
+      rect(trim,1.46,1.92,.36,.81,.02);
+      rect(0x17273b,-2.48,2.48,1.09,4.33,-.05);
+      rect(trim,-2.48,2.48,1.09,4.33,0);
+      rect(0x0c1725,-2.34,2.34,1.24,4.18,.035);
+      for(const x of [-1.96,.12])for(const y of [-1,1]){
+        const p=(dx,dy)=>point(x+dx,2.71+y*dy,.08);
+        b.quad(arrow,p(0,1.22),p(.92,1.22),p(1.91,0),p(.99,0));
+      }
+      count++;
+    }
+  }
+  if(!count)return;
+  const signs=b.mesh(parent);
+  signs.material.dispose();
+  signs.material=new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false});
+  signs.receiveShadow=signs.castShadow=false;
+  signs.name='弯道箭牌';signs.userData.signCount=count;
 }
 function tag(text,w=7){
   const label=document.createElement('canvas');label.width=768;label.height=192;
@@ -135,8 +177,8 @@ function tag(text,w=7){
   return new T.Mesh(new T.PlaneGeometry(w,w/4),new T.MeshBasicMaterial({map,side:T.DoubleSide}));
 }
 function arch(parent,row,i){
-  const g=new T.Group(),b=batch();g.position.copy(row.c);g.rotation.y=-row.heading;parent.add(g);
-  const finish=i===TOTAL,w=finish||!i?26:19.8,h=finish?14:10;
+  const g=new T.Group(),b=batch();g.position.copy(row.c);g.rotation.y=-row.heading;g.rotateZ(-row.bank);parent.add(g);
+  const finish=i===TOTAL,w=widthAt(row.s)/2,h=finish?14:10;
   const light=new T.MeshBasicMaterial({color:mint,transparent:true,opacity:.78,depthWrite:false});
   const beam=new T.MeshBasicMaterial({color:mint,transparent:true,opacity:.18,depthWrite:false});
   for(const sign of [-1,1]){
@@ -151,7 +193,7 @@ function arch(parent,row,i){
     post.position.set(x,(h+5)/2,.72);g.add(post);
     const glow=new T.Mesh(new T.CylinderGeometry(.31,1.47,39,10),beam);
     glow.position.set(x,19.5,0);g.add(glow);
-    if(finish)for(let j=0;j<5;j++)b.box(rainbow[j],x+sign*(2+j*1.5),4,0,1.2,13-j*1.57,1.4,0,0,-sign*.12);
+    if(finish)for(let j=0;j<5;j++)b.box(rainbow[j],x-sign*(1.45+j*.98),2.6,-2,.78,6-j*.94,1.4,0,0,-sign*.12);
   }
   b.box(ink,0,h,0,w*2+.84,.98,1.01);
   b.box(gold,0,h+.55,0,w*2+1.64,.19,1.1);
@@ -164,7 +206,10 @@ function arch(parent,row,i){
 // Black faces with raked stripes and illuminated chevrons identify the
 // moving edge. Combine all details on a rigid body into one draw call.
 function barricade(b,h){
-  const [w,y,d]=extents(h),moving=!!h.rate,split=h.kind==='island';
+  const [w,y,depth]=extents(h),moving=!!h.rate,split=h.kind==='island';
+  // Recess the sleeve face slightly so its paint never flickers through
+  // the moving leaf as the two overlap.
+  const d=h.kind==='sleeve'?depth-.09:depth;
   const color=moving?0xffba09:h.x>0?0x00bbbd:0xff4930;
   b.box(ink,0,0,0,2*w,2*y,2*d);
   for(const sign of [-1,1]){
@@ -229,19 +274,19 @@ function machinery(group){
   for(const {kind,s,parts} of ROWS){
     if(kind!=='shear'&&kind!=='hammer'&&kind!=='slider')continue;
     const b=batch(),high=kind==='hammer',height=high?ROD+HAMMER_R-.12:7.45;
-    const {p,q}=baseFrame(parts[0]);
+    const {p,q}=baseFrame(parts[0]),edge=widthAt(s)/2;
     for(const j of [-1,1]){
-      b.box(ink,21.6*j,height/2,0,1.08,height+2,1.08);
-      for(let y=1;y<height;y+=2)b.box(gold,21.6*j,y,0,1.16,.94,1.16);
-      b.box(ink,j*19.4,height-2,0,.7,6.2,.9,0,0,-j*PI/4);
+      b.box(ink,edge*j,height/2,0,1.08,height+2,1.08);
+      for(let y=1;y<height;y+=2)b.box(gold,edge*j,y,0,1.16,.94,1.16);
+      b.box(ink,j*(edge-1.82),height-2,0,.7,6.2,.9,0,0,-j*PI/4);
     }
-    b.box(ink,0,height,0,44,1.35,1.38);
-    b.box(gold,0,height+.65,0,44,.2,1.49);
-    for(let k=-10;k<=10;k++)b.box(high?amber:gold,k*2,height,.72,1,.85,.12,0,0,-.44);
+    b.box(ink,0,height,0,2*edge+1,1.35,1.38);
+    b.box(gold,0,height+.65,0,2*edge+1,.2,1.49);
+    for(let k=1-edge/2;k<edge/2;k++)b.box(high?amber:gold,k*2,height,.72,1,.85,.12,0,0,-.44);
     if(high)for(const h of parts)b.cyl(gold,h.x,height,0,1.08,2.25,1.08,14,PI/2);
     const arch=b.mesh(group(s));arch.position.copy(p);arch.quaternion.copy(q);
     if(kind==='shear'){
-      const lamp=new T.Mesh(new T.BoxGeometry(11,.91,.31),new T.MeshBasicMaterial({color:mint}));
+      const lamp=new T.Mesh(new T.BoxGeometry(2*Math.abs(parts[0].travel),.91,.31),new T.MeshBasicMaterial({color:mint}));
       lamp.position.set(0,height,.93);arch.add(lamp);signals.push({lamp,h:parts[0]});
     }
   }
@@ -249,12 +294,13 @@ function machinery(group){
     const b=batch(),{pivot,q}=hazardPose(h,0),parent=group(h.s);
     if(h.kind==='arm'){
       const [w,y,d]=extents(h);
-      b.box(0xf13f3a,0,0,0,w*2,y*2,d*2);
-      for(let j=1-w;j<w;j+=2)b.box(white,j,0,0,.85,2*y+.03,2*d+.04);
-      for(const j of [-1,1])b.box(gold,j*(w-.28),0,0,.52,1.21,1.27);
+      const dx=h.armOffset;
+      b.box(0xf13f3a,dx,0,0,w*2,y*2,d*2);
+      for(let j=1-w;j<w;j+=2)b.box(white,dx+j,0,0,.85,2*y+.03,2*d+.04);
+      for(const j of [-1,1])b.box(gold,dx+j*(w-.28),0,0,.52,1.21,1.27);
       b.cyl(ink,0,-.1,0,1.11,1.86,1.11,12);
       b.cyl(gold,0,.87,0,.9,.25);b.cyl(0xff353b,0,1.06,0,.58,.18);
-      for(const j of [-1,1])b.box(gold,0,.59,3*j,.5,.09,.58);
+      for(const j of [-1,1])b.box(gold,j*.69,.59,0,.5,.09,.58);
     }else if(h.kind==='hammer'){
       const r=HAMMER_R;
       b.cyl(ink,0,ROD/2,0,.23,ROD);
@@ -290,8 +336,9 @@ function machinery(group){
       }
     }
     for(let j=-4;j<=4;j++)b.box(white,0,h+.014,j*3.86,.2,.01,1.75);
-    stand.mesh(parent).position.copy(at(section(s),x));
-    const m=b.mesh(parent);m.position.copy(at(section(s),x,-h));return m;
+    const row=section(s),foot=stand.mesh(parent),m=b.mesh(parent);
+    foot.position.copy(at(row,x));m.position.copy(at(row,x,-h));
+    foot.rotation.y=m.rotation.y=-row.heading;return m;
   });
   const balls=SLOPES.flatMap(slope=>Array.from({length:slope.count},(_,i)=>{
     const color=rainbow[i%7],parent=group((slope.s+slope.end)/2);
@@ -353,20 +400,20 @@ export function skyway(parent){
     for(let d=0;d<=CHUNK;d+=25)bounds.expandByPoint(section(s+d).c);
     chunks.push({group,bounds:bounds.expandByScalar(55),skyBounds:bounds.clone().expandByScalar(350)});
     ribbons(group,s||-20,s+CHUNK);
-    clouds(group,s);
+    chevrons(group,s);clouds(group,s);
   }
   const group=s=>chunks[Math.max(0,Math.floor(s/CHUNK))].group;
   const markers=gates.map((g,i)=>arch(group(g.s),i?g:section(-12),i));
   for(const [s,end,grade] of JUMPS){
     const b=batch(),len=end-s;
     for(const j of [-1,1])for(let i=0;i<6;i++){
-      const t=(i+.5)/6,x=20*j,y=1+grade*len*t*(1-t);
+      const t=(i+.5)/6,x=(widthAt(s)/2+.6)*j,y=1+grade*len*t*(1-t);
       b.cyl(ink,x,y-3,-t*len,.13,7);
       b.box(i%2?mint:gold,x,y,-t*len,.44,1.1,4,.23);
       b.box(white,x,y+1,-t*len,.38,1,4,-.23);
     }
     const beacon=b.mesh(group(s));beacon.position.copy(section(s).c);beacon.rotation.y=-section(s).heading;
-    const label=tag(len+' m',5.3);label.position.set(19,4,3);beacon.add(label);
+    const label=tag(len+' m',5.3);label.position.set(widthAt(s)/2,4,3);beacon.add(label);
   }
   for(const [i,l] of LOOPS.entries()){
     const label=tag('巨环 '+(i+1)+'　'+2*l.r+' m',14);
@@ -382,14 +429,14 @@ export function skyway(parent){
   }
   for(const j of [-1,1]){
     for(let k=0;k<5;k++){
-      const x=8-k*3.8,z=j*14;
+      const x=j*14.5,z=8-k*4;
       podium.cyl(ink,x,2.7,z,.082,5.4,.082,8);
       podium.box(rainbow[k],x,4.5,z,.08,1.82,1.5);
       podium.box(gold,x,3.68,z,.095,.19,1.58);
       podium.box(white,x,4.57,z,.11,.75,.75,PI/4);
     }
   }
-  podium.mesh(group(LENGTH)).position.copy(center);
+  const stage=podium.mesh(group(LENGTH));stage.position.copy(center);stage.rotation.y=-section(LENGTH).heading;
   const {machines,signals}=machinery(group);
   const coins=COINS.map(s=>{
     const m=new T.Mesh(new T.TorusGeometry(s===AIR_RING?3.35:1.77,.165,8,40),new T.MeshStandardMaterial({color:gold,emissive:0xff7800,emissiveIntensity:.55}));
@@ -435,7 +482,7 @@ export function skyway(parent){
 export function showroom(root){
   const turn=new T.Group();ribbons(turn,LOOP,LOOPS[0].end,true);root.add(turn);
   const center=section(LOOP+PI*RADIUS).c;center.y-=RADIUS;
-  turn.scale.setScalar(.265);turn.rotation.y=1.06-PI/2;
+  turn.scale.setScalar(.265);turn.rotation.y=1.06-PI/2+section(LOOP).heading;
   turn.position.copy(center).applyQuaternion(turn.quaternion).multiplyScalar(-.265).add(new V(51,2,2));
   const b=batch();
   for(const [x,y,z,r] of [[13,-1,-31,6],[39,1,-60,7],[48,2,19,6],[24,-6,7,3],[-24,-4,-25,7],[0,-3,30,6]]){

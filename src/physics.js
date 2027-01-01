@@ -156,8 +156,7 @@ export class Vehicle{
     if(v<15)return;
     const x=this.pos.clone().sub(row.c).dot(row.r);
     const target=this.guideLane??0;
-    const slope=l?l.offset/(4*l.r)*Math.sin(clamp((s-l.s)/l.r,0,2*Math.PI)*.5):0;
-    const tangent=row.f.addScaledVector(new V(1,0,0),slope)
+    const tangent=row.f
       .addScaledVector(row.r,clamp((target-x)/21,-.42,.42)+turn*.38)
       .projectOnPlane(this.surface).normalize();
     const yaw=this.forward.clone().cross(tangent).dot(this.surface);

@@ -1,18 +1,18 @@
 import {Vector3 as V,Quaternion,Matrix4,MathUtils} from '../vendor/three.module.min.js';
 import {Vehicle,STEP} from './physics.js';
 import {randomCar,generator,TYPES} from './randomizer.js';
-import {section,at,LOOPS,WALLS,BEAMS,JUMPS,SLOPES,ROWS,HAMMER_R,angle,lateral,opening,SPRINT,CHECKS,gates,passed,LENGTH,TOTAL} from './track.js';
+import {section,at,widthAt,headingAt,LOOPS,WALLS,BEAMS,JUMPS,SLOPES,ROWS,HAMMER_R,angle,lateral,opening,SPRINT,CHECKS,gates,passed,LENGTH,TOTAL} from './track.js';
 import {roadX,roadYaw,sampleWorldHeight,SEA} from './coast.js';
 
 const {clamp,lerp}=MathUtils;
 const names=['涡轮铁憨憨','云朵大盗','阿布快跑','弹簧队长','风中土豆','彩虹小满','追风团子','暴走小葵','山顶老王','闪电芒果'];
-export const GRID=[[-18,-2],[-13.35,2],[-5.3,-2],[5.3,2],[13.4,-2]];
+export const GRID=[[-7,0],[-11.65,-8],[-5.75,-8],[7,0],[5.65,-8]];
 export const COAST_FINISH=1000;
 const banked=[...WALLS,...LOOPS];
 const mix=(s,a,b)=>clamp((s-a)/(b-a),0,1);
 // Leave a full car width on either side of a player who is still
 // standing at the checkpoint when the staggered back row starts.
-const restartLanes=[-15.3,-10.4,-5.8,6.4,13.1];
+const restartLanes=[-7.5,-6.9,0,6.9,7.5];
 const slots=[28,8,-12,-35,-65];
 const special=s=>banked.find(b=>s>b.s-90&&s<b.end+14)||
   JUMPS.find(([a,b])=>s>a-84&&s<b+16);
@@ -25,15 +25,17 @@ export function pacing(bot,race){
     +5*Math.sin(race.time*.36+id*2);
   const excess=lead-slotOffset;
   const fade=park ? .35+.65*clamp((LENGTH-Math.max(player.s,s))/420,0,1):1;
-  const chase=Math.max(mix(-lead,30,135),mix(-excess,0,105)*.85)*fade;
-  const wait=Math.max(mix(lead,40,123),mix(excess,12,132)*.82);
+  const chase=(park?Math.max(mix(-lead,24,90),mix(-excess,0,80)*.88)
+    :Math.max(mix(-lead,30,135),mix(-excess,0,105)*.85))*fade;
+  const wait=park?Math.max(mix(lead,32,102),mix(excess,10,104)*.84)
+    :Math.max(mix(lead,40,123),mix(excess,12,132)*.82);
   const base=park?pace:29;
   const stunt=park&&special(s);
   let speed=base+chase*22-wait*(base-21);
   if(lead>120)speed=lerp(speed,15,mix(lead,120,260));
   if(lead>260)speed=lerp(15,9,mix(lead,260,500));
   if(bot.far&&lead<-220){
-    const pursuit=Math.min(88,Math.max(52,player.speed+24+id*2));
+    const pursuit=Math.min(88,Math.max(park?64:52,player.speed+24+id*2));
     speed=lerp(speed,base+(pursuit-base)*fade,mix(-lead,220,280));
   }
   if(stunt)speed=Math.max(speed,stunt.s?64:stunt[3]);
@@ -58,49 +60,58 @@ function movingGap(row,bot,x,d,speed){
   const eta=approachTime(d,v,speed),sprint=row.s>=SPRINT[0];
   let lane=0,delay=0;
   if(row.kind==='shear'){
-    lane=clamp(bot.lane*.18,-1.75,1.75);
+    lane=clamp(bot.lane*.08,-.72,.72);
     let arrival=eta;
     if(sprint&&bot.s<9900)arrival=approachTime(9900-bot.s,v,speed)+(row.s-9900)/74;
     for(;delay<2;delay+=.05){
       const time=now+arrival+delay;
       const margin=sprint ? .17 : .21;
-      if(Math.min(opening(h,time-margin),opening(h,time+margin))*5.65>half+.45+Math.abs(lane))break;
+      if(Math.min(opening(h,time-margin),opening(h,time+margin))*Math.abs(h.travel)>half+.28+Math.abs(lane))break;
     }
     if(sprint)d=Math.min(d,9900-bot.s);
   }else if(row.kind==='slider'){
-    const predicted=lateral(h,now+eta);
+    let predicted=lateral(h,now+eta);
+    while(delay<1.5&&Math.abs(predicted)<half+.4)predicted=lateral(h,now+eta+(delay+=.05));
     const dir=predicted>0?-1:1;
-    lane=dir*clamp(15.4-Math.abs(predicted)*.34,10.5,15.4);
-    if(d<32&&Math.abs(x)>7&&Math.abs(x-predicted)>h.half+half)lane=x;
+    lane=dir*clamp(9.4-Math.abs(predicted)*.33,7.3,8.9);
+    if(d<30&&Math.abs(x)>5&&Math.abs(x-predicted)>h.half+half)lane=dir*Math.max(7,Math.abs(x));
   }else if(row.kind==='arm'){
     const triple=row.parts.length===3;
-    lane=row.side?Math.sign(bot.lane)*7.65:triple?(x<0?-6.8:6.8):0;
-    if(c.springs&&!row.side&&!triple&&bot.race)lane=clamp(bot.lane,-7,7);
+    const bend=headingAt(row.s+26)-headingAt(row.s-12);
+    lane=triple?(bend<0?-4.25:4.25):0;
+    if(c.springs&&!row.side&&!triple&&bot.race)lane=clamp(bot.lane,-3.2,3.2);
     if(!c.springs||c.cooldown>eta){
       // The bar is closest to edge-on at PI/2, repeating every half turn.
       for(;delay<1.8;delay+=.04){
         const open=row.parts.every(p=>{
           const a=now+eta+delay;
-          const when=a+Math.sign(lane-p.x)*Math.sin(angle(p,a))*p.half/Math.max(24,v);
-          return Math.abs(p.x-lane)>p.half*Math.max(...[-.15,0,.15].map(dt=>
-            Math.abs(Math.cos(angle(p,when+dt)))))+half+.85;
+          const when=a;
+          return Math.abs(p.x-lane)>p.half*Math.max(...[-.18,0,.18].map(dt=>
+            Math.abs(Math.cos(angle(p,when+dt)))))+half+.52;
         });
         if(open)break;
       }
     }
   }else{
     let best=-Infinity;
-    const centers=row.parts.map(p=>lateral(p,now+eta));
-    for(let l=-16;l<=16;l+=.5){
+    let centers;
+    for(;delay<1.4;delay+=.05){
+      centers=row.parts.map(p=>lateral(p,now+eta+delay));
+      if(Math.max(centers[1]-centers[0],centers[2]-centers[1])>2*(HAMMER_R+half+.42))break;
+    }
+    for(let l=-8;l<=8;l+=.25){
       const space=Math.min(...centers.map(center=>Math.abs(l-center)))-HAMMER_R-half;
-      const score=Math.min(space,3)-.16*Math.abs(x-l)-.035*Math.abs(bot.lane-l)
+      const score=Math.min(space,3)-.095*Math.abs(x-l)-.022*Math.abs(bot.lane-l)
         -Math.max(0,Math.abs(x-l)-eta*12)*.7;
       if(score>best){lane=l;best=score;}
     }
   }
+  if((row.kind==='hammer'||row.kind==='slider')&&d<32&&bot.gap?.s===row.s){
+    lane=bot.gap.lane;delay=0;
+  }else if(d>=32||bot.gap?.s!==row.s)bot.gap={s:row.s,lane};
   if(delay>0&&d>(row.kind==='arm'?18:3)){
     const approach=approachTime(d,v,speed);
-    speed=Math.min(speed,Math.max(4,(d-2)/(approach+delay)));
+    speed=Math.min(speed,Math.max(row.kind==='shear'?9:17,(d-2)/(approach+delay)));
   }
   return {lane,speed};
 }
@@ -110,68 +121,116 @@ function slalom(bot,slope,x,speed){
   // Enter outside the centre pin, cut inside the next pair, then switch
   // shoulders. Choose a reachable line even when several balls converge.
   const dir=(bot.lane<0?-1:1)*((bot.restarts||0)%2?-1:1);
-  const line=dir*(7.4-7.4*mix(d,59,96)-7.4*mix(d,138,178)+7.4*mix(d,205,241))
-    -5.3*mix(d,230,260);
+  const line=5.2*mix(d,-40,0)-5.3*mix(d,56,78)+dir*4.9*mix(d,181,209)*(1-mix(d,228,254));
   // Predict downhill encounters in the track frame, including rebounds.
   for(const b of c.arena.balls){
     if(b.slope!==slope||!b.active||b.station<s-3||b.station>s+150)continue;
-    const v=b.rb.linvel(),p=b.center.clone().sub(road.c);
-    const eta=p.dot(road.f)/Math.max(4,Math.max(23,c.speed)-road.f.dot(v));
+    const v=b.rb.linvel(),ahead=section(b.station),p=b.center.clone().sub(ahead.c);
+    const eta=(b.station-s)/Math.max(4,Math.max(23,c.speed)-ahead.f.dot(v));
     if(eta<0||eta>2.2)continue;
-    risks.push([p.dot(road.r)+eta*road.r.dot(v),eta,4.9]);
+    risks.push([p.dot(ahead.r)+eta*ahead.r.dot(v),eta,3.9]);
   }
   for(const r of ROWS)if(r.kind==='pin'&&r.s>s-5&&r.s<s+58)
-    risks.push([r.parts[0].x,(r.s-s)/Math.max(23,c.speed),6.15]);
+    risks.push([r.parts[0].x,(r.s-s)/Math.max(23,c.speed),5.15]);
   let best=Infinity,lane=x;
-  for(let l=-13;l<=13;l++){
+  for(let l=-8;l<=8;l++){
     let cost=Math.abs(l-x)*.13+Math.abs(l-line)*1.4;
     for(const [pos,t,w] of risks){
       const hit=x+clamp(l-x,-Math.max(.2,t)*12,Math.max(.2,t)*12);
-      cost+=Math.max(0,w-Math.abs(hit-pos))**2/(.4+t)*(w>5?6:.28);
+      cost+=Math.max(0,w-Math.abs(hit-pos))**2/(.4+t)*(w>5?6:.18);
     }
     if(cost<best){best=cost;lane=l;}
   }
-  return {lane:clamp(lane,x-5,x+5),speed:Math.min(speed,42),spring:best>16&&Math.abs(road.r.dot(c.forward))<.055&&Math.abs(x)<10};
+  return {lane:clamp(lane,x-5,x+5),speed:Math.min(speed,42),spring:best>17&&Math.abs(road.r.dot(c.forward))<.045&&Math.abs(x)<4};
 }
 
+// Peak curvature ahead sets a lateral acceleration budget. Include the
+// available braking distance, so a slower sector need not cap the whole lap.
+export function cornerPlan(s,nominal,small=false){
+  let speed=nominal;
+  for(const d of [0,14,30,50,76,104]){
+    const k=Math.abs(headingAt(s+d+13)-headingAt(s+d))/13;
+    if(k<.0005)continue;
+    const safe=Math.sqrt((small?12:15.5)/k+Math.max(0,d-8)*29);
+    speed=Math.min(speed,safe);
+  }
+  const cut=clamp((headingAt(s+36)-headingAt(s+5))*5,-2.6,2.6);
+  return {speed,cut};
+}
 export function laneFor(bot,s,speed=bot.pace){
-  const home=bot.lane;
   if(!bot.park)return {lane:[-5,3,0,-3,5][bot.id],speed};
+  const chase=bot.pacing?.chase||0;
+  const corner=cornerPlan(s,speed,bot.car.narrow||bot.car.wheels===3);
+  corner.speed=Math.min(speed,corner.speed*(1+.095*chase));
+  const plan=chooseLane(bot,s,corner.speed,corner.cut);
+  const margin=Math.max(2.8,(bot.half??=widthOf(bot.car))+.35);
+  const limit=Math.min(widthAt(s),widthAt(s+18))/2-margin;
+  // On an open bend, pass a slower car on the side with more tarmac.
+  // In a timed gap, queue behind it rather than steering around the gate.
+  if(bot.race&&!bot.far&&s>145&&!banked.some(b=>s>b.s-160&&s<b.end+45)&&!special(s)&&s<9880){
+    const road=section(s),x=bot.car.pos.clone().sub(road.c).dot(road.r);
+    const busy=ROWS.some(r=>r.s>=s-6&&r.s<s+65)||BEAMS.some(([a,b])=>s>a-85&&s<b+8)||s>1790&&s<2110;
+    for(const other of [bot.race.player,...bot.race.bots]){
+      if(other===bot||other.far||other.delay||other.time!=null)continue;
+      const ahead=other.car||bot.race.car,d=ahead.s-s;
+      if(d<3||d>24||bot.car.speed<ahead.speed+1.5)continue;
+      const frame=section(ahead.s),y=ahead.pos.clone().sub(frame.c).dot(frame.r);
+      const room=bot.half+widthOf(ahead)+.45;
+      if(Math.abs(x-y)>room||Math.abs(plan.lane-y)>room)continue;
+      if(!busy){
+        const dir=Math.abs(y)>limit-room?-Math.sign(y):x>y?1:-1;
+        plan.lane=y+dir*room;
+      }else if(d<14)plan.speed=Math.min(plan.speed,Math.max(13,ahead.speed+d*.5));
+    }
+  }
+  plan.lane=clamp(plan.lane,-limit,limit);
+  return plan;
+}
+
+function chooseLane(bot,s,speed,cut){
+  const home=bot.lane;
   const c=bot.car,road=section(s);
   const x=bot.far?bot.cruiseLane:c.pos.clone().sub(road.c).dot(road.r);
   if(bot.race&&bot.cp>0&&s<CHECKS[bot.cp]+12&&s>=CHECKS[bot.cp]-10&&
     c.arena.time-bot.launched<3&&s<=bot.launchS+20)return {lane:restartLanes[bot.id],speed};
-  if(s>10720&&bot.race){
-    // Six staggered approaches share the take-off. Leave room for the
-    // widest wing at the centre, without converging into one queue.
-    const lane=[-12.4,-6.3,0,6.3,12.4][bot.id];
-    return {lane,speed};
+  if(s>10720)return {lane:bot.race?home*.78:0,speed};
+  if(s<147)return {lane:bot.race?clamp(GRID[bot.id][0],-8.5,7.2):home,speed};
+  if(s>1790&&s<2110){
+    if(s<1869)return {lane:clamp(home*.34,-2.3,2.3),speed:Math.min(speed,30)};
+    return {lane:(home<0||!home&&bot.restarts%2)?-5.5:5.5,speed:Math.min(speed,30)};
   }
-  if(s<148)return {lane:bot.race?GRID[bot.id][0]:home,speed};
-  if(c.wings&&s>359&&s<675)return {lane:10.5,speed:Math.min(33,speed)};
-  if(!c.wings&&s>458&&s<675)return {lane:-10,speed:Math.min(34,speed)};
-  if(s>1790&&s<2110)return {lane:x<0?-10:10,speed:Math.min(speed,32)};
-  for(const [a,b] of BEAMS)if(s>a-98&&s<b+15){
-    if(c.narrow||!bot.race||bot.id%2===0||bot.restarts>bot.entryRepairs)
+  for(const [a,b] of BEAMS)if(s>a-86&&s<b+9){
+    if(c.narrow||c.wheels>=4&&c.tires.every(t=>Math.abs(t.lateral)<=1)&&(!bot.race||bot.id%2===0||bot.restarts>bot.entryRepairs))
       return {lane:0,speed:Math.min(speed,38)};
     const row=ROWS.find(r=>r.side&&r.s>s-5&&r.s<b);
-    if(!row)return {lane:Math.sign(home)*7.65,speed};
-    const d=row.s-s,plan=movingGap(row,bot,x,d,Math.min(37,speed));
-    plan.spring=d>10&&d<clamp(c.speed*.58,16,26);
-    return plan;
+    const side=home<0?-1:1,lane=side*8.55;
+    if(!row)return {lane,speed};
+    const d=row.s-s,h=row.parts[side<0?0:1];
+    let target=Math.min(34,speed);
+    if(!c.springs&&d>8){
+      const eta=approachTime(d,c.speed,target);
+      let delay=0;
+      while(delay<2.5&&angle(h,c.arena.time+eta+delay)<1.43)delay+=.05;
+      target=Math.min(target,Math.max(12,d/(eta+delay)));
+    }
+    return {lane,speed:target,spring:d>10&&d<clamp(c.speed*.58,16,26)};
   }
   for(const slope of SLOPES)if(s>slope.s-68&&s<slope.end+5)return slalom(bot,slope,x,speed);
-  const row=ROWS.find(r=>r.s>s-5&&r.s<s+108&&!r.side&&r.kind!=='pin');
-  if(!row)return {lane:home*.82,speed};
+  const row=ROWS.find(r=>r.s>s-5&&r.s<s+96&&!r.side&&r.kind!=='pin');
+  if(!row)return {lane:home*.69+cut,speed};
   const d=row.s-s;
-  if(row.kind==='wall')return {lane:row.sign*(row.edge+6.2+home*.1),speed:Math.min(speed,32+(bot.pacing?.chase||0)*6)};
+  const recover=bot.pacing?.chase||0;
+  if(row.kind==='wall')return {lane:row.sign*(row.edge+4.85)+home*.12,speed:Math.min(speed,32+recover*8)};
   if(row.kind==='island'){
-    const lane=Math.abs(x)<4?0:(x<0?-11:11);
-    return {lane,speed:Math.min(speed,36)};
+    const lane=Math.abs(x)<3.3&&row.s<900?0:(x<0?-7.25:7.25);
+    return {lane,speed:Math.min(speed,32+recover*7)};
   }
-  if(row.kind==='funnel')return {lane:clamp(home*.45,-5,5),speed};
-  const plan=movingGap(row,bot,x,d,Math.min(speed,row.s>=SPRINT[0]?45:35+(bot.pacing?.chase||0)*8));
-  plan.spring=row.kind==='arm'&&d>10&&d<clamp(c.speed*.61,15,27);
+  if(row.kind==='funnel')return {lane:clamp(home*.45,-4,4),speed};
+  const plan=movingGap(row,bot,x,d,Math.min(speed,row.s>=SPRINT[0]?45:33+recover*11));
+  if(row.kind==='slider'&&d>40)plan.lane=lerp(cut,plan.lane,mix(d,95,40));
+  if(row.kind==='arm'&&c.springs&&Math.abs(headingAt(row.s+26)-headingAt(row.s-12))>.21)
+    plan.speed=Math.min(plan.speed,27);
+  plan.spring=row.kind==='arm'&&d>10&&d<clamp(c.speed*.61,15,24)&&Math.abs(road.r.dot(c.forward))<.14;
   return plan;
 }
 function frame(bot,s){
@@ -185,19 +244,18 @@ export function pilot(bot){
   const p=race?(bot.pacing=pacing(bot,race)):{speed:bot.pace,stunt:park&&special(s),chase:0,wait:0};
   if(race)bot.slotOffset=p.slotOffset;
   const bank=park&&banked.find(b=>s>b.s-40&&s<b.end+48);
-  const bend=park&&s>5800&&s<6580;
   // Replan at 20 Hz. Keep the steering servo and tyre dynamics at 120 Hz.
   if(!bot.plan||c.arena.time>=bot.nextPlan||s<bot.plannedS-2){
-    bot.plan=laneFor(bot,s,bend?Math.min(29,p.speed):p.speed);
+    bot.plan=laneFor(bot,s,p.speed);
     bot.plannedS=s;bot.nextPlan=c.arena.time+.05;
   }
-  const {lane}=bot.plan,look=clamp(c.speed*.48,12,29);
+  const {lane}=bot.plan,look=park?clamp(c.speed*.45,10,29):clamp(c.speed*.48,12,29);
   const target=frame(bot,s+look);
   const small=c.narrow||c.wheels===3;
   const offset=c.pos.clone().sub(target.c).dot(target.r);
-  const reach=small?6.6:10;
+  const reach=park?(small?5.2:7):(small?6.6:10);
   const aim=at(target,clamp(lane,offset-reach,offset+reach)).sub(c.pos);
-  if(race)c.guideLane=clamp(bot.lane*.73,-8,8);
+  if(race)c.guideLane=clamp(bot.lane*.91,-6.6,6.6);
   const yaw=Math.atan2(aim.dot(c.right),Math.max(4,aim.dot(c.forward)));
   let turn=bank?0:clamp(yaw*(small?1.44:1.94)+c.omega.dot(c.up)*(small ? .18 : .055),-1,1);
   const speed=p.stunt?p.speed:bot.plan.speed;
@@ -217,18 +275,22 @@ export function pilot(bot){
       const doubleJump=park&&s>7510&&s<7640;
       // A four-wing build can otherwise overfly the top of the finish gate.
       const flare=park&&s>10985&&c.wings>=4;
-      const trim=doubleJump ? .56 : .13;
+      const trim=doubleJump||park&&s<10800 ? .77 : park ? .21 : .13;
       pitch=flare&&(s<11076||c.pos.y-section(s).c.y>14) ? -.94 : clamp(-c.forward.y*.9-c.omega.dot(c.right)*.16-trim,-.82,.45);
     }
   }
   const spring=!!(bot.plan.spring&&c.springs&&c.grounded&&!c.cooldown&&c.speed>16);
-  return {turn,throttle,boost,spring,pitch,recharge:1+.8*p.chase,draft:assist};
+  // A brief rear-tyre release as the front axle turns in. Keep both
+  // tyres planted on narrow builds and end the slide before countersteer.
+  const drift=!!(race&&park&&!small&&s>5800&&s<6568&&c.grounded&&c.speed>23&&
+    Math.abs(turn)>.27&&Math.abs(c.omega.dot(c.up))<.24&&Math.abs(headingAt(s+28)-headingAt(s))>.36);
+  return {turn,throttle,boost,drift,spring,pitch,recharge:1+.8*p.chase,draft:assist};
 }
 
 class Rival{
   constructor(race,id,model,name,pace){
     this.race=race;this.id=id;this.slotOffset=slots[id];this.model=model.name;this.name=name;this.pace=pace;this.park=race.park;
-    this.lane=[-12.4,-7,-2.7,5.8,12][id];this.cp=race.checkpoint;
+    this.lane=[-7.1,-3.7,-1.2,3.6,7.1][id];this.cp=race.checkpoint;
     this.car=new Vehicle(model.parts,race.arena,this.cp);
     this.entryRepairs=this.restarts=0;this.far=false;this.offset=new V();this.rotation=new Quaternion();
     this.spawn(race,true);
@@ -237,7 +299,7 @@ class Rival{
     const c=this.car,i=this.id;
     if(!first){c.reset(this.cp);this.restarts++;}
     const [x,z]=this.park&&this.cp===0?GRID[i]:
-      this.park?[restartLanes[i],i%2?5:-8]:[[-7,7,-8,0,8][i],i<2?1:-10];
+      this.park?[restartLanes[i],i===0||i===4?-7:8]:[[-7,7,-8,0,8][i],i<2?1:-10];
     const {pos}=race.arena.start(this.cp);
     const p=c.origin.clone().addScaledVector(c.right,x).addScaledVector(c.forward,z);
     if(!this.park)p.y+=sampleWorldHeight(p.x,p.z).height-pos.y;
@@ -250,7 +312,7 @@ class Rival{
     c.rb.setTranslation(p,true);c.read();c.fragile=race.car.fragile;
     this.s=c.s=this.park?Math.max(0,CHECKS[this.cp]+z):-p.z;
     this.launched=race.arena.time;this.launchS=this.s;
-    this.plan=null;this.best=this.s;this.stuck=this.delay=this.crawl=0;this.far=false;
+    this.plan=this.gap=null;this.best=this.s;this.stuck=this.delay=this.crawl=0;this.far=false;
     this.pos=c.origin;this.q=c.q;
   }
   // Kinematic view of a sleeping vehicle. Carry the last physical offset and
@@ -272,7 +334,9 @@ class Rival{
   }
   sleep(){
     const road=frame(this,this.s);
-    this.cruiseLane=clamp(this.pos.clone().sub(road.c).dot(road.r),-17,17);
+    const limit=this.park?widthAt(this.s)/2-2.8:17;
+    this.queued=false;
+    this.cruiseLane=clamp(this.pos.clone().sub(road.c).dot(road.r),-limit,limit);
     const {car:c}=this,{base,q}=this.cruisePose();
     this.offset.copy(c.origin).sub(base);this.rotation.copy(c.q).multiply(q.invert());
     this.pos=c.origin.clone();this.q=c.q.clone();this.speed=clamp(c.speed,18,70);
@@ -288,11 +352,31 @@ class Rival{
     for(const d of c.debris)d.rb.setEnabled(true);
     c.read();c.target.copy(c.up);c.lastTarget.copy(c.up);
     c.s=this.s;c.cp=this.cp;c.air=0;c.jumpStart=null;c.steer=0;c.lastPad=null;
-    this.best=this.s;this.stuck=0;this.far=false;this.pos=c.origin;this.q=c.q;
+    this.best=this.s;this.stuck=0;this.far=false;this.plan=this.gap=null;this.pos=c.origin;this.q=c.q;
   }
   cruise(race){
     const p=this.pacing=pacing(this,race);this.slotOffset=p.slotOffset;
-    this.speed=lerp(this.speed,p.speed,.022);
+    // Sleeping cars still brake for bends. Gaps are timed only by physical
+    // drivers; a far pursuer keeps the V5 recovery pace on clear stretches.
+    const target=p.stunt||!this.park?p.speed:cornerPlan(this.s,p.speed).speed;
+    // If the player is repairing, wait before the next launch rather
+    // than chaining special-stage minimum speeds into a kilometre lead.
+    // Stagger waiting positions by at least a car length. A long pause
+    // must not leave several sleeping bodies at the same wake-up pose.
+    const hold=this.park&&p.lead>425+this.id*9&&!p.stunt;
+    this.speed=lerp(this.speed,hold?0:target,.022);
+    // Far leaders queue like a line of cars. Allow a car-length headway
+    // even when several rivals are coasting to a stop or leaving a jump.
+    // This limits only cruise speed, never moves an active rigid body.
+    if(hold&&this.speed<1)this.queued=true;
+    if(this.queued&&!hold)for(const other of race.bots){
+      if(other===this||other.time!=null||other.delay)continue;
+      const gap=other.s-this.s;
+      if(gap<0||gap===0&&other.id<this.id||gap>48)continue;
+      const ahead=other.far?other.speed:Math.max(0,other.car.vel.dot(other.car.forward));
+      const follow=Math.max(0,ahead+(gap-12)*1.35);
+      this.speed=Math.min(this.speed,follow);
+    }
     this.s=Math.min(this.park?LENGTH:COAST_FINISH,this.s+STEP*this.speed);
     if(!this.plan||race.time>=this.nextPlan){
       this.plan=laneFor(this,this.s,p.speed);this.nextPlan=race.time+.08;
