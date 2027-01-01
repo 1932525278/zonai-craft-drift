@@ -321,7 +321,7 @@ export class UI{
     if(flying){
       const angle=Math.round(body.aoa);
       flight.classList.toggle('stall',stall);
-      flight.textContent=stall?'失速！↑ 压头增速 · '+angle+'°':
+      flight.textContent=stall?'失速！压头增速 · '+angle+'°':
         '滑翔中 · 攻角 '+(angle>0?'+':'')+angle+'° · 升重比 '+body.liftRatio.toFixed(2);
     }
     if(this.flying!==flying||this.moto!==body.moto){

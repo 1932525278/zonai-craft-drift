@@ -313,11 +313,15 @@ export class Vehicle{
       const pitchAngle=Math.asin(clamp(this.forward.y,-1,1));
       const pitchRate=omega.dot(this.right);
       const activePitch=Math.abs(pitchCmd)>.05;
-      const desiredPitch=activePitch?(pitchCmd>0?pitchCmd*.52:pitchCmd*.66):(boost?.14:.03);
+      // Scale idle climb target down smoothly when airspeed drops near stall,
+      // and yield pitch hold during stall so the nose dips to recover speed.
+      const airAuthority=smoothstep(this.speed,18,30);
+      const desiredPitch=activePitch?(pitchCmd>0?pitchCmd*.56:pitchCmd*.66):(boost?.12*airAuthority:-.04+.06*airAuthority);
       const pastLimit=activePitch&&Math.sign(pitchCmd)*(pitchAngle-desiredPitch)>0;
-      const pStiff=(activePitch?(pastLimit?12:0):8.8)*(1-.75*this.stall);
-      const pDamp=activePitch&&!pastLimit?1.8:5.0;
-      const pitchAccel=clamp((pStiff*(desiredPitch-pitchAngle)-pDamp*pitchRate)*response,-13.5*response,13.5*response);
+      const pStiff=(activePitch?(pastLimit?11:0):8.2)*(1-.88*this.stall);
+      const pDamp=(activePitch&&!pastLimit?1.5:4.8)*(1-.45*this.stall);
+      const stallDrop=this.stall>0?-3.8*this.stall*smoothstep(pitchAngle,-.15,.35):0;
+      const pitchAccel=clamp((pStiff*(desiredPitch-pitchAngle)-pDamp*pitchRate+stallDrop)*response,-13*response,13*response);
       const yawAccel=clamp(-2.6*omega.dot(up)*response,-6*response,6*response);
       sas.addScaledVector(this.right,pitchAccel).addScaledVector(up,yawAccel);
       accel.addScaledVector(sas,flying);

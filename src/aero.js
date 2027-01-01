@@ -5,7 +5,7 @@ import {GRAVITY} from './arena.js';
 const {clamp,smoothstep,DEG2RAD:rad}=MathUtils;
 // Effective air density and exposed fractions suit the lightweight grid parts.
 // Horizontal stabilizer and main foil use the same lift slope.
-const RHO=.4,INCIDENCE=4.5*rad,TRIM=-.5*rad,SPOILER_TRIM=-2.2*rad,DIHEDRAL=.18;
+const RHO=.4,INCIDENCE=4.2*rad,TRIM=-.4*rad,SPOILER_TRIM=-2.2*rad,DIHEDRAL=.18;
 const chord=p=>new V(0,0,-1).applyAxisAngle(Y,yaw(p));
 const span=p=>new V(1,0,0).applyAxisAngle(Y,yaw(p));
 export function aeroBalance(plan,center){
@@ -46,24 +46,28 @@ export function aeroNode(p){
     deflection:[0,0],rudder:0};
 }
 
-// Angle is signed, in radians. Smooth separation past 18°, then a stalled
-// flat-plate branch. At ±90° the force is entirely drag.
-export function coefficients(alpha,out={}){
-  const sep=smoothstep(Math.abs(alpha)/rad,18,27);
-  const cl=4.9*clamp(alpha,-.33,.33)*(1-sep)+.39*Math.sin(2*alpha)*sep;
-  out.cl=cl;out.cd=.011+.036*cl*cl+sep*(.27+1.16*Math.sin(alpha)**2);
+// Angle is signed, in radians. Realistic finite-span glider wings stall around
+// 15.5° with authentic induced drag; tails/spoilers retain attached flow longer
+// (21°+) so a stalled wing naturally pitches nose-down to recover airspeed.
+export function coefficients(alpha,out={},wing=false){
+  const start=wing?15.5:18,end=wing?23.5:27;
+  const sep=smoothstep(Math.abs(alpha)/rad,start,end);
+  const slope=wing?3.15:4.9,limit=wing?.29:.33;
+  const cl=slope*clamp(alpha,-limit,limit)*(1-sep)+(wing?.32:.39)*Math.sin(2*alpha)*sep;
+  out.cl=cl;
+  out.cd=(wing?.018:.011)+(wing?.095:.036)*cl*cl+sep*((wing?.32:.27)+(wing?1.2:1.16)*Math.sin(alpha)**2);
   out.separation=sep;
   return out;
 }
 const curve={};
-function foil(car,n,normal,area,incidence,primary,dihedral=0){
+function foil(car,n,normal,area,incidence,primary,dihedral=0,wingPolar=false){
   const v=velocity.copy(car.rb.velocityAtPoint(point));
   if(car.wind)v.sub(car.wind);
   const u=v.dot(fwd),w=v.dot(normal),speed=Math.hypot(u,w);
   if(speed<1e-5)return;
   const slip=dihedral?dihedral*v.dot(car.right)/Math.max(8,speed):0;
   const alpha=Math.atan2(-w,u)+incidence+slip;
-  const {cl,cd,separation}=coefficients(alpha,curve);
+  const {cl,cd,separation}=coefficients(alpha,curve,wingPolar);
   const q=.5*RHO*speed*speed*area;
   // Rotate the projected flow by 90° for lift. Drag opposes the flow, even
   // during reverse flight. The normal and chord components are both applied.
@@ -93,7 +97,9 @@ function surfaces(car,n,flight,pitch,roll,prevAoa){
   const forward=reversed?-alignment:alignment;
   const gain=flight*clamp(2304/Math.max(1,car.speed**2),.24,1);
   const glider=car.wings>0;
-  const pullFade=glider?(pitch>0?1-.22*smoothstep(prevAoa,15,24):pitch<0?1-.62*smoothstep(-car.forward.y,.55,.82):1):1;
+  // Allow full nose-up pull so slow or greedy climbs can genuinely reach stall;
+  // keep soft deep-dive cushion so nose-down never flips past vertical.
+  const pullFade=glider&&pitch<0?1-.62*smoothstep(-car.forward.y,.55,.82):1;
   // Taper further into-the-bank aileron deflection near the commanded bank
   // angle while keeping full opposite authority to roll wings level.
   const bankSign=glider?Math.sign(roll)*(-car.right.y):0;
@@ -106,8 +112,8 @@ function surfaces(car,n,flight,pitch,roll,prevAoa){
     // The ground setting feathers the main planes and deploys the spoiler.
     // A tailless wing uses both elevons together at the trailing edge.
     const mix=tail?(car.wings?0:.8):1;
-    const bank=-roll*bankFade*clamp(arm*1.7,-1,1)*mix*gain*(glider?.054:.064);
-    const elevGain=tail?(glider?(pitch<0?.22:.19):.245):car.fins?0:.125;
+    const bank=-roll*bankFade*clamp(arm*1.7,-1,1)*mix*gain*(glider?.072:.064);
+    const elevGain=tail?(glider?(pitch<0?.205:.182):.245):car.fins?0:.13;
     const elevator=-pitch*pullFade*gain*elevGain*forward;
     const local=velocity.copy(car.rb.velocityAtPoint(point));
     if(car.wind)local.sub(car.wind);
@@ -121,7 +127,7 @@ function surfaces(car,n,flight,pitch,roll,prevAoa){
     a.deflection[i]=(reversed?-1:1)*flap*1.72;
     if(!tail&&!car.fins)point.addScaledVector(fwd,-.29);
     const dihedral=!tail&&flight>0?DIHEDRAL*clamp(arm*.8,-1,1)*flight:0;
-    foil(car,n,car.up,area*.5,incidence+flap,!tail||!car.wings,dihedral);
+    foil(car,n,car.up,area*.5,incidence+flap,!tail||!car.wings,dihedral,!tail&&flight>0);
   }
   if(tail){
     point.copy(world);

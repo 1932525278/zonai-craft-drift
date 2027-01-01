@@ -1,9 +1,9 @@
-// V9.1 Glider flight stability, controllability & aerodynamic honesty checks.
+// V9.2 Realistic glider lift, reachable benign stall & flight controllability checks.
 import assert from 'node:assert/strict';
 import R from '../vendor/rapier.mjs';
 import {Vector3 as V, Quaternion as Q, MathUtils} from '../vendor/three.module.min.js';
 import {Vehicle, measure, GRAVITY, STEP} from '../src/physics.js';
-import {aerodynamics, coefficients} from '../src/aero.js';
+import {coefficients} from '../src/aero.js';
 import {Arena} from '../src/arena.js';
 import {PRESETS, part} from '../src/presets.js';
 import {randomCar} from '../src/randomizer.js';
@@ -25,7 +25,7 @@ function bench(plan, fn) {
   finally { queue.free(); w.free(); }
 }
 
-function fly(plan, fn, speed = 38, yaw = 0) {
+function fly(plan, fn, speed = 36, yaw = 0) {
   return bench(plan, c => {
     c.rb.setTranslation(new V(0, 220, 0), true);
     c.rb.setRotation(new Q().setFromAxisAngle(Y, yaw), true);
@@ -42,21 +42,34 @@ assert.ok(m.col.z - m.center.z > 0.18 && Math.abs(m.frontWeightRatio - 0.5) < 0.
 assert.match(m.aeroAdvice, /气动稳定/);
 console.log('PRESETS[4] balance:', {kg: rnd(m.mass), frontRatio: rnd(m.frontWeightRatio), staticMargin: rnd(m.col.z - m.center.z)});
 
-// 1. Sustained W + Space boost climbs smoothly without backflipping or stalling.
+// 1. Realistic hands-off glide: stays upright, L/W stays realistic (< 1.1), descends under gravity.
 fly(jet, c => {
-  let maxP = -999, minUp = 1, maxStall = 0;
+  let maxLW = 0, minUp = 1;
+  for (let i = 0; i < 480; i++) {
+    c.step({});
+    maxLW = Math.max(maxLW, c.liftRatio);
+    minUp = Math.min(minUp, c.up.y);
+  }
+  assert.ok(maxLW > 0.65 && maxLW < 1.1 && c.pos.y < 205 && c.pos.y > 165 && minUp > 0.94);
+  console.log('hands-off glide OK · max L/W / end y / minUpY:', [maxLW, c.pos.y, minUp].map(rnd));
+});
+
+// 2. Sustained W + Space boost climbs realistically (+15..+40 m, L/W <= 1.35) without backflipping.
+fly(jet, c => {
+  let maxP = -999, minUp = 1, maxStall = 0, maxLW = 0;
   for (let i = 0; i < 480; i++) {
     c.step({throttle: 1, boost: true});
     maxP = Math.max(maxP, pitchOf(c));
     minUp = Math.min(minUp, c.up.y);
     maxStall = Math.max(maxStall, c.stall);
+    maxLW = Math.max(maxLW, c.liftRatio);
   }
-  assert.ok(maxP > 10 && maxP < 34 && minUp > 0.82 && maxStall === 0 && c.pos.y > 240,
-    `boost 4s: maxP=${rnd(maxP)} minUp=${rnd(minUp)} stall=${maxStall} y=${rnd(c.pos.y)}`);
-  console.log('boost 4s OK · peak pitch / end y / minUpY:', [maxP, c.pos.y, minUp].map(rnd));
+  assert.ok(maxP > 10 && maxP < 28 && minUp > 0.88 && maxStall === 0 && maxLW < 1.35 && c.pos.y > 235 && c.pos.y < 265,
+    `boost 4s: maxP=${rnd(maxP)} minUp=${rnd(minUp)} maxLW=${rnd(maxLW)} y=${rnd(c.pos.y)}`);
+  console.log('boost 4s OK · peak pitch / max L/W / end y:', [maxP, maxLW, c.pos.y].map(rnd));
 });
 
-// 2. Tap turn 0.5s then release: banks, turns cleanly, and self-levels back under 6 deg.
+// 3. Tap turn 0.5s then release: banks cleanly and self-levels back under 5 deg.
 for (const dir of [-1, 1]) {
   fly(jet, c => {
     let peakBank = 0;
@@ -65,12 +78,12 @@ for (const dir of [-1, 1]) {
       peakBank = Math.max(peakBank, Math.abs(rollOf(c)));
     }
     const endRoll = Math.abs(rollOf(c)), endYaw = dir * yawOf(c);
-    assert.ok(peakBank > 14 && peakBank < 35 && endRoll < 6 && endYaw > 10 && c.up.y > 0.95);
+    assert.ok(peakBank > 16 && peakBank < 35 && endRoll < 5 && endYaw > 10 && c.up.y > 0.94);
     if (dir === 1) console.log('turn tap & self-level OK · peakBank / endRoll / yaw:', [peakBank, endRoll, endYaw].map(rnd));
   });
 }
 
-// 3. Continuous 2s full turn holds safe bank envelope (no inverted death spiral) and recovers.
+// 4. Continuous 2s full turn holds safe bank envelope (no inverted death spiral) and recovers.
 for (const dir of [-1, 1]) {
   fly(jet, c => {
     let maxBank = 0, minUp = 1;
@@ -79,12 +92,12 @@ for (const dir of [-1, 1]) {
       maxBank = Math.max(maxBank, Math.abs(rollOf(c)));
       minUp = Math.min(minUp, c.up.y);
     }
-    assert.ok(maxBank > 28 && maxBank < 48 && minUp > 0.65 && Math.abs(rollOf(c)) < 14 && dir * yawOf(c) > 35);
+    assert.ok(maxBank > 28 && maxBank < 48 && minUp > 0.62 && Math.abs(rollOf(c)) < 12 && dir * yawOf(c) > 35);
     if (dir === 1) console.log('hold turn 2s OK · maxBank / endRoll / yaw:', [maxBank, Math.abs(rollOf(c)), yawOf(c)].map(rnd));
   });
 }
 
-// 4. Gentle mobile gyroscope tilt (0.25) + boost carves a smooth climbing turn.
+// 5. Gentle mobile gyroscope tilt (0.25) + boost carves a smooth, realistic climbing turn.
 fly(jet, c => {
   let maxBank = 0, minUp = 1;
   for (let i = 0; i < 480; i++) {
@@ -92,20 +105,29 @@ fly(jet, c => {
     maxBank = Math.max(maxBank, Math.abs(rollOf(c)));
     minUp = Math.min(minUp, c.up.y);
   }
-  assert.ok(maxBank < 38 && minUp > 0.75 && yawOf(c) > 25 && c.pos.y > 240);
+  assert.ok(maxBank > 10 && maxBank < 25 && minUp > 0.85 && yawOf(c) > 18 && c.pos.y > 232);
   console.log('mobile gyro 0.25 + boost OK · maxBank / yaw / y:', [maxBank, yawOf(c), c.pos.y].map(rnd));
 });
 
-// 5. Pitch up (1s) climbs smoothly without instant stall; pitch down dives cleanly without vertical flip.
+// 6. Reachable, authentic, yet benign stall: greedy full pitch-up without boost stalls cleanly
+// (L/W collapses, nose drops without tumbling) and recovers within 1 s upon release!
 fly(jet, c => {
-  let peakP = -999;
-  for (let i = 0; i < 120; i++) {
-    c.step({pitch: 1});
-    peakP = Math.max(peakP, pitchOf(c));
+  let stalled = false, minLWStall = 9, maxRoll = 0, minPitch = 90;
+  for (let i = 0; i < 600; i++) {
+    c.step({pitch: i < 480 ? 1 : 0});
+    maxRoll = Math.max(maxRoll, Math.abs(rollOf(c)));
+    if (c.stall > 0.7) {
+      stalled = true;
+      minLWStall = Math.min(minLWStall, c.liftRatio);
+    }
+    if (stalled) minPitch = Math.min(minPitch, pitchOf(c));
   }
-  assert.ok(peakP > 11 && peakP < 32 && c.stall === 0);
-  console.log('pitch up 1s OK · peak pitch / aoa:', [peakP, c.aoa].map(rnd));
-});
+  assert.ok(stalled && minLWStall < 0.45 && minPitch < -15 && maxRoll < 5 && c.stall === 0 && c.liftRatio > 0.9 && c.up.y > 0.7,
+    `greedy stall: stalled=${stalled} minLW=${rnd(minLWStall)} minP=${rnd(minPitch)} maxR=${rnd(maxRoll)} endStall=${c.stall} endLW=${rnd(c.liftRatio)}`);
+  console.log('reachable benign stall & recovery OK · stall L/W / noseDrop / end L/W:', [minLWStall, minPitch, c.liftRatio].map(rnd));
+}, 34);
+
+// 7. Pitch down dives cleanly without flipping past vertical.
 fly(jet, c => {
   let minP = 999, minUp = 1;
   for (let i = 0; i < 360; i++) {
@@ -117,66 +139,55 @@ fly(jet, c => {
   console.log('pitch down 3s OK · min pitch / minUpY:', [minP, minUp].map(rnd));
 });
 
-// 6. Parkour Map 1 ramp launch with W + Space: glides smoothly over 100 m without backflipping!
-{
+// 8. Parkour Map 1 ramp launch: realistic glide (~95..140 m W-only vs ~60 m bare, ~140..210 m W+Space).
+for (const [label, plan, boost, minDist, maxDist] of [
+  ['ramp W-only winged', jet, false, 88, 145],
+  ['ramp W+Space winged', jet, true, 130, 225]
+]) {
   const a = new Arena('parkour');
-  const c = new Vehicle(jet, a);
+  const c = new Vehicle(plan, a);
   try {
-    let airStart = null, maxP = -999, minUp = 1, maxS = 0;
-    for (let i = 0; i < 840; i++) {
-      c.step({throttle: 1, boost: i < 420});
+    let airStart = null, landS = null, maxP = -999, minUp = 1;
+    for (let i = 0; i < 960; i++) {
+      c.step({throttle: 1, boost: boost && i < 420});
       if (!c.contacts && c.s > 75 && airStart === null) airStart = c.s;
       if (airStart !== null && !c.contacts) {
         maxP = Math.max(maxP, pitchOf(c));
         minUp = Math.min(minUp, c.up.y);
-        maxS = Math.max(maxS, c.s);
       }
-      if (airStart !== null && c.s > airStart + 40 && c.contacts) break;
+      if (airStart !== null && c.s > airStart + 25 && c.contacts) { landS = c.s; break; }
     }
-    assert.ok(airStart !== null && maxS - airStart > 100 && maxP < 30 && minUp > 0.85);
-    console.log('Parkour ramp W+Space OK · glide m / peakPitch / minUpY:', [maxS - airStart, maxP, minUp].map(rnd));
+    const dist = (landS ?? c.s) - airStart;
+    assert.ok(airStart !== null && dist >= minDist && dist <= maxDist && maxP < 28 && minUp > 0.85,
+      `${label}: dist=${rnd(dist)} maxP=${rnd(maxP)} minUp=${rnd(minUp)}`);
+    console.log(label, 'OK · glide m / peakPitch / minUpY:', [dist, maxP, minUp].map(rnd));
   } finally { a.free(); }
 }
 
-// 7. Aerodynamic Honesty:
-// (a) Broken/missing right wing still rolls right strongly despite stabilizer.
+// 9. Aerodynamic Honesty:
+// (a) Wing polar realistically drops lift >55% and triples drag past stall.
+const wingAttached = coefficients(14 * MathUtils.DEG2RAD, {}, true);
+const wingStalled = coefficients(26 * MathUtils.DEG2RAD, {}, true);
+assert.ok(wingAttached.cl > 0.65 && wingAttached.cl < 1.0 && wingStalled.cl < wingAttached.cl * 0.45 && wingStalled.cd > wingAttached.cd * 3);
+
+// (b) Broken/missing right wing still rolls right strongly despite stabilizer.
 const oneWing = jet.filter(p => !(p.type === 'wing' && p.x > 0));
 fly(oneWing, c => {
   for (let i = 0; i < 45; i++) c.step({});
   const bank = Math.abs(rollOf(c)), rate = Math.abs(c.omega.dot(c.forward));
-  assert.ok(bank > 12 || rate > 0.6, `one wing bank=${bank} rate=${rate}`);
+  assert.ok(bank > 10 || rate > 0.5, `one wing bank=${bank} rate=${rate}`);
   console.log('honesty 1-wing damage roll OK · bank / rad/s:', [bank, rate].map(rnd));
 }, 42);
 
-// (b) Wings mounted far forward (CoL ahead of CoM) still pitches up unstably.
+// (c) Wings mounted far forward (CoL ahead of CoM) still pitches up unstably.
 const forwardWings = jet.map(p => p.type === 'wing' ? {...p, z: -2} : p);
 fly(forwardWings, c => {
   for (let i = 0; i < 60; i++) c.step({});
-  assert.ok(pitchOf(c) > 12, `forward CoL pitch=${pitchOf(c)}`);
+  assert.ok(pitchOf(c) > 10, `forward CoL pitch=${pitchOf(c)}`);
   console.log('honesty forward-CoL pitch OK · pitch:', rnd(pitchOf(c)));
 }, 42);
 
-// (c) High-AoA slow-speed stall (e.g., steep climb bleeding airspeed) still triggers
-// authentic aerodynamic separation, buffet, and nose-down recovery!
-const polarAttached = coefficients(16 * MathUtils.DEG2RAD);
-const polarStalled = coefficients(31 * MathUtils.DEG2RAD);
-assert.ok(polarAttached.cl > 1.2 && polarStalled.cl < polarAttached.cl * 0.45 && polarStalled.cd > polarAttached.cd * 3);
-bench(jet, c => {
-  c.rb.setTranslation(new V(0, 220, 0), true);
-  c.rb.setRotation(new Q().setFromAxisAngle(new V(1, 0, 0), 38 * MathUtils.DEG2RAD), true);
-  c.rb.setLinvel(new V(0, 2, -13), true);
-  c.air = 0.5; c.read();
-  let stalled = false, minAfter = 90;
-  for (let i = 0; i < 420; i++) {
-    c.step({});
-    if (c.stall > 0.5) stalled = true;
-    if (stalled) minAfter = Math.min(minAfter, pitchOf(c));
-  }
-  assert.ok(stalled && minAfter < 0 && c.up.y > 0.7, `stall=${stalled} minAfter=${minAfter} upY=${c.up.y}`);
-  console.log('honesty high-AoA stall & nose-drop recovery OK · minPitch / endUpY:', [minAfter, c.up.y].map(rnd));
-});
-
-// (d) Stabilizer SAS turns off cleanly when battery is depleted; pure aero dihedral still prevents wild flip.
+// (d) Stabilizer SAS turns off cleanly when battery is depleted; pure aero dihedral stays upright.
 fly(jet, c => {
   c.energy = 0;
   for (let i = 0; i < 180; i++) {
@@ -187,7 +198,7 @@ fly(jet, c => {
   console.log('honesty depleted battery pure aero OK · endUpY / endRoll:', [c.up.y, rollOf(c)].map(rnd));
 });
 
-// 8. Random gliders (5 seeds) & custom tailless 2-wing car survive W + Space boost upright!
+// 10. Random gliders (5 seeds) & custom tailless 2-wing car survive W + Space boost upright!
 for (let seed = 1; seed <= 5; seed++) {
   const r = randomCar(seed * 7919, 3);
   fly(r.parts, c => {
@@ -212,11 +223,11 @@ fly(tailless, c => {
     c.step({throttle: 1, boost: i < 240});
     minUp = Math.min(minUp, c.up.y);
   }
-  assert.ok(minUp > 0.65, `tailless minUp=${minUp}`);
+  assert.ok(minUp > 0.7, `tailless minUp=${minUp}`);
   console.log('custom tailless glider + 5 random gliders OK · tailless minUpY:', rnd(minUp));
 });
 
-// 9. Flap & rudder mesh animations still respond cleanly in sync().
+// 11. Flap & rudder mesh animations still respond cleanly in sync().
 fly(jet, c => {
   const mesh = makeCar(jet);
   try {
@@ -230,4 +241,4 @@ fly(jet, c => {
   } finally { disposeTree(mesh); }
 });
 
-console.log('V9.1 glider flight suite ALL OK');
+console.log('V9.2 realistic glider flight suite ALL OK');
