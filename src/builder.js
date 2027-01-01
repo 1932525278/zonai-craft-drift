@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { PARTS,makePart,makeCar,displayCar,displayWheel,disposeTree,overlap,inGrid,exhaust,yaw,Y,wheelInfo } from './parts.js';
+import { PARTS,makePart,makeCar,displayCar,displayWheel,disposeTree,overlap,inGrid,exhaust,yaw,Y,wheelInfo,isAimed,aimQuaternion,aimForward } from './parts.js';
 import { part,copyPlan,PRESETS } from './presets.js';
 import {workshopRolls} from './randomizer.js';
 import { measure } from './physics.js';
@@ -29,10 +29,10 @@ function sector({halfRad:a,range}){
   return root;
 }
 export class Builder{
-  constructor(scene,camera,canvas,plan,change,notify){
-    Object.assign(this,{scene,camera,canvas,plan,change,notify});
+  constructor(scene,camera,canvas,plan,change,notify,showAim=()=>{}){
+    Object.assign(this,{scene,camera,canvas,plan,change,notify,showAim});
     this.roll=workshopRolls();
-    this.history=[];this.type='frame';this.rot=0;this.pitch=0;this.tool='place';
+    this.history=[];this.type='frame';this.rot=0;this.pitch=0;this.aimPitch=0;this.tool='place';
     this.root=new THREE.Group();scene.add(this.root);this.root.visible=false;
     this.ray=new THREE.Raycaster();this.pointer=new THREE.Vector2();
     this.angle=.72;this.tilt=.57;this.zoom=1;
@@ -43,9 +43,19 @@ export class Builder{
     this.arrow=new THREE.ArrowHelper(v(0,0,-1),v(0,.08,-3.34),1.58,0xffb91a,.56,.67);
     this.root.add(this.arrow);
     this.cursor=new THREE.ArrowHelper(Y,v(0,0,0),1.27,0x00ffd5,.37,.31);
+    // A dark border keeps the axis legible against the translucent search volume.
+    const stem=new THREE.CylinderGeometry(1,1,1,8).translate(0,.5,0);
+    const shaft=new THREE.Mesh(stem,this.cursor.line.material.clone());
+    shaft.scale.set(.026,1,.026);
+    const outline=new THREE.MeshBasicMaterial({color:0x094947,side:THREE.BackSide});
+    const rim=new THREE.Mesh(stem,outline);
+    rim.scale.set(.041,1,.041);this.cursor.line.add(rim,shaft);
+    const headRim=new THREE.Mesh(this.cursor.cone.geometry,outline);
+    headRim.scale.set(1.22,1.08,1.22);headRim.position.y=.04;this.cursor.cone.add(headRim);
+    this.shaft=shaft;
     this.root.add(this.cursor);
     this.cursor.traverse(o=>{
-      if(o.material){o.material.depthTest=false;o.material.transparent=true;o.renderOrder=7;}
+      if(o.material){o.material.depthTest=false;o.material.transparent=true;o.material.depthWrite=false;o.renderOrder=o.material===outline?6:7;}
     });
     this.outline=new THREE.LineSegments(new THREE.EdgesGeometry(this.box),new THREE.LineBasicMaterial({color:0xff4938,depthTest:false,transparent:true}));
     this.outline.renderOrder=5;this.root.add(this.outline);
@@ -114,9 +124,13 @@ export class Builder{
     this.arrow.position.copy(dir).multiplyScalar(Math.abs(dir.z)>0.5?3.25:2.4);this.arrow.position.y=.07;
     this.hide();this.change(this,changed);this.cameraView();
   }
+  placement(type=this.type){
+    const pitch=type==='thruster'?this.pitch:isAimed({type})?this.aimPitch:0;
+    return part(type,0,0,0,this.rot,pitch);
+  }
   preview(){
     if(this.ghost) disposeTree(this.ghost);
-    const p=part(this.type,0,0,0,this.rot,this.pitch);
+    const p=this.placement();
     this.ghost=makePart(p);
     this.ghostDepth=PARTS[p.type].wheel?displayWheel(this.ghost.userData,PARTS[p.type]):0;
     if(p.type==='battery'&&this.plan.some(k=>k.type==='moto_wheel')&&this.plan.every(k=>!k.x))
@@ -128,29 +142,55 @@ export class Builder{
       if(obj.material.emissive) obj.material.emissive.setHex(0x00dc96);
     });
     this.root.add(this.ghost);this.hide();
-    this.cursor.setDirection(this.type==='thruster'?exhaust(p):this.type==='spring'?Y:v(0,0,-1).applyAxisAngle(Y,yaw(p)));
     this.change(this,false);
     if(this.lastPointer) this.hover(this.lastPointer);
   }
-  hide(){
-    if(this.ghost) this.ghost.visible=false;
+  hide(refresh=true){
+    if(this.ghost)this.ghost.visible=false;
     this.cursor.visible=this.outline.visible=false;this.target=null;
-    this.coverage();
+    if(refresh)this.coverage();
   }
   coverage(hovered){
     if(this.cone)this.cone.visible=false;
-    if(!this.root.visible||!this.car)return;
-    const selected=this.tool==='place'&&PARTS[this.type].fcs;
-    const key=this.inspectType||(selected?this.type:hovered?.type);
-    if(!PARTS[key]?.fcs)return;
-    if(!this.sectors.has(key)){
-      const mesh=sector(PARTS[key]);this.sectors.set(key,mesh);this.root.add(mesh);
+    this.cursor.visible=false;
+    const selected=this.tool==='place'&&isAimed(this);
+    const key=this.inspectType||(selected?this.type:null);
+    let p=null;
+    if(this.root.visible&&this.car){
+      if(key){
+        // Before the pointer reaches the grid, pivot over a matching socket.
+        // The proposed orientation never overwrites the installed part.
+        const anchor=this.target??this.plan.findLast(q=>q.type===key)??{x:0,y:1,z:0};
+        p={...this.placement(key),x:anchor.x,y:anchor.y,z:anchor.z};
+      }else if(hovered&&isAimed(hovered))p=hovered;
     }
-    const cone=this.cone=this.sectors.get(key);
-    const chosen=this.target?.type===key?this.target:hovered?.type===key?hovered:this.plan.find(p=>p.type===key);
-    const p=chosen??part(key,0,1,0,this.rot);
-    cone.visible=true;cone.position.set(p.x,p.y+this.car.position.y,p.z);
-    cone.rotation.y=selected&&!this.target&&key===this.type?yaw({rot:this.rot}):yaw(p);
+    const signature=p&&[p.type,p.rot,p.pitch].join('/');
+    if(this.aimSignature!==signature){
+      this.aimSignature=signature;this.showAim(p);
+    }
+    if(p){
+      this.cursor.position.set(p.x,p.y+this.car.position.y,p.z);
+      this.cursor.setDirection(aimForward(p));
+      this.cursor.visible=true;
+      const s=PARTS[p.type];
+      const tint=s.fcs?0x63ffe3:0xffc54a;
+      this.cursor.setColor(tint);this.shaft.material.color.setHex(tint);
+      this.cursor.setLength(s.fcs?2.28:1.55,.4,.32);
+      if(!s.fcs)return;
+      if(!this.sectors.has(p.type)){
+        const mesh=sector(s);this.sectors.set(p.type,mesh);this.root.add(mesh);
+      }
+      const cone=this.cone=this.sectors.get(p.type);
+      cone.visible=true;cone.position.copy(this.cursor.position);
+      cone.quaternion.copy(aimQuaternion(p));
+    }else if(this.target&&this.valid){
+      const t=this.target;
+      this.cursor.position.copy(this.ghost.position);
+      if(t.type!=='thruster')this.cursor.position.y+=.58;
+      this.cursor.setDirection(t.type==='thruster'?exhaust(t):t.type==='spring'?Y:v(0,0,-1).applyAxisAngle(Y,yaw(t)));
+      this.cursor.setLength(1.27,.37,.31);this.cursor.setColor(0x00ffd5);this.shaft.material.color.setHex(0x00ffd5);
+      this.cursor.visible=true;
+    }
   }
   cameraView(){
     const ratio=this.camera.aspect;
@@ -165,16 +205,16 @@ export class Builder{
   }
   hover(e){
     if(!this.root.visible)return;
-    this.lastPointer=e;this.hide();
+    this.lastPointer=e;this.hide(false);
     const rect=this.canvas.getBoundingClientRect();
     this.pointer.set((e.clientX-rect.left)/rect.width*2-1,1-(e.clientY-rect.top)/rect.height*2);
     this.ray.setFromCamera(this.pointer,this.camera);
     const hit=this.ray.intersectObjects(this.map.children,false)[0];
     const index=hit?.object.userData.index;
-    const p=part(this.type,0,0,0,this.rot,this.type==='thruster'?this.pitch:0);
+    const p=this.placement();
     this.hit=index;
-    this.coverage(this.plan[index]);
     if(this.tool==='delete'){
+      this.coverage(this.plan[index]);
       if(hit){
         this.outline.visible=true;this.outline.position.copy(hit.object.position);
         this.outline.scale.copy(hit.object.scale).multiplyScalar(1.02);
@@ -189,19 +229,16 @@ export class Builder{
       if(this.type==='balloon'&&d.y<0) p.y--;
     }else{
       const floor=this.ray.intersectObject(this.base,false)[0];
-      if(!floor) return;
+      if(!floor){this.coverage();return;}
       p.x=Math.round(floor.point.x);p.z=Math.round(floor.point.z);
     }
     this.target=p;this.valid=inGrid(p)&&!this.plan.some(q=>overlap(q,p));
-    this.coverage(this.plan[index]);
     if(this.ghostDepth&&!this.ghost.userData.moto)
       this.ghost.scale.x=Math.round(p.x*Math.cos(yaw(p))-p.z*Math.sin(yaw(p)))<0?-1:1;
     this.ghost.position.set(p.x,Math.max(p.y+this.car.position.y,this.ghostDepth+.04),p.z);
     this.ghost.visible=true;
     this.ghost.traverse(o=>{if(o.material?.emissive) o.material.emissive.setHex(this.valid?0x00d496:0xff371c);});
-    this.cursor.position.copy(this.ghost.position);
-    if(this.type!=='thruster')this.cursor.position.y+=.58;
-    this.cursor.visible=this.valid;
+    this.coverage(this.plan[index]);
   }
   bind(){
     const el=this.canvas,pts=this.pointers;
@@ -273,21 +310,21 @@ export class Builder{
     else if(act==='preset'){
       this.commit(copyPlan(PRESETS[value].parts));this.notify('已载入'+PRESETS[value].name);
     }else{
+      this.inspectType=null;
       if(act==='part'){
         this.type=value;this.tool='place';
         if(PARTS[value].wheel)this.notify(wheelInfo(PARTS[value]));
-        const s=PARTS[value];
-        if(s.weapon||s.fcs)this.notify(s.name+' · '+s.range+' m · '+(s.cost?s.cost+' Wh / 发':s.watts+' W')+
-          (s.fcs?' · 水平与俯仰 ±'+s.angle/2+'°':''));
         if(value==='battery')this.notify('电池 +'+PARTS.battery.capacity+' Wh · '+PARTS.battery.mass+' kg');
       }
       if(act==='delete'||act==='place')this.tool=act;
       if(act==='left'||act==='right'){
         this.rot=(this.rot+(act==='left'?3:1))%4;this.tool='place';
-        if(!this.lastPointer)this.notify('水平旋转至 '+this.rot*90+'°');
+        if(!this.lastPointer&&!isAimed(this))this.notify('水平旋转至 '+this.rot*90+'°');
       }
       if(act==='pitch'){
-        this.type='thruster';this.tool='place';this.pitch=(this.pitch+1)%4;
+        this.tool='place';
+        if(isAimed(this))this.aimPitch=(this.aimPitch+1)%4;
+        else{this.type='thruster';this.pitch=(this.pitch+1)%4;}
       }
       this.preview();
     }

@@ -54,8 +54,8 @@ for(const [index,{parts}] of PRESETS.entries()){
   assert.deepEqual(tires.map(p=>p.type),Array([4,4,4,3,4,2,4][index]).fill(
     ['wheel','small_wheel','monster_wheel','small_wheel','small_wheel','moto_wheel','wheel'][index]));
   assert.deepEqual([m.thrust/295,m.gyros,m.springs,m.batteries,m.wings,m.fins,m.lift/225],[
-    [2,1,1,1,0,0,0],[3,1,1,1,0,1,0],[2,1,1,2,0,0,0],
-    [2,1,0,1,0,0,4],[2,1,1,1,2,1,0],[2,1,1,0,0,0,0],[2,1,0,2,0,0,0]][index]);
+    [2,1,1,2,0,0,0],[3,1,1,1,0,1,0],[3,1,1,2,0,0,0],
+    [2,1,0,1,0,0,4],[2,1,1,1,2,1,0],[1,1,1,1,0,0,0],[3,1,0,3,0,0,0]][index]);
   if(index===2){
     assert.ok(tires.every(p=>Math.abs(p.x)===2&&Math.abs(p.z)===2));
     assert.deepEqual(parts.filter(p=>p.type==='battery').map(p=>[p.x,p.y,p.z]),[[-1,0,0],[1,0,0]]);
@@ -64,8 +64,8 @@ for(const [index,{parts}] of PRESETS.entries()){
   assert.ok(Math.abs(m.frontWeightRatio-.5)<.12);
   assert.notEqual(m.loadRating,'过载触底');
   assert.equal(m.totalHp,parts.reduce((s,p)=>s+PARTS[p.type].hp,0));
-  if([0,1,3,4].includes(index)){
-    assert.equal(m.batteries,1);assert.equal(m.maxEnergy,280);
+  assert.equal(m.maxEnergy,[440,280,440,280,280,280,600][index]);
+  if(index!==2){
     assert.ok(parts.some(p=>p.type==='battery'&&!p.x&&!p.y&&!p.z));
   }
   assert.ok(m.cruiseSeconds>=14&&m.boostSeconds>=2.5&&!m.highPower);
@@ -73,10 +73,10 @@ for(const [index,{parts}] of PRESETS.entries()){
     [m.mass,m.maxEnergy,m.cruiseW,m.cruiseSeconds,m.fullW,m.boostSeconds].map(round));
 }
 const rolls=Array.from({length:50},workshopRolls(0)).map(m=>measure(m.parts));
-assert.ok(rolls.every(m=>!m.highPower&&m.batteries>=1&&m.batteries<=2));
-assert.ok(rolls.every(m=>m.wheels<6&&m.thrust<885&&m.lift<450||m.batteries===2));
-console.log('50 random cars, single / dual packs, minimum cruise / full s',
-  ...[1,2].map(n=>rolls.filter(m=>m.batteries===n).length),
+assert.ok(rolls.every(m=>!m.highPower&&m.batteries>=(m.weapons?2:1)&&m.batteries<=(m.weapons?3:2)));
+assert.ok(rolls.every(m=>m.wheels<6&&m.thrust<885&&m.lift<450||m.batteries>=2));
+console.log('50 random cars, single / dual / triple packs, minimum cruise / full s',
+  ...[1,2,3].map(n=>rolls.filter(m=>m.batteries===n).length),
   ...['cruiseSeconds','boostSeconds'].map(key=>round(Math.min(...rolls.map(m=>m[key])))));
 
 // 1. Replace the two jets with equal-mass timber. All wheel-only runs use
@@ -94,7 +94,7 @@ for(const plan of [base,[...base,...packs],moto,loadedMoto]){
       c.reset();drive(120,{throttle:1,pitch:1});
       const pitch=Math.atan2(c.forward.y,c.up.y)*180/Math.PI;
       console.log('motorcycle kg / 1 s pitch / contacts',round(c.mass),round(pitch),c.contacts);
-      assert.ok(c.batteries?pitch<10&&c.contacts===2:pitch>15&&c.contacts===1);
+      assert.ok(plan===loadedMoto?pitch<10&&c.contacts===2:pitch>15&&c.contacts===1);
     }
   });
 }
@@ -312,9 +312,9 @@ wallTest(target(),(c,strike,events,drive)=>{
     drive(30);c.sync(rig,STEP);near(mesh.material.emissive.r,0);
   }finally{disposeTree(rig);}
 });
-const bike=[...PRESETS[5].parts,part('battery',0,1,2)];
+const bike=PRESETS[5].parts;
 bench(bike,(c,drive)=>{
-  const rig=makeCar(bike),pack=rig.children.at(-1),cells=pack.userData.cells;
+  const rig=makeCar(bike),pack=rig.children[bike.findIndex(p=>p.type==='battery')],cells=pack.userData.cells;
   try{
     assert.ok(pack.scale.x<1&&cells.length===4&&new Set(cells.map(o=>o.material)).size===4);
     for(const [ratio,count] of [[1,4],[.5,2],[.1,1],[0,0]]){
@@ -646,7 +646,9 @@ const monsterRoll=Array.from({length:50},workshopRolls(0)).find(m=>m.parts.some(
 assert.ok(monsterRoll&&roadworthy(monsterRoll.parts));
 for(const change of ['mix','crowd','single']){
   const plan=monsterRoll.parts.map(p=>({...p}));
-  if(change==='single')plan.find(p=>p.type==='battery').type='frame';
+  if(change==='single'){
+    for(const p of plan.filter(p=>p.type==='battery').slice(1))p.type='frame';
+  }
   else for(const p of plan.filter(p=>isWheel(p)&&p.z===2)){
     if(change==='mix')p.type='wheel';else p.z=-1;
   }

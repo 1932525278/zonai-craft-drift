@@ -75,10 +75,11 @@ try{
     const m=measure(plan);
     assert.ok(validPlan(plan)&&connected(plan)&&roadworthy(plan));
     const tires=plan.filter(isWheel);
-    assert.ok(!m.highPower&&m.batteries>=1&&m.batteries<=2);
+    assert.ok(!m.highPower&&m.batteries>=(m.weapons?2:1)&&m.batteries<=(m.weapons?3:2));
+    if(m.weapons>1)assert.equal(m.batteries,3);
     assert.equal(new Set(tires.map(p=>p.type)).size,1);
     if(tires[0].type==='monster_wheel'){
-      assert.equal(m.batteries,2);assert.equal(tires.length,4);
+      assert.ok(m.batteries>=2);assert.equal(tires.length,4);
       assert.ok(tires.every(p=>Math.abs(p.x)===2&&Math.abs(p.z)===2));
     }
     assert.ok(m.thrust/(m.mass*GRAVITY)>=.42&&Math.abs(m.moment.y)<25&&m.lift<m.mass*GRAVITY*.72);
@@ -134,7 +135,7 @@ try{
       c.dispose();
     }
   }
-  console.log('83 degree walls, 18/18 (three × six presets) OK');
+  console.log('83 degree walls, passes',WALLS.length*PRESETS.length,'OK');
   for(const tune of ['soft','stiff']){
     for(const model of PRESETS)for(const bank of [...WALLS,...LOOPS]){
       const cp=CHECKS.findLastIndex(s=>s<bank.s),c=new Vehicle(model.parts,arena,cp,tune);
@@ -147,6 +148,6 @@ try{
       assert.ok(contact>10&&pass,tune+' '+model.name+' CP '+cp);
       c.dispose();
     }
-    console.log(tune,'36/36 (18 preset walls + 18 preset loops) OK');
+    console.log(tune,'preset walls + loops, passes',(WALLS.length+LOOPS.length)*PRESETS.length,'OK');
   }
 }finally{queue.free();flat.free();arena.free();}

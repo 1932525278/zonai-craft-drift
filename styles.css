@@ -1008,3 +1008,38 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
   #tools button i{display:none}
   #tools [data-act=left] i,#tools [data-act=right] i{display:flex}
 }
+
+#aimBanner:not([hidden])~.buildhint{display:none}
+#aimBanner{position:absolute;top:calc(var(--top) + 118px);left:var(--edge);
+  display:flex;gap:10px;align-items:center;border-radius:22px;padding:8px 15px;
+  font-size:14px;background:#063b39ed;border-color:#69f2d4;white-space:nowrap;pointer-events:none}
+#aimBanner i,#aimFacing{color:#85ffe1}
+#aimBanner[data-kind=weapon]{border-color:#ffce70}
+#aimBanner[data-kind=weapon] :is(i,b){color:#ffdb86}
+#aimFacing{padding-left:10px;border-left:1px solid #fff6}
+#tools button:has([data-i=target]){color:#85ffe1}
+@media(max-width:1560px){
+  #aimBanner{top:calc(var(--top) + 160px)}
+}
+@media(max-width:1180px),(max-height:700px){
+  #aimBanner{font-size:12px;padding:6px 10px;gap:6px}
+}
+@media(max-width:800px){
+  #aimBanner{top:calc(var(--top) + 178px)}
+}
+@media(max-width:660px) and (orientation:portrait){
+  #aimBanner{top:calc(var(--top) + 209px);display:grid;
+    grid-template-columns:auto 1fr;gap:2px 6px;border-radius:14px;font-size:11px}
+  #aimBanner i{grid-row:span 2}
+  #aimFacing{border:0;padding:0}
+}
+@media(orientation:landscape) and (max-height:560px){
+  #aimBanner{top:calc(var(--top) + 90px);left:50%;transform:translateX(-50%);
+    padding:4px 8px;font-size:11px}
+}
+@media(orientation:landscape) and (max-width:800px) and (max-height:560px){
+  #aimBanner{top:calc(var(--top) + 130px)}
+}
+@media(orientation:landscape) and (max-width:660px){
+  #aimBanner{top:calc(var(--top) + 164px);left:auto;right:var(--edge);transform:none}
+}

@@ -4,7 +4,7 @@ import * as trials from './trials.js';
 import {labels} from './interactions.js';
 import {SUSPENSION} from './suspension.js';
 import * as THREE from '../vendor/three.module.min.js';
-import { PARTS,PART_KEYS,PITCH,makePart,disposeTree,wheelInfo } from './parts.js';
+import { PARTS,PART_KEYS,PITCH,AIM_PITCH,isAimed,facingText,makePart,disposeTree,wheelInfo } from './parts.js';
 import { PRESETS,part } from './presets.js';
 import { measure,GRAVITY } from './physics.js';
 
@@ -99,7 +99,7 @@ export class UI{
     this.category='all';
     for(const btn of $('parts').children){
       const key=btn.dataset.value;
-      if(!PARTS[key].fcs)continue;
+      if(!isAimed({type:key}))continue;
       btn.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')act('inspect',key);});
       btn.addEventListener('pointerleave',()=>act('inspect'));
       btn.addEventListener('focus',()=>act('inspect',key));
@@ -306,6 +306,15 @@ export class UI{
     for(const btn of tray.children)btn.hidden=value!=='all'&&btn.dataset.category!==value;
     tray.scrollLeft=tray.scrollTop=0;
   }
+  aimBanner(p){
+    const banner=$('aimBanner');
+    banner.hidden=!p;
+    if(!p)return;
+    const s=PARTS[p.type];
+    banner.dataset.kind=s.fcs?'fcs':'weapon';
+    $('aimPart').textContent=s.name+' · '+s.range+' m · '+(s.cost?s.cost+' Wh / 发':s.watts+' W');
+    $('aimFacing').textContent='朝向 '+facingText(p);
+  }
   updateBuilder(b){
     const m=measure(b.plan),ratio=m.thrust/(m.mass*GRAVITY),lift=m.lift/(m.mass*GRAVITY);
     const front=Math.round(100*m.frontWeightRatio);
@@ -320,7 +329,8 @@ export class UI{
       (m.weightAdvice?'<small class="caution">'+m.weightAdvice+'</small>':'');
     const advice=[m.balance===m.weightAdvice?'':m.balance,warning].filter(Boolean).join(' · ');
     const seconds=n=>Number.isFinite(n)?n.toFixed(1)+' 秒':'∞';
-    const fcs=m.angles.length?m.angles.map(deg=>deg+'° '+({30:'窄角',90:'广角',180:'全向'})[deg]).join(' / '):'无火控 · 固定直射';
+    const coverage=b.plan.filter(p=>PARTS[p.type].fcs).map(p=>PARTS[p.type].angle+'° '+facingText(p));
+    const fcs=coverage.length?[...new Set(coverage)].join('<br>'):'无火控 · 固定直射';
     const fire=m.weapons||m.angles.length?'<dl class="consumption fireStats">'+
       '<dt>火控索敌</dt><dd>'+fcs+'</dd><dt>开火功耗</dt><dd>'+m.fireWatts+' W + '+m.pulseCost+' Wh</dd>'+
       '<dt>连射续航</dt><dd>约 '+seconds(m.fireSeconds)+'</dd></dl>'+
@@ -338,7 +348,12 @@ export class UI{
     if(m.col){
       $('stats').insertAdjacentHTML('beforeend','<div class="centers"><b>质心</b><b>气动中心</b></div><small class="diagnosis">'+m.aeroAdvice+'</small>');
     }
-    $('pitch').textContent=PITCH[b.pitch];
+    const aiming=isAimed(b),button=$('pitch').parentElement;
+    $('pitch').textContent=aiming?AIM_PITCH[b.aimPitch]:PITCH[b.pitch];
+    button.title=aiming?'切换瞄准俯仰角 · '+facingText(b.placement()):
+      b.type==='thruster'?'切换喷射朝向':'切换到推进器并调整喷射朝向';
+    const symbol=button.querySelector('i'),key=aiming?'target':'jet';
+    if(symbol.dataset.i!==key){symbol.dataset.i=key;symbol.innerHTML=icon(key);}
     $('undo').disabled=!b.history.length;
     for(const btn of document.querySelectorAll('#parts button,#presets button,#tools button')){
       const {act,value}=btn.dataset;
@@ -393,7 +408,7 @@ export class UI{
     if(!combat.hidden){
       combat.dataset.status=frozen?'ice':body.depleted?'empty':lock?'lock':body.firing?'active':'ready';
       combat.textContent=frozen?'❄ 车身结霜打滑 · '+body.frostTime.toFixed(1)+' s':
-        body.depleted?'武装断电 · 回充中':lock?'🎯 锁定 '+lock.angle+'° · '+Math.round(lock.distance)+' m':
+        body.depleted?'武装断电 · 回充中':lock?'🎯 '+facingText(lock.head.p)+' · 锁定 '+Math.round(lock.distance)+' m':
         body.firing?(body.heads.length?'搜索目标 · 直射':'无火控 · 固定直射'):
         '🔫 武装就绪 · '+(document.body.classList.contains('touch')?'按住开火':'F 开火');
     }

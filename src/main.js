@@ -47,7 +47,7 @@ function quality(){
 quality();
 const builder=new Builder(scene,camera,canvas,save.savedBlueprint,(b,changed)=>{
   ui.updateBuilder(b);if(changed)store('savedBlueprint',b.plan);
-},s=>ui.show(s));
+},s=>ui.show(s),p=>ui.aimBanner(p));
 builder.sound=e=>audio.play(e);
 ui.sound(save.muted);
 ui.setTouchMode(save.touchMode);

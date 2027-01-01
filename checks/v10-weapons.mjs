@@ -5,9 +5,10 @@ import R from '../vendor/rapier.mjs';
 import {Vector3 as V,Quaternion as Q,Scene,Box3} from '../vendor/three.module.min.js';
 import {Arena,STEP,GRAVITY} from '../src/arena.js';
 import {Vehicle,simulate,measure} from '../src/physics.js';
-import {PARTS,PART_KEYS,makeCar,disposeTree,validPlan,Y} from '../src/parts.js';
+import {PARTS,PART_KEYS,makeCar,disposeTree,validPlan,Y,aimForward,AIM_PITCH,PITCH,facingText} from '../src/parts.js';
 import {part,PRESETS} from '../src/presets.js';
 import {randomCar,connected,roadworthy} from '../src/randomizer.js';
+import {Builder} from '../src/builder.js';
 import {Race} from '../src/race.js';
 import {tacticalFire} from '../src/ai.js';
 import {acquire} from '../src/weapons.js';
@@ -76,6 +77,154 @@ try{
     step(45);near(c.heads[0].aimYaw,0);near(c.heads[0].aimPitch,0);
   }
   console.log('3D FCS ±15/45/90° · yaw, elevation, bank, diagonal, range, inactive targets OK');
+
+  // Independent reference axes, so the model, cone and physics cannot all
+  // pass by sharing the same sign or rotation-order mistake.
+  const forward=new V(0,0,-1);
+  function axis(rot,pitch){
+    const [x,z]=[[0,-1],[1,0],[0,1],[-1,0]][rot];
+    return pitch===2?Y.clone():new V(x,[0,1,0,-1][pitch],z).normalize();
+  }
+  const along=(actual,expected)=>near(actual.distanceTo(expected),0,2e-5);
+  const look=o=>forward.clone().applyQuaternion(o.getWorldQuaternion(new Q()));
+  const pose=(car,n,model)=>{
+    car.sync(model,STEP);
+    const {barrel,muzzle}=model.children[n.index].userData;
+    along(look(barrel),n.direction);
+    along(muzzle.getWorldPosition(new V()),n.tip);
+  };
+  assert.deepEqual(AIM_PITCH,['水平平射','斜上 45°','垂直朝上','斜下 45°']);
+  assert.deepEqual(PITCH,['水平后喷','垂直下喷','斜下 45°','向前倒喷']);
+  const workshop=new Builder(new Scene(),null,new EventTarget(),[seat],()=>{},()=>{});
+  workshop.root.visible=true;workshop.car=makeCar([seat]);
+  workshop.action('pitch');
+  assert.equal(workshop.type,'thruster');assert.equal(workshop.pitch,1);
+  for(const type of [...heads,...guns]){
+    workshop.action('part',type);
+    for(let rot=0;rot<4;rot++){
+      for(let pitch=0;pitch<4;pitch++){
+        const p=workshop.placement(),dir=axis(rot,pitch);
+        assert.deepEqual(p,part(type,0,0,0,rot,pitch));
+        assert.equal(facingText(p),['前','右','后','左'][rot]+' · '+AIM_PITCH[pitch]);
+        along(aimForward(p),dir);along(look(workshop.ghost.userData.barrel),dir);
+        along(Y.clone().applyQuaternion(workshop.cursor.quaternion),dir);
+        assert.ok(workshop.cursor.visible);
+        if(PARTS[type].fcs){
+          assert.ok(workshop.cone.visible);
+          along(look(workshop.cone),dir);
+        }else assert.ok(!workshop.cone.visible);
+        workshop.action('pitch');
+      }
+      workshop.action('right');
+    }
+  }
+  workshop.action('part','frame');
+  workshop.coverage(part('fire_90',1,1,-2,3,3));
+  along(look(workshop.cone),axis(3,3));
+  along(Y.clone().applyQuaternion(workshop.cursor.quaternion),axis(3,3));
+  workshop.action('part','thruster');
+  assert.equal(workshop.placement().pitch,1);
+  workshop.leave();disposeTree(workshop.root);
+  console.log('Workshop · 8 attachments × 16 orientations, hover and independent thruster state OK');
+
+  for(const type of heads)for(let rot=0;rot<4;rot++)for(let pitch=0;pitch<4;pitch++){
+    clear();
+    const c=add([seat,part(type,0,0,0,rot,pitch)],new V(),false,bank);
+    const dir=axis(rot,pitch).applyQuaternion(bank);
+    const wrong=add([part('seat',0,0,0)],dir.clone().multiplyScalar(-8));
+    const t=add([part('seat',0,0,0)],dir.clone().multiplyScalar(25));
+    step();fired();
+    assert.ok(c.lock?.car===t,type+' '+rot+'/'+pitch);
+    t.far=true;fired();
+    assert.equal(c.lock,null);
+    // A nearer horizontal contact outside a tilted cone must not be used.
+    if(type!=='fire_180'){
+      const outside=pitch?axis(rot,0).applyAxisAngle(Y,Math.PI/3):axis((rot+1)%4,0);
+      wrong.rb.setTranslation(outside.applyQuaternion(bank).multiplyScalar(17).add(origin),true);
+      wrong.read();step();fired();assert.equal(c.lock,null);
+    }
+  }
+  // Centerline and distinct off-axis contacts, with the entire car banked.
+  for(const [rot,pitch] of [[2,0],[1,1],[3,2],[0,3]]){
+    clear();
+    const c=add([seat,part('fire_30',0,0,0,rot,pitch),part('beam',1,0,0,rot,pitch)],new V(),false,bank);
+    const dir=axis(rot,pitch).applyQuaternion(bank);
+    const offset=new V(2,0,0).applyAxisAngle(Y,-rot*Math.PI/2).applyQuaternion(bank);
+    const t=add([part('seat',0,0,0)],dir.multiplyScalar(20).add(offset));
+    step();fired(40);
+    const rig=makeCar(c.plan),n=c.guns[0];
+    assert.ok(n.lock?.car===t&&n.stream.hit);
+    pose(c,n,rig);
+    along(look(rig.children[1].userData.barrel),t.origin.clone().sub(c.heads[0].world).normalize());
+    along(n.direction,t.origin.clone().sub(n.tip).normalize());
+    disposeTree(rig);
+  }
+  console.log('48 banked search cones, rear, flanks, elevated and downward tracking OK');
+
+  for(const type of guns)for(const [rot,pitch] of [[2,0],[2,1],[1,2],[3,3]]){
+    clear();
+    const c=add([seat,part(type,0,0,0,rot,pitch)],new V(),false,bank);
+    const rig=makeCar(c.plan),n=c.guns[0],dir=axis(rot,pitch).applyQuaternion(bank);
+    step();fired();
+    assert.ok(!n.mount&&!n.lock&&n.firing);
+    along(n.direction,dir);pose(c,n,rig);
+    if(n.stream){
+      along(n.stream.dir,dir);along(n.stream.p,n.tip);
+    }else{
+      const shot=arena.projectiles.find(s=>s.owner===c);
+      assert.equal(shot.kind,type);
+      along(shot.p.clone().addScaledVector(shot.v,-STEP),n.tip);
+      const launch=shot.v.clone();
+      if(type==='cannon')launch.y+=GRAVITY*STEP;
+      along(launch,dir.multiplyScalar(PARTS[type].speed));
+      if(type==='missile'){
+        const port=n.port;
+        fired(Math.round(PARTS.missile.cooldown/STEP));
+        assert.equal(n.port,-port);pose(c,n,rig);
+      }
+    }
+    disposeTree(rig);
+  }
+  console.log('All five fixed trajectories, recoil, both launcher ports and muzzle transforms OK');
+
+  clear();
+  const dual=add([seat,part('battery',0,0,0),part('fire_30',0,0,-1),part('fire_90',0,0,1,2),
+    part('beam',-1,0,-1,1),part('beam',1,0,1,2),part('beam',-2,0,-1),
+    part('beam',2,0,1,2)]);
+  const fore=add(target,new V(1,0,-23)),aft=add(target,new V(-1,0,14));
+  step();fired(48);
+  const [bow,stern]=dual.heads;
+  const [bowGun,sternGun,leftGun,rightGun]=dual.guns;
+  assert.ok(bow.lock?.car===fore&&stern.lock?.car===aft&&dual.lock.car===aft);
+  assert.ok(bowGun.mount===bow&&sternGun.mount===stern&&!leftGun.mount&&!rightGun.mount);
+  assert.ok(fore.integrity<1&&aft.integrity<1);
+  for(const n of [bowGun,leftGun])assert.ok(n.lock===bow.lock&&n.stream.hit&&n.direction.z<-.9);
+  for(const n of [sternGun,rightGun])assert.ok(n.lock===stern.lock&&n.stream.hit&&n.direction.z>.9);
+  fore.far=true;fired(40);
+  assert.ok(!bow.lock&&!bowGun.lock&&!leftGun.lock&&rightGun.lock?.car===aft);
+  along(bowGun.direction,axis(1,0));along(leftGun.direction,axis(0,0));
+  dual.applyWeaponDamage(bow,bow.hp,null,null,'beam');fired();
+  assert.ok(leftGun.lock===stern.lock&&bowGun.lock===stern.lock);
+  dual.applyWeaponDamage(stern,stern.hp,null,null,'beam');fired();
+  for(const n of dual.guns){assert.ok(!n.lock);along(n.direction,axis(n.p.rot,n.p.pitch));}
+
+  clear();
+  const reversed=add([seat,part('fire_30',0,0,0,2),part('missile',1,0,0)]);
+  const behind=add(target,new V(0,0,22));
+  step();fired();
+  assert.ok(reversed.guns[0].lock?.car===behind&&!reversed.guns[0].firing);
+  fired(55);
+  assert.equal(seen('missile',reversed).length,1);
+  assert.ok(arena.projectiles.some(s=>s.owner===reversed&&s.v.z>PARTS.missile.speed*.94));
+
+  clear();
+  const vertical=add([seat,part('fire_30',0,0,-1,0,1),part('fire_30',0,0,1,0,3),
+    part('beam',2,0,0,0,1),part('beam',-2,0,0,0,3)]);
+  const above=add(target,new V(0,17,-18)),below=add([part('seat',1,0,0),target[1]],new V(0,-12,-11));
+  step();fired(24);
+  assert.ok(vertical.guns[0].lock?.car===above&&vertical.guns[1].lock?.car===below);
+  assert.ok(above.integrity<1&&below.integrity<1);
+  console.log('Simultaneous front/rear and up/down locks, adjacent priority, sensor loss and relinking OK');
 
   for(const [i,key] of [...heads,...guns].entries()){
     clear();
@@ -226,16 +375,56 @@ try{
   armour.applyWeaponDamage(armour.nodes[2],100,null,null,'cannon');near(armour.nodes[2].hp,228);
   console.log('Battery loss, destroyed FCS → fixed fire, armour split OK');
 
+  assert.equal(PRESETS.length,7);
+  const expected=[
+    [['fire_30','beam'],0,0],
+    [['fire_90','frost'],2,0],
+    [['fire_90','flame','cannon'],0,0],
+    [['fire_90','missile'],0,3],
+    [['fire_30','beam'],0,0],
+    [['fire_30','beam'],0,0],
+    [['fire_90','beam','cannon'],0,0]
+  ];
+  const arsenal=new Set();
+  for(const [i,{name,parts}] of PRESETS.entries()){
+    const stats=measure(parts),[types,rot,pitch]=expected[i];
+    assert.ok(validPlan(parts)&&connected(parts),name);
+    assert.ok(Math.abs(stats.center.x)<.05&&Math.abs(stats.frontWeightRatio-.5)<.1&&!stats.highPower,name);
+    assert.equal(stats.batteries,[2,1,2,1,1,1,3][i]);
+    if(i===3)assert.ok(stats.lift>stats.mass*GRAVITY&&stats.lift===900);
+    else assert.ok(roadworthy(parts),name);
+    assert.ok(stats.fireSeconds>3&&stats.cruiseSeconds>14);
+    const arms=parts.filter(p=>PARTS[p.type].fcs||PARTS[p.type].weapon);
+    const layout=types.map(t=>[t,rot,pitch]);
+    if(i===6)layout.push(['fire_180',2,0],['missile',2,0]);
+    assert.deepEqual(arms.map(p=>[p.type,p.rot,p.pitch]).sort(),layout.sort(),name);
+    for(const p of arms)arsenal.add(p.type);
+    clear();
+    const c=add(parts);
+    for(const n of c.guns){
+      assert.equal(n.controllers.length,1);
+      along(aimForward(n.controllers[0].p),aimForward(n.p));
+    }
+  }
+  assert.deepEqual(arsenal,new Set([...heads,...guns]));
+  assert.equal(Math.max(...PRESETS.map(p=>measure(p.parts).mass)),measure(PRESETS[2].parts).mass);
+  console.log('7 connected presets · exact loadouts, balance, battery life, lift and sensor assignment OK');
+
   const model=PRESETS[6],m=measure(model.parts);
   assert.equal(model.name,'左纳乌武装战车');
   assert.ok(validPlan(model.parts)&&connected(model.parts)&&roadworthy(model.parts));
   assert.ok(Math.abs(m.frontWeightRatio-.5)<.05&&Math.abs(m.center.x)<.05&&m.cruiseSeconds>30);
-  assert.deepEqual([m.fireWatts,m.pulseCost,m.maxEnergy,m.weapons],[70,48,440,2]);near(m.fireSeconds,4.22,.02);
+  assert.deepEqual([m.fireWatts,m.pulseCost,m.maxEnergy,m.weapons],[122,104,600,3]);near(m.fireSeconds,3.2,.02);
   clear();
   const tank=add(model.parts);
   const dummy=add([...target,part('frame',1,0,0)],new V(0,1,-15));
+  const pursuer=add(target,new V(0,1,21));
   const mesh=makeCar(model.parts);
-  step();fired(60);tank.sync(mesh,STEP);
+  step();fired();
+  assert.ok(node(tank,'missile').lock?.car===pursuer&&node(tank,'beam').lock?.car===dummy);
+  assert.ok(arena.projectiles.some(s=>s.owner===tank&&s.kind==='missile'&&s.v.z>0));
+  fired(59);tank.sync(mesh,STEP);
+  assert.ok(pursuer.integrity<1);
   assert.ok(dummy.debris.length&&seen('destroy',tank).length);
   disposeTree(mesh);
   clear();
@@ -290,23 +479,58 @@ console.log('Weapon preset, Three.js makeCar/sync, live crate and both brick cou
   }finally{scored.free();}
 }
 
-let armed=0;
-const types=new Set(),seenGuns=new Set();
+let armed=0,pairs=0;
+const types=new Set(),seenGuns=new Set(),sectors=new Set(),packsSeen=new Set(),seenHeads=new Set();
 for(let i=0;i<1200;i++){
   const {parts,type}=randomCar(i);
-  assert.ok(roadworthy(parts));
+  assert.ok(roadworthy(parts),'roadworthiness seed '+i);
   const m=measure(parts);
+  assert.ok(Math.abs(m.center.x)<.05&&!m.weightAdvice&&m.loadRating!=='过载触底');
   if(!m.weapons)continue;
-  armed++;types.add(type);seenGuns.add(parts.find(p=>PARTS[p.type].weapon).type);
-  assert.deepEqual([m.batteries,m.angles.length,m.weapons],[2,1,1]);
+  armed++;types.add(type);packsSeen.add(m.batteries);
+  const sensors=parts.filter(p=>PARTS[p.type].fcs),load=parts.filter(p=>PARTS[p.type].weapon);
+  assert.ok(sensors.length&&m.batteries>=2&&m.batteries<=3);
+  for(const h of sensors){
+    seenHeads.add(h.type);sectors.add(h.rot+'/'+h.pitch);
+    if(h.pitch===3)assert.ok(type===3||type===5);
+    if(h.rot===2)assert.ok(h.z>0&&h.type==='fire_90');
+    if(h.type==='fire_180')assert.ok(h.y>=2);
+  }
+  for(const p of load){
+    seenGuns.add(p.type);
+    assert.ok(sensors.some(h=>h.rot===p.rot&&h.pitch===p.pitch&&
+      Math.abs(h.x-p.x)+Math.abs(h.y-p.y)+Math.abs(h.z-p.z)===1));
+  }
+  if(m.weapons===2){
+    const [a,b]=load;
+    assert.ok(a.x!==0&&a.x===-b.x&&a.z===b.z&&a.y===b.y&&a.type===b.type);
+    assert.equal(m.batteries,3);
+    if(a.rot===0){assert.equal(sensors[0].x,0);pairs++;}
+    else assert.deepEqual([a.rot,b.rot],[3,1]);
+  }
 }
-assert.ok(armed>=360&&armed<=420,`armed ${armed}/1200`);
-assert.equal(types.size,6);assert.equal(seenGuns.size,5);
-console.log('Armed random cars',armed,'/1200, all six chassis and five weapons');
+assert.ok(armed>=720&&armed<=840,`armed ${armed}/1200`);
+assert.equal(types.size,6);assert.deepEqual(seenGuns,new Set(guns));assert.deepEqual(seenHeads,new Set(heads));
+assert.deepEqual(packsSeen,new Set([2,3]));
+assert.ok(pairs>0);
+for(const direction of ['0/0','2/0','1/0','3/0','0/3'])assert.ok(sectors.has(direction));
+console.log('Armed random cars',armed,'/1200, all six chassis, five weapons, five directions, paired forward guns',pairs);
+
+// Longer runs exercise the standard fallback and include the glider and
+// tower seeds that exhausted the old generator's rejection budget.
+let armedTotal=armed;
+for(let seed=1200;seed<20000;seed++){
+  const {parts}=randomCar(seed),m=measure(parts);
+  assert.ok(roadworthy(parts)&&!m.weightAdvice&&m.loadRating!=='过载触底','seed '+seed);
+  if(m.weapons)armedTotal++;
+  if(seed%100===0)assert.deepEqual(randomCar(seed).parts,parts);
+}
+assert.ok(armedTotal>=12000&&armedTotal<=14000);
+console.log('20,000 roadworthy layouts, no weight warnings, armed',armedTotal);
 
 const race=new Race(PRESETS[6].parts,'coast',true,'balanced',true,231);
 try{
-  const bot=race.bots.find(b=>b.car.weapons),c=bot.car,h=c.heads[0];
+  const bot=race.bots.find(b=>b.car.heads.some(h=>!h.p.rot&&!h.p.pitch)),c=bot.car,h=c.heads[0];
   for(const b of race.bots)if(b!==bot)b.car.rb.setEnabled(false);
   for(const car of [race.car,c]){
     car.rb.lockTranslations(true,true);car.rb.lockRotations(true,true);
@@ -341,4 +565,30 @@ try{
   assert.ok(c.lock?.car===rival,'AI can engage another active rival');
   console.log('AI range, cone, reserve and burst transitions',cycles.map(x=>x.toFixed(2)));
 }finally{race.free();}
-console.log('V10 weapons OK at 120 Hz');
+// The AI must use the gun's actual controller and range, even when a
+// different head has a longer-range gun and a stronger global HUD lock.
+for(const [rot,pitch] of [[2,0],[1,0],[3,0],[0,3]]){
+  const plan=[seat,part('battery',0,0,0),part('fire_90',0,0,1,rot,pitch),part('frost',1,0,1,rot,pitch),
+    part('fire_30',0,0,-1,0,2),part('beam',1,0,-1,0,2)];
+  const test=new Race(plan,'coast',true,'balanced',false,231);
+  try{
+    const c=test.car,enemy=new Vehicle([rot%2?seat:part('seat',1,0,0),target[1]],test.arena);
+    const bot={car:c,id:0},match={time:5,bots:[bot],car:enemy,seed:231};
+    for(const v of [c,enemy]){
+      v.rb.lockTranslations(true,true);v.rb.lockRotations(true,true);
+      v.rb.setRotation(new Q(),true);v.rb.setTranslation(origin,true);v.read();
+    }
+    const dir=aimForward(c.heads[0].p);
+    function trigger(d){
+      enemy.rb.setTranslation(c.heads[0].world.clone().addScaledVector(dir,d),true);
+      enemy.read();simulate(test.arena,[{car:c},{car:enemy}]);
+      return tacticalFire(bot,match);
+    }
+    assert.equal(trigger(-15),false);assert.equal(trigger(36),false);assert.equal(trigger(14),true,'AI sensor '+rot+'/'+pitch);
+    simulate(test.arena,[{car:c,input:{fire:bot.locks}},{car:enemy}]);
+    assert.ok(c.guns[0].lock?.car===enemy&&enemy.frostTime>0);
+    assert.ok(!c.guns[1].lock&&!c.guns[1].firing);
+    near(c.weaponW,PARTS.fire_90.watts+PARTS.frost.watts);
+  }finally{test.free();}
+}
+console.log('V10.1 directional weapons and AI OK at 120 Hz');

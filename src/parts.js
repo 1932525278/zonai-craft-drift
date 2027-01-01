@@ -52,8 +52,17 @@ export function wheelInfo(spec){
 }
 export const PITCH=['水平后喷','垂直下喷','斜下 45°','向前倒喷'];
 export const ANGLES=[0,Math.PI/2,Math.PI/4,Math.PI];
+export const AIM_PITCH=['水平平射','斜上 45°','垂直朝上','斜下 45°'];
+export const AIM_ANGLES=[0,Math.PI/4,Math.PI/2,-Math.PI/4];
 export const Y=new THREE.Vector3(0,1,0);
+const X=new THREE.Vector3(1,0,0);
 export const yaw=p=>-p.rot*Math.PI/2;
+export const isAimed=p=>!!(PARTS[p.type].fcs||PARTS[p.type].weapon);
+// The socket yaws about the chassis up axis. Elevation is about its local right axis.
+export const aimQuaternion=p=>new THREE.Quaternion().setFromAxisAngle(Y,yaw(p))
+  .multiply(new THREE.Quaternion().setFromAxisAngle(X,AIM_ANGLES[p.pitch]));
+export const aimForward=p=>new THREE.Vector3(0,0,-1).applyQuaternion(aimQuaternion(p));
+export const facingText=p=>['前','右','后','左'][p.rot]+' · '+AIM_PITCH[p.pitch];
 export const thrustOf=p=>p.pitch===1?860:PARTS.thruster.thrust;
 export const exhaust=p=>new THREE.Vector3(0,-Math.sin(ANGLES[p.pitch]),Math.cos(ANGLES[p.pitch])).applyAxisAngle(Y,yaw(p));
 export const inGrid=({x,y,z})=>[x,y,z].every(Number.isInteger)&&Math.abs(x)<=3&&y>=0&&y<=4&&Math.abs(z)<=4;
@@ -537,10 +546,14 @@ function battery(root,b){
 
 // All eight attachments share a socket and two bearings. The sculptures
 // and the energy lens rotate independently of the bolted lower pedestal.
-function ordnance(type,root,b){
+function ordnance({type,pitch},root,b){
   const s=PARTS[type],a=root.userData;
-  const turret=a.turret=sub(root),barrel=a.barrel=sub(turret),muzzle=a.muzzle=sub(barrel);
+  // Leave the foot flat. Both gimbal axes follow the inclined mounting plate.
+  const plate=sub(root);
+  plate.rotation.x=AIM_ANGLES[pitch];
+  const turret=a.turret=sub(plate),barrel=a.barrel=sub(turret),muzzle=a.muzzle=sub(barrel);
   muzzle.position.z=-(s.muzzle??.48);
+  if(type==='missile')muzzle.position.x=-.235;
   const cradle=batch(true),head=batch(true),light=batch();
   const ice=0xb7f5ff,copper=0xc45125,slate=0x305669;
   const lens=type==='frost'?0x70dfff:type==='flame'?0xff7332:type==='cannon'?0xffb52a:glow;
@@ -559,6 +572,16 @@ function ordnance(type,root,b){
       cradle.cyl(c,depth*j,0,0,r,.047,r,8,0,0,H);
   }
   const tube=(c,z,r,len,t=r)=>head.cyl(c,0,0,z,r,len,t,12,H);
+  // Raised sight and split, forward-pointing chevron, readable from behind
+  // and above even on the nearly spherical hemisphere scanner.
+  const sight=s.fcs?.39:type==='missile'?.315:.34;
+  head.box(dark,0,sight-.06,-.19,.095,.18,.17);
+  head.box(brass,0,sight,-.21,.28,.045,.24);
+  for(const j of [-1,1]){
+    light.box(s.fcs?glow:gold,j*.057,sight+.028,-.215,.05,.028,.18,0,j*.66);
+    head.box(gold,j*.148,sight+.025,-.3,.032,.109,.042);
+  }
+  light.box(lens,0,sight+.059,-.336,.047,.105,.035);
   if(s.fcs){
     const narrow=s.angle===30,dome=s.angle===180;
     if(dome){
@@ -595,7 +618,11 @@ function ordnance(type,root,b){
     light.orb(glow,0,0,-.455,radius*.78,radius*.74,.046);
     head.box(dark,0,0,-.499,radius*.42,radius*.42,.016,0,0,.785);
   }else if(type==='cannon'){
-    tube(dark,.173,.306,.54,.265);tube(jade,.316,.31,.091);
+    tube(dark,.173,.306,.54,.265);
+    const breech=batch(true);
+    breech.cyl(jade,0,0,.316,.326,.091,.326,12,H);
+    breech.cyl(brass,0,0,.38,.305,.052,.305,12,H);
+    a.breech=breech.mesh(barrel);
     for(const z of [.37,.23,.149])light.cyl(lens,0,0,z,.31,.035,.31,16,H);
     tube(slate,-.267,.232,.773,.258);
     for(const z of [-.62,-.51,-.21,-.052])tube(z===-.62?gold:brass,z,.271,.062);
@@ -686,8 +713,8 @@ export function makePart(p){
   root.position.set(p.x,p.y,p.z);
   root.rotation.y=yaw(p);
   const a=root.userData;
-  if(PARTS[p.type].weapon||PARTS[p.type].fcs){
-    ordnance(p.type,root,b);
+  if(isAimed(p)){
+    ordnance(p,root,b);
   }else if(p.type==='frame'){
     box(dark,0,-.07,0,.986,.47,.97);
     for(const i of [-1,0,1]){
@@ -874,12 +901,35 @@ export function displayCar(car,plan,floor){
   }
   car.position.y=floor+height;
 }
+// Short bridges join the battery and the two adjacent equipment sockets
+// when the battery itself replaces the central motorcycle frame.
+function bikeCradle(root,p,plan){
+  const brace=batch(true);
+  for(const end of [-1,1]){
+    if(!plan.some(q=>q.y===p.y-1&&q.z===p.z+end))continue;
+    for(const j of [-1,1]){
+      const x=j*.336;
+      brace.box(dark,x,-.8,end*.67,.104,.152,1.35);
+      brace.box(jade,x,-.927,end*.73,.083,.09,1.3,-end*.31);
+      brace.box(brass,x,-.818,end*1.41,.112,.13,.49,end*.37);
+      brace.box(glow,x,-.715,end*.56,.044,.02,.84);
+      for(const z of [.25,1.13]){
+        brace.cyl(brass,x,-.803,end*z,.123,.144,.123,8,0,0,H);
+        brace.cyl(dark,x+j*.085,-.803,end*z,.071,.052,.071,6,0,0,H);
+      }
+    }
+    brace.box(green,0,-.81,end*1.23,.74,.086,.13);
+  }
+  brace.mesh(root);
+}
 export function makeCar(plan){
   const car=new THREE.Group();
   const bike=plan.some(p=>p.type==='moto_wheel')&&plan.every(p=>p.x===0);
   for(const p of plan){
     const part=makePart(p);car.add(part);
     if(!bike)continue;
+    if(p.type==='seat'&&!p.rot&&plan.some(q=>q.type==='battery'&&q.y===p.y-1&&q.z===p.z))
+      bikeCradle(part,p,plan);
     // Slim the bodywork, preserving every editable socket and wheel pivot.
     if(p.type==='frame'){
       part.scale.set(.66,.76,1);

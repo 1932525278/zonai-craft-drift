@@ -1,13 +1,13 @@
 import {Vector3 as V,Quaternion as Q,MathUtils} from '../vendor/three.module.min.js';
 import R from '../vendor/rapier.mjs';
-import {PARTS,Y,yaw} from './parts.js';
+import {PARTS,Y,aimQuaternion,aimForward} from './parts.js';
 import {GRAVITY,STEP} from './arena.js';
 import {smash} from './interactions.js';
 
 const {clamp}=MathUtils,front=new V(0,0,-1),right=new V(1,0,0);
 const active=c=>!c.far&&c.rb?.isEnabled();
 const spec=n=>PARTS[n.p.type];
-const baseRotation=(c,n)=>c.q.clone().multiply(new Q().setFromAxisAngle(Y,yaw(n.p)));
+const baseRotation=(c,n)=>c.q.clone().multiply(aimQuaternion(n.p));
 const swivel=n=>new Q().setFromAxisAngle(Y,n.aimYaw).multiply(new Q().setFromAxisAngle(right,n.aimPitch));
 
 export function weaponStats(plan,capacity){
@@ -24,18 +24,24 @@ export function weaponStats(plan,capacity){
   return {weapons,angles:[...angles],fireWatts,pulseCost,fireSeconds:capacity/(fireWatts+average)};
 }
 
-// Rebuild links only when the topology changes. A head in the cell below
-// wins over a neighbouring head. Chassis guns can share any working sensor.
+// Rebuild after assembly or detachment. Never use the HUD's vehicle-wide
+// best lock to steer a gun. Equally aligned sensors can share coverage.
 export function linkMounts(car){
   car.heads=car.nodes.filter(n=>spec(n).fcs);
   car.guns=car.nodes.filter(n=>spec(n).weapon);
   for(const n of [...car.heads,...car.guns]){
     n.aimYaw??=0;n.aimPitch??=0;n.reload??=0;n.kick??=0;
   }
+  for(const h of car.heads)h.axis=aimForward(h.p);
   for(const n of car.guns){
+    const axis=aimForward(n.p);
     const adjacent=car.heads.filter(h=>h.base.distanceToSquared(n.base)===1);
-    n.mount=adjacent.find(h=>h.base.y<n.base.y)??adjacent[0];
-    if(!car.heads.length){n.aimYaw=n.aimPitch=0;n.lock=null;}
+    n.mount=adjacent.find(h=>h.base.y<n.base.y)??
+      adjacent.sort((a,b)=>axis.dot(b.axis)-axis.dot(a.axis))[0];
+    const best=car.heads.reduce((score,h)=>Math.max(score,axis.dot(h.axis)),-Infinity);
+    n.controllers=n.mount?[n.mount]:car.heads.filter(h=>axis.dot(h.axis)>=best-1e-8);
+    if(!n.controllers.includes(n.lock?.head))n.lock=null;
+    if(!n.controllers.length)n.aimYaw=n.aimPitch=0;
   }
   if(!car.heads.includes(car.lock?.head))car.lock=null;
   if(!car.guns.length&&!car.heads.length){car.firing=false;car.weaponW=0;}
@@ -111,7 +117,7 @@ function better(a,b){
 }
 function aim(c,n){
   const s=spec(n),base=baseRotation(c,n),from=mountPoint(c,n);
-  const lock=n.lock=n.mount?n.mount.lock:c.lock;
+  const lock=n.lock=n.controllers.reduce((key,h)=>better(key,h.lock),null);
   const dir=front.clone();
   if(lock){
     dir.copy(lock.point).sub(from);
@@ -128,25 +134,29 @@ function aim(c,n){
     }
     dir.normalize().applyQuaternion(base.clone().invert());
   }
-  const head=lock?.head??n.mount??c.heads[0];
+  const head=lock?.head??n.controllers[0];
   const error=head?slew(n,dir,spec(head).turnRate,Math.PI):0;
   if(!head)n.aimYaw=n.aimPitch=0;
   const q=base.multiply(swivel(n));
   n.direction=front.clone().applyQuaternion(q);
   n.tip=from.addScaledVector(n.direction,s.muzzle);
-  if(n.p.type==='missile')n.tip.addScaledVector(right.clone().applyQuaternion(q),n.side??-.235);
+  if(n.p.type==='missile'){
+    n.port=n.side??-.235;
+    n.tip.addScaledVector(right.clone().applyQuaternion(q),n.port);
+  }
   return error;
 }
 
 // Reserve discrete discharges before the drivetrain and continuous emitters
 // share this tick's remaining energy. No passive charging while firing.
 export function prepareWeapons(c,fire,emit){
-  const old=c.lock;
+  const old=c.lock,orders=fire instanceof Map?fire:null;
   c.firing=!!(fire&&c.powered&&(c.guns.length||c.heads.length));
-  c.lock=null;c.weaponW=c.firing?c.fireWatts:0;
+  c.lock=null;c.weaponW=0;
   for(const h of c.heads){
     const s=spec(h);
-    h.lock=c.firing?acquire(c,h):null;
+    h.lock=!c.firing?null:orders?orders.get(h)??null:acquire(c,h);
+    if(c.firing&&(!orders||h.lock))c.weaponW+=s.watts;
     c.lock=better(c.lock,h.lock);
     const dir=h.lock?h.lock.point.clone().sub(h.world).normalize()
       .applyQuaternion(baseRotation(c,h).invert()):front.clone();
@@ -160,9 +170,18 @@ export function prepareWeapons(c,fire,emit){
     n.reload=Math.max(0,n.reload-STEP);n.kick=Math.max(0,n.kick-STEP*5);
     n.stream=null;n.firing=false;
     if(!c.firing&&!n.aimYaw&&!n.aimPitch){n.lock=null;continue;}
-    const error=aim(c,n);
-    if(!c.firing)continue;
-    const s=spec(n),kind=n.p.type;
+    const error=aim(c,n),s=spec(n),kind=n.p.type;
+    if(!c.firing||orders&&!orders.has(n))continue;
+    c.weaponW+=s.watts||0;
+    // After losing a lock, park before resuming straight fire. This also
+    // prevents a stray discharge during a turn back from a side target.
+    if(error>1e-6){
+      if(!n.lock)continue;
+      // A mismatched mount may start a half-turn away from the sensor.
+      // Keep rounds in the chamber until its bore enters the assigned cone.
+      const h=n.lock.head,axis=h.axis.clone().applyQuaternion(c.q);
+      if(n.direction.dot(axis)<Math.cos(spec(h).halfRad)-1e-8)continue;
+    }
     if(!s.cost){n.firing=true;continue;}
     if(n.reload>1e-8)continue;
     // Avoid spending the whole first cannon round on the gimbal's sweep.
@@ -281,9 +300,10 @@ export function resolveWeapons(arena,drivers){
 }
 
 export function syncMount(c,n,o){
-  const {turret,barrel,core}=o.userData;
+  const {turret,barrel,core,breech,muzzle}=o.userData;
   if(n.mount)o.position.copy(mountPoint(c,n)).sub(c.origin).applyQuaternion(c.q.clone().invert());
   turret.rotation.y=n.aimYaw;barrel.rotation.x=n.aimPitch;
-  barrel.position.z=n.p.type==='cannon'?n.kick*.19:0;
+  if(breech)breech.position.z=n.kick*.15;
+  if(n.p.type==='missile')muzzle.position.x=n.port??-.235;
   core.material.emissiveIntensity=n.firing?2.5:n.reload>.001?.05:n.lock?2:.74;
 }
