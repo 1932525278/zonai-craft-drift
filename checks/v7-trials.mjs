@@ -142,7 +142,7 @@ function equipment(c){
     input.spring=[1226,1266].some(x=>s>x-14&&s<x-11);
     if(input.spring||c.air>.05)input.boost=c.speed<22;
   }
-  if(c.lift)input.float=s>1101&&s<1124||s>=1210&&s<1226||s>=1250&&s<1266||s>=1924&&s<1939;
+  if(c.lift)input.float=s>1101&&s<1128||s>=1210&&s<1226||s>=1250&&s<1266||s>=1924&&s<1939;
   // Jump the moving platforms. Heavy builds and low-slung racers need a
   // short burst on the steeper second approach to clear the sliding deck.
   if(!c.narrow&&s>=1050&&s<1200){
@@ -151,11 +151,16 @@ function equipment(c){
       input.boost=s>=1101.15&&s<1112;
     }
     else if(c.fins){
+      input.spring=input.spring&&(s<1084||s>1115);
+      input.boost=s>=1101&&s<1115;
+    }
+    else if(truck){
       input.spring=input.spring&&s>1084;
-      input.boost=s>=1101.15&&s<1109;
+      input.boost=s>=1100&&s<1118;
     }
     else if(c.bumpers)input.boost=s>=1100&&s<1115;
   }
+  if(!c.wings&&c.fins&&s>1835&&s<1855)input.boost=true;
   if(c.wings&&(s>450&&s<600||s>=1500&&s<1642||s>2020)){
     input.spring=tower.fungi.some(x=>s>x&&s<x+1);
     if(c.air>0){input.turn=0;input.pitch=-1;}

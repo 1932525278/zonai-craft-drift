@@ -37,7 +37,7 @@ export function roadworthy(plan){
   const m=measure(plan);
   if(m.highPower)return false;
   if(m.frontWeightRatio<.23||m.frontWeightRatio>.77)return false;
-  if(-m.net.z<.48*m.mass*GRAVITY||Math.abs(m.moment.y)>=25||m.lift>=.72*m.mass*GRAVITY)return false;
+  if(-m.net.z<.42*m.mass*GRAVITY||Math.abs(m.moment.y)>=25||m.lift>=.72*m.mass*GRAVITY)return false;
   const top=plan.some(p=>p.y>=2);
   // Tall stacks need a longer base to resist pitch under the run-up pads.
   if(plan.some(p=>p.y>=3)&&span(wheels,'z')<3)return false;

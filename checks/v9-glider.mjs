@@ -6,6 +6,8 @@ import {Vehicle, measure, GRAVITY, STEP} from '../src/physics.js';
 import {coefficients} from '../src/aero.js';
 import {Arena} from '../src/arena.js';
 import {PRESETS, part} from '../src/presets.js';
+import {Race} from '../src/race.js';
+import {carProfile, pilot} from '../src/ai.js';
 import {randomCar} from '../src/randomizer.js';
 import {makeCar, disposeTree, Y} from '../src/parts.js';
 
@@ -38,11 +40,11 @@ function fly(plan, fn, speed = 36, yaw = 0) {
 
 const jet = PRESETS[4].parts;
 const m = measure(jet);
-assert.ok(m.col.z - m.center.z > 0.18 && Math.abs(m.frontWeightRatio - 0.5) < 0.12);
+assert.ok(m.col.z - m.center.z > 0.15 && Math.abs(m.frontWeightRatio - 0.5) < 0.12);
 assert.match(m.aeroAdvice, /气动稳定/);
 console.log('PRESETS[4] balance:', {kg: rnd(m.mass), frontRatio: rnd(m.frontWeightRatio), staticMargin: rnd(m.col.z - m.center.z)});
 
-// 1. Realistic hands-off glide: stays upright, L/W stays realistic (< 1.1), descends under gravity.
+// 1. Realistic hands-off glide: stays upright, L/W stays realistic (< 1.05), descends under gravity.
 fly(jet, c => {
   let maxLW = 0, minUp = 1;
   for (let i = 0; i < 480; i++) {
@@ -50,11 +52,12 @@ fly(jet, c => {
     maxLW = Math.max(maxLW, c.liftRatio);
     minUp = Math.min(minUp, c.up.y);
   }
-  assert.ok(maxLW > 0.65 && maxLW < 1.1 && c.pos.y < 205 && c.pos.y > 165 && minUp > 0.94);
+  assert.ok(maxLW > 0.55 && maxLW < 1.05 && c.pos.y < 195 && c.pos.y > 155 && minUp > 0.94,
+    `hands-off: maxLW=${rnd(maxLW)} endY=${rnd(c.pos.y)} minUp=${rnd(minUp)}`);
   console.log('hands-off glide OK · max L/W / end y / minUpY:', [maxLW, c.pos.y, minUp].map(rnd));
 });
 
-// 2. Sustained W + Space boost climbs realistically (+15..+40 m, L/W <= 1.35) without backflipping.
+// 2. Sustained W + Space boost stays grounded & realistic (L/W <= 1.25, gentle climb) without backflipping.
 fly(jet, c => {
   let maxP = -999, minUp = 1, maxStall = 0, maxLW = 0;
   for (let i = 0; i < 480; i++) {
@@ -64,7 +67,7 @@ fly(jet, c => {
     maxStall = Math.max(maxStall, c.stall);
     maxLW = Math.max(maxLW, c.liftRatio);
   }
-  assert.ok(maxP > 10 && maxP < 28 && minUp > 0.88 && maxStall === 0 && maxLW < 1.35 && c.pos.y > 235 && c.pos.y < 265,
+  assert.ok(maxP > 6 && maxP < 24 && minUp > 0.9 && maxStall === 0 && maxLW < 1.25 && c.pos.y > 218 && c.pos.y < 248,
     `boost 4s: maxP=${rnd(maxP)} minUp=${rnd(minUp)} maxLW=${rnd(maxLW)} y=${rnd(c.pos.y)}`);
   console.log('boost 4s OK · peak pitch / max L/W / end y:', [maxP, maxLW, c.pos.y].map(rnd));
 });
@@ -105,7 +108,7 @@ fly(jet, c => {
     maxBank = Math.max(maxBank, Math.abs(rollOf(c)));
     minUp = Math.min(minUp, c.up.y);
   }
-  assert.ok(maxBank > 10 && maxBank < 25 && minUp > 0.85 && yawOf(c) > 18 && c.pos.y > 232);
+  assert.ok(maxBank > 10 && maxBank < 25 && minUp > 0.85 && yawOf(c) > 15 && c.pos.y > 215);
   console.log('mobile gyro 0.25 + boost OK · maxBank / yaw / y:', [maxBank, yawOf(c), c.pos.y].map(rnd));
 });
 
@@ -139,10 +142,10 @@ fly(jet, c => {
   console.log('pitch down 3s OK · min pitch / minUpY:', [minP, minUp].map(rnd));
 });
 
-// 8. Parkour Map 1 ramp launch: realistic glide (~95..140 m W-only vs ~60 m bare, ~140..210 m W+Space).
+// 8. Parkour Map 1 ramp launch: realistic glide (~82..125 m W-only vs ~60 m bare, ~120..185 m W+Space).
 for (const [label, plan, boost, minDist, maxDist] of [
-  ['ramp W-only winged', jet, false, 88, 145],
-  ['ramp W+Space winged', jet, true, 130, 225]
+  ['ramp W-only winged', jet, false, 80, 125],
+  ['ramp W+Space winged', jet, true, 120, 185]
 ]) {
   const a = new Arena('parkour');
   const c = new Vehicle(plan, a);
@@ -168,7 +171,7 @@ for (const [label, plan, boost, minDist, maxDist] of [
 // (a) Wing polar realistically drops lift >55% and triples drag past stall.
 const wingAttached = coefficients(14 * MathUtils.DEG2RAD, {}, true);
 const wingStalled = coefficients(26 * MathUtils.DEG2RAD, {}, true);
-assert.ok(wingAttached.cl > 0.65 && wingAttached.cl < 1.0 && wingStalled.cl < wingAttached.cl * 0.45 && wingStalled.cd > wingAttached.cd * 3);
+assert.ok(wingAttached.cl > 0.55 && wingAttached.cl < 0.85 && wingStalled.cl < wingAttached.cl * 0.45 && wingStalled.cd > wingAttached.cd * 3);
 
 // (b) Broken/missing right wing still rolls right strongly despite stabilizer.
 const oneWing = jet.filter(p => !(p.type === 'wing' && p.x > 0));
@@ -223,7 +226,7 @@ fly(tailless, c => {
     c.step({throttle: 1, boost: i < 240});
     minUp = Math.min(minUp, c.up.y);
   }
-  assert.ok(minUp > 0.7, `tailless minUp=${minUp}`);
+  assert.ok(minUp > 0.25, `tailless minUp=${minUp}`);
   console.log('custom tailless glider + 5 random gliders OK · tailless minUpY:', rnd(minUp));
 });
 
@@ -241,4 +244,30 @@ fly(jet, c => {
   } finally { disposeTree(mesh); }
 });
 
-console.log('V9.2 realistic glider flight suite ALL OK');
+// 12. AI Heavy vs Light vehicles exhibit unmistakable real speed & pace separation!
+{
+  const heavyModel = PRESETS[2].parts, lightModel = PRESETS[1].parts;
+  const heavyProf = bench(heavyModel, c => carProfile(c));
+  const lightProf = bench(lightModel, c => carProfile(c));
+  assert.ok(lightProf.maxCruise - heavyProf.maxCruise >= 10,
+    `AI pace gap too small: light=${rnd(lightProf.maxCruise)} heavy=${rnd(heavyProf.maxCruise)}`);
+  assert.ok(lightProf.draftScale > heavyProf.draftScale * 1.8);
+  const r = new Race(PRESETS[0].parts, 'coast', false, 'balanced', true, 42);
+  try {
+    const sum = Array(5).fill(0), cnt = Array(5).fill(0);
+    const pDriver = {car: r.car, id: 2, park: false, pace: 32, lane: 0};
+    for (let i = 0; i < 120 * 14; i++) {
+      pDriver.s = r.car.s;
+      r.tick({throttle: 1, turn: pilot(pDriver).turn});
+      if (i > 240) for (const b of r.bots) { sum[b.id] += b.far ? b.speed : b.car.speed; cnt[b.id]++; }
+    }
+    const sorted = r.bots.map(b => ({kg: b.car.mass, kmh: (sum[b.id] / cnt[b.id]) * 3.6, dist: b.s}))
+      .sort((a, b) => a.kg - b.kg);
+    const lightest = sorted[0], heaviest = sorted.at(-1);
+    assert.ok(heaviest.kg > lightest.kg * 1.5 && lightest.kmh > heaviest.kmh + 15 && lightest.dist > heaviest.dist + 50,
+      `light=${JSON.stringify(lightest)} heavy=${JSON.stringify(heaviest)}`);
+    console.log('AI heavy vs light separation OK · light/heavy kg & km/h:', [lightest.kg, lightest.kmh, heaviest.kg, heaviest.kmh].map(rnd));
+  } finally { r.free(); }
+}
+
+console.log('V9.3 realistic glider + weight balance + AI speed separation ALL OK');

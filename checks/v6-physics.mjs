@@ -81,7 +81,7 @@ try{
       assert.equal(m.batteries,2);assert.equal(tires.length,4);
       assert.ok(tires.every(p=>Math.abs(p.x)===2&&Math.abs(p.z)===2));
     }
-    assert.ok(m.thrust/(m.mass*GRAVITY)>=.48&&Math.abs(m.moment.y)<25&&m.lift<m.mass*GRAVITY*.72);
+    assert.ok(m.thrust/(m.mass*GRAVITY)>=.42&&Math.abs(m.moment.y)<25&&m.lift<m.mass*GRAVITY*.72);
     if(m.wings)assert.ok(m.fins&&m.col.z>m.center.z);
     prototypes.add(model.type);plan.forEach(p=>parts.add(p.type));signatures.add(JSON.stringify(plan));rolls.push(model);
     console.log('seed',seed,model.name,'km/h, min turn, landed at m',...roadTest(model));

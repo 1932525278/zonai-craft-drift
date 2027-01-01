@@ -5,7 +5,7 @@ import {GRAVITY} from './arena.js';
 const {clamp,smoothstep,DEG2RAD:rad}=MathUtils;
 // Effective air density and exposed fractions suit the lightweight grid parts.
 // Horizontal stabilizer and main foil use the same lift slope.
-const RHO=.4,INCIDENCE=4.2*rad,TRIM=-.4*rad,SPOILER_TRIM=-2.2*rad,DIHEDRAL=.18;
+const RHO=.4,INCIDENCE=3.8*rad,TRIM=-.35*rad,SPOILER_TRIM=-2.2*rad,DIHEDRAL=.18;
 const chord=p=>new V(0,0,-1).applyAxisAngle(Y,yaw(p));
 const span=p=>new V(1,0,0).applyAxisAngle(Y,yaw(p));
 export function aeroBalance(plan,center){
@@ -52,10 +52,10 @@ export function aeroNode(p){
 export function coefficients(alpha,out={},wing=false){
   const start=wing?15.5:18,end=wing?23.5:27;
   const sep=smoothstep(Math.abs(alpha)/rad,start,end);
-  const slope=wing?3.15:4.9,limit=wing?.29:.33;
-  const cl=slope*clamp(alpha,-limit,limit)*(1-sep)+(wing?.32:.39)*Math.sin(2*alpha)*sep;
+  const slope=wing?2.65:4.9,limit=wing?.29:.33;
+  const cl=slope*clamp(alpha,-limit,limit)*(1-sep)+(wing?.28:.39)*Math.sin(2*alpha)*sep;
   out.cl=cl;
-  out.cd=(wing?.018:.011)+(wing?.095:.036)*cl*cl+sep*((wing?.32:.27)+(wing?1.2:1.16)*Math.sin(alpha)**2);
+  out.cd=(wing?.020:.011)+(wing?.105:.036)*cl*cl+sep*((wing?.34:.27)+(wing?1.2:1.16)*Math.sin(alpha)**2);
   out.separation=sep;
   return out;
 }

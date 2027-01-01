@@ -241,7 +241,7 @@ export class Vehicle{
           // wheel momentum only while the rider is shifting backwards.
           const gear=clamp(1-(this.speed/14)**2,.16,1);
           const pull=.4+2*clamp(this.speed-4,0,12);
-          pitchTorque+=this.rearDrive*this.mass*(gear*4.05*Math.max(0,load)+pull*tug);
+          pitchTorque+=this.rearDrive*this.mass*(gear*4.32*Math.max(0,load)+pull*tug);
         }else if(this.rearDrive<0){
           pitchTorque+=this.rearDrive*this.mass*(throttle<0?.95:.68);
         }
@@ -319,8 +319,8 @@ export class Vehicle{
       const desiredPitch=activePitch?(pitchCmd>0?pitchCmd*.56:pitchCmd*.66):(boost?.12*airAuthority:-.04+.06*airAuthority);
       const pastLimit=activePitch&&Math.sign(pitchCmd)*(pitchAngle-desiredPitch)>0;
       const pStiff=(activePitch?(pastLimit?11:0):8.2)*(1-.88*this.stall);
-      const pDamp=(activePitch&&!pastLimit?1.5:4.8)*(1-.45*this.stall);
-      const stallDrop=this.stall>0?-3.8*this.stall*smoothstep(pitchAngle,-.15,.35):0;
+      const pDamp=(activePitch&&!pastLimit?1.5:4.8)*(1-.25*this.stall);
+      const stallDrop=this.stall>0?-5.2*this.stall*smoothstep(pitchAngle,-.1,.28):0;
       const pitchAccel=clamp((pStiff*(desiredPitch-pitchAngle)-pDamp*pitchRate+stallDrop)*response,-13*response,13*response);
       const yawAccel=clamp(-2.6*omega.dot(up)*response,-6*response,6*response);
       sas.addScaledVector(this.right,pitchAccel).addScaledVector(up,yawAccel);
