@@ -5,7 +5,7 @@ import {GRAVITY} from './arena.js';
 const {clamp,smoothstep,DEG2RAD:rad}=MathUtils;
 // Effective air density and exposed fractions suit the lightweight grid parts.
 // Horizontal stabilizer and main foil use the same lift slope.
-const RHO=.4,INCIDENCE=7.6*rad,TRIM=-2.2*rad;
+const RHO=.4,INCIDENCE=4.5*rad,TRIM=-.5*rad,SPOILER_TRIM=-2.2*rad,DIHEDRAL=.18;
 const chord=p=>new V(0,0,-1).applyAxisAngle(Y,yaw(p));
 const span=p=>new V(1,0,0).applyAxisAngle(Y,yaw(p));
 export function aeroBalance(plan,center){
@@ -56,12 +56,13 @@ export function coefficients(alpha,out={}){
   return out;
 }
 const curve={};
-function foil(car,n,normal,area,incidence,primary){
+function foil(car,n,normal,area,incidence,primary,dihedral=0){
   const v=velocity.copy(car.rb.velocityAtPoint(point));
   if(car.wind)v.sub(car.wind);
   const u=v.dot(fwd),w=v.dot(normal),speed=Math.hypot(u,w);
   if(speed<1e-5)return;
-  const alpha=Math.atan2(-w,u)+incidence;
+  const slip=dihedral?dihedral*v.dot(car.right)/Math.max(8,speed):0;
+  const alpha=Math.atan2(-w,u)+incidence+slip;
   const {cl,cd,separation}=coefficients(alpha,curve);
   const q=.5*RHO*speed*speed*area;
   // Rotate the projected flow by 90° for lift. Drag opposes the flow, even
@@ -82,7 +83,7 @@ function foil(car,n,normal,area,incidence,primary){
   }
 }
 
-function surfaces(car,n,flight,pitch,roll){
+function surfaces(car,n,flight,pitch,roll,prevAoa){
   const {p,aero:a,world}=n,{area,span:width}=PARTS[p.type];
   const tail=p.type==='fin',alignment=fwd.dot(car.forward);
   // A reversed T-tail exposes the other edge and runs more negative trim.
@@ -91,6 +92,13 @@ function surfaces(car,n,flight,pitch,roll){
   if(reversed){fwd.negate();right.negate();}
   const forward=reversed?-alignment:alignment;
   const gain=flight*clamp(2304/Math.max(1,car.speed**2),.24,1);
+  const glider=car.wings>0;
+  const pullFade=glider?(pitch>0?1-.22*smoothstep(prevAoa,15,24):pitch<0?1-.62*smoothstep(-car.forward.y,.55,.82):1):1;
+  // Taper further into-the-bank aileron deflection near the commanded bank
+  // angle while keeping full opposite authority to roll wings level.
+  const bankSign=glider?Math.sign(roll)*(-car.right.y):0;
+  const bankCap=Math.abs(roll)*.62;
+  const bankFade=bankSign>0?1-.88*smoothstep(bankSign,bankCap*.55,bankCap+.14):1;
   const center=centerOfFoil.copy(world).addScaledVector(car.up,tail ? .39:0);
   for(let i=0;i<2;i++){
     point.copy(center).addScaledVector(right,(i-.5)*width*.5);
@@ -98,29 +106,34 @@ function surfaces(car,n,flight,pitch,roll){
     // The ground setting feathers the main planes and deploys the spoiler.
     // A tailless wing uses both elevons together at the trailing edge.
     const mix=tail?(car.wings?0:.8):1;
-    const bank=-roll*clamp(arm*1.7,-1,1)*mix*gain*.064;
-    const elevator=-pitch*gain*(tail ? .245:car.fins?0:.13)*forward;
+    const bank=-roll*bankFade*clamp(arm*1.7,-1,1)*mix*gain*(glider?.054:.064);
+    const elevGain=tail?(glider?(pitch<0?.22:.19):.245):car.fins?0:.125;
+    const elevator=-pitch*pullFade*gain*elevGain*forward;
     const local=velocity.copy(car.rb.velocityAtPoint(point));
     if(car.wind)local.sub(car.wind);
     const flow=Math.atan2(-local.dot(car.up),Math.max(8,Math.abs(local.dot(fwd))));
     // Above rated wheel speed, unload the spoiler progressively as the
     // dampers approach their bump stops. The pilot retains full air trim.
     const target=tail?(reversed?-.155:-.111)*(1-car.spoilerRelief):-.014;
-    const incidence=(tail?TRIM:INCIDENCE)*forward;
+    const incidence=(tail?(glider?TRIM:SPOILER_TRIM):INCIDENCE)*forward;
     const ground=clamp(target-incidence-flow,-.42,.42)*(1-flight);
     const flap=bank+elevator+ground;
     a.deflection[i]=(reversed?-1:1)*flap*1.72;
     if(!tail&&!car.fins)point.addScaledVector(fwd,-.29);
-    foil(car,n,car.up,area*.5,incidence+flap,!tail||!car.wings);
+    const dihedral=!tail&&flight>0?DIHEDRAL*clamp(arm*.8,-1,1)*flight:0;
+    foil(car,n,car.up,area*.5,incidence+flap,!tail||!car.wings,dihedral);
   }
   if(tail){
     point.copy(world);
-    a.rudder=-roll*gain*.075*forward;
+    // Coordinate slight turn-into-bank yaw with gentle rudder authority.
+    const bankYaw=glider?clamp(car.right.y,-.75,.75)*.045:0;
+    a.rudder=glider?clamp((-roll*.062+bankYaw)*gain*forward,-.11,.11):-roll*gain*.075*forward;
     foil(car,n,right,1.38,a.rudder,false);
   }
 }
 
 export function aerodynamics(car,input){
+  const prevAoa=car.aoa||0;
   car.aoa=car.stall=car.aeroLift=car.aeroDrag=car.sampleArea=0;
   car.spoilerRelief=0;
   if(car.fins&&car.contacts&&car.speed>car.wheelSpeed){
@@ -128,8 +141,9 @@ export function aerodynamics(car,input){
     for(const n of car.tires)travel=Math.max(travel,n.compression/n.stroke);
     car.spoilerRelief=smoothstep(car.speed,car.wheelSpeed,car.wheelSpeed+14)*smoothstep(travel,.6,.85);
   }
-  const flight=car.contacts?0:smoothstep(car.air,0,.15);
-  const pitch=input.pitch??(input.throttle<0?1:input.throttle>0?-.19*smoothstep(car.air,.35,.67):0);
+  const glider=car.wings>0;
+  const flight=car.contacts?0:smoothstep(car.air,0,glider?.26:.15);
+  const pitch=input.pitch??(input.throttle<0?1:input.throttle>0?(glider?-.08:-.19)*smoothstep(car.air,.35,.67):0);
   for(const n of car.nodes){
     const {aero:a,p,world}=n;
     fwd.copy(a.chord).applyQuaternion(car.q);
@@ -154,7 +168,19 @@ export function aerodynamics(car,input){
     if(p.type==='frame'&&car.wheels&&car.contacts)
       force.addScaledVector(car.up,-.012*v.dot(fwd)**2);
     car.rb.addForceAtPoint(force,point,true);
-    if(PARTS[p.type].area)surfaces(car,n,flight,pitch,car.steer);
+    if(PARTS[p.type].area)surfaces(car,n,flight,pitch,car.steer,prevAoa);
+  }
+  // Natural aerodynamic rate damping for winged airframes proportional to airflow speed.
+  if(flight>0&&glider){
+    const qRate=flight*RHO*Math.min(car.speed,65);
+    const wingA=car.wings*PARTS.wing.area,finA=car.fins*PARTS.fin.area;
+    const dampRoll=-car.omega.dot(car.forward)*qRate*(wingA*.30+finA*.12);
+    const dampPitch=-car.omega.dot(car.right)*qRate*(finA*.62+wingA*.18);
+    const dampYaw=-car.omega.dot(car.up)*qRate*(finA*.65+wingA*.12);
+    force.copy(car.forward).multiplyScalar(dampRoll)
+      .addScaledVector(car.right,dampPitch)
+      .addScaledVector(car.up,dampYaw);
+    car.rb.addTorque(force,true);
   }
   car.aoa/=rad*(car.sampleArea||1);
   car.liftRatio=car.aeroLift/(car.mass*GRAVITY);

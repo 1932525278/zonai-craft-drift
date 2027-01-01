@@ -146,7 +146,10 @@ function equipment(c){
   // Jump the moving platforms. Heavy builds and low-slung racers need a
   // short burst on the steeper second approach to clear the sliding deck.
   if(!c.narrow&&s>=1050&&s<1200){
-    if(c.wings)input.spring=input.spring&&s<1084;
+    if(c.wings){
+      input.spring=input.spring&&s>1084;
+      input.boost=s>=1101.15&&s<1112;
+    }
     else if(c.fins){
       input.spring=input.spring&&s>1084;
       input.boost=s>=1101.15&&s<1109;

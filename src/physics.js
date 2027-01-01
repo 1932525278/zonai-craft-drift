@@ -295,6 +295,33 @@ export class Vehicle{
     const stiffness=this.contacts&&!this.narrow?.15:8;
     const accel=error.multiplyScalar((stiffness+337*rescue)*response)
       .addScaledVector(derivative,(3+28*rescue)*Math.sqrt(response)).multiplyScalar(1-flying);
+    // In powered flight with a stabilizer installed, transition smoothly into
+    // a capped Flight Stability Augmentation System (wing-leveler, bank limiter,
+    // and anti-backflip pitch damping) without overriding genuine aero stalls
+    // or heavy asymmetric wing damage.
+    if(flying>0&&this.gyros>0&&this.wings>0){
+      const pitchCmd=Number.isFinite(pitch)?pitch:(throttle<0?1:0);
+      const sas=new V();
+      if(Math.abs(this.forward.y)<.94){
+        const levelUp=Y.clone().addScaledVector(this.forward,-this.forward.y).normalize();
+        const bank=Math.atan2(levelUp.clone().cross(up).dot(this.forward),levelUp.dot(up));
+        const targetBank=this.steer*.62;
+        const rollRate=omega.dot(this.forward);
+        const rollAccel=clamp((18*(targetBank-bank)-5.8*rollRate)*response,-14*response,14*response);
+        sas.addScaledVector(this.forward,rollAccel);
+      }
+      const pitchAngle=Math.asin(clamp(this.forward.y,-1,1));
+      const pitchRate=omega.dot(this.right);
+      const activePitch=Math.abs(pitchCmd)>.05;
+      const desiredPitch=activePitch?(pitchCmd>0?pitchCmd*.52:pitchCmd*.66):(boost?.14:.03);
+      const pastLimit=activePitch&&Math.sign(pitchCmd)*(pitchAngle-desiredPitch)>0;
+      const pStiff=(activePitch?(pastLimit?12:0):8.8)*(1-.75*this.stall);
+      const pDamp=activePitch&&!pastLimit?1.8:5.0;
+      const pitchAccel=clamp((pStiff*(desiredPitch-pitchAngle)-pDamp*pitchRate)*response,-13.5*response,13.5*response);
+      const yawAccel=clamp(-2.6*omega.dot(up)*response,-6*response,6*response);
+      sas.addScaledVector(this.right,pitchAccel).addScaledVector(up,yawAccel);
+      accel.addScaledVector(sas,flying);
+    }
     const frame=this.q.clone().multiply(this.axes);
     accel.clampLength(0,185*response).applyQuaternion(frame.clone().invert()).multiply(this.inertia).applyQuaternion(frame);
     this.rb.addTorque(accel,true);
