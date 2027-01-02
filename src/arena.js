@@ -195,6 +195,13 @@ export class Arena{
     this.time+=STEP;this.drivers=cars;updateExtras(this,cars);
     for(const item of this.objects){
       const {rb,h,slope}=item;
+      if(slope&&this.replica){
+        if(item.active&&!item.until&&item.velocity){
+          item.center.addScaledVector(item.velocity,STEP);
+          rb.setNextKinematicTranslation(item.center);
+        }
+        continue;
+      }
       if(slope&&item.until){
         if(this.time+1e-8<item.until)continue;
         this.roll(item,undefined,cars);

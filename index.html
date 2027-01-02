@@ -9,9 +9,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="左纳乌怪车">
   <link rel="manifest" href="./manifest.webmanifest">
-  <title>左纳乌怪车工坊 V13.0 八车竞速版</title>
+  <title>左纳乌怪车工坊 V14.1 好友联机版</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Ccircle cx='25' cy='25' r='25' fill='%23027064'/%3E%3Cpath d='M25 4 42 25 25 46 8 25Z' fill='%23ffcb45'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./online.css">
 </head>
 <body data-state="TITLE">
   <canvas id="stage" aria-label="云端跑酷、摩托攀登、海崖公路、青山溪谷越野与载具拼装视图"></canvas>
@@ -44,7 +45,7 @@
           <use href="#star" x="49" y="74"/><use href="#star" x="817" y="152"/>
           <path fill="#ffdc64" stroke="#095444" stroke-width="4" d="M155 201 430 193 705 201 430 214Z"/>
           <path fill="#075749" stroke="#ffdc64" stroke-width="3" d="M244 188H616L603 204 608 223H252L257 204Z"/>
-          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="24" letter-spacing="2" font-weight="900">V13.0 八车竞速版</text>
+          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="24" letter-spacing="2" font-weight="900">V14.1 好友联机版</text>
         </svg>
       </h1>
       <div class="launch"><div class="maps glass" aria-label="地图">
@@ -56,6 +57,7 @@
       <div class="choices">
         <button class="hero primary" data-act="build"><i data-i="tools"></i>进入拼装车库</button>
         <button class="hero" data-act="quick"><i data-i="flag"></i>越野车直接出发</button>
+        <button class="hero match" data-act="online"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true"><circle cx="9" cy="7" r="3.5"/><path d="M2 21v-2a7 6 0 0114 0v2M15 4a3.5 3.5 0 010 7M17 14a6 6 0 015 6"/></svg>多人联机</button>
       </div>
       <div class="titleOptions">
         <button data-act="ai" class="opponents"></button>

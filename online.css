@@ -1,0 +1,98 @@
+/* V14 race lobby */
+.hero.match{background:linear-gradient(#ffe977,#ffba33);box-shadow:inset 0 0 0 3px #fff7ba,0 5px 0 #084d43,0 10px 22px #00393942}
+#multiplayer{position:fixed;inset:0;margin:auto;border:3px solid #074b42;color:var(--pine);border-radius:26px;max-width:min(680px,var(--width));width:100%;max-height:var(--height);background:#fff9e5;overflow:auto;overscroll-behavior:contain;box-shadow:0 6px #044940,0 20px 80px #00282780;padding:0;pointer-events:auto}
+#multiplayer::backdrop{background:#00393980;backdrop-filter:blur(5px)}
+#multiplayer:has(#netNick){max-width:min(420px,var(--width))}
+#multiplayer header{position:relative;inset:auto;display:flex;justify-content:space-between;align-items:center;color:#fff;height:auto;min-height:78px;padding:14px 24px;background:linear-gradient(112deg,#006451 45%,transparent),repeating-conic-gradient(#ffffff15 0 25%,transparent 25% 50%) 0 0/38px 38px,#008975}
+#multiplayer header small{color:#ffe07b;letter-spacing:.04em;font-size:13px}
+#multiplayer h2{margin:2px 0 0;color:inherit;font-size:25px;font-weight:950;line-height:1.2}
+#multiplayer .netClose{font-size:26px;height:38px;min-height:38px;width:38px;border-radius:50%;padding:0;background:#04493ba6;color:white;border:1px solid #ffffff55}
+#pitBody{padding:20px 24px 6px}
+#multiplayer button{font-weight:850;box-shadow:0 3px #b59849;background:#ffe497;color:var(--pine);font-size:15px}
+#multiplayer button.primary{background:linear-gradient(#15bb8e,#009173);color:white;box-shadow:0 3px #034e43}
+#multiplayer label{display:flex;flex-direction:column;gap:6px;font-size:13px;margin-bottom:12px;align-items:stretch}
+#multiplayer input,#multiplayer select{box-sizing:border-box;min-width:0;width:100%;min-height:44px;padding:8px 12px;border:1.5px solid #0c6d593d;border-radius:12px;background:#fffef9;color:#074539;font:700 16px system-ui,sans-serif;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default;pointer-events:auto}
+#multiplayer input:focus,#multiplayer select:focus{outline:2px solid #00ae8c}
+#multiplayer select:disabled{opacity:1;color:#4d7269;background:#eef0da}
+.netActions,.netJoin,.netTop,.netLine,.netRow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.netActions{margin-top:14px}.netActions .primary,.netTop .primary{flex:1;min-height:46px}
+.netJoin{margin:16px 0}
+#multiplayer .netLine button{font-size:13px;min-height:32px;padding:0 9px;background:none;box-shadow:none;text-decoration:underline;text-underline-offset:4px}
+#multiplayer small,.netMessage{font-size:12px;color:#47665a}
+.netMessage{margin:8px 20px 14px;text-align:center;line-height:1.55}
+.emptyRooms{text-align:center;font-size:14px;padding:20px 0;color:#587668}
+.netRow{border-bottom:1px solid #06514523;padding:10px 1px}
+.netRow span{flex:1;min-width:0;overflow-wrap:anywhere}.netRow b,.netRow small{display:block}
+.netRow small{margin-top:3px}.netRow strong{font:italic 900 20px Arial;color:#118670}
+.netRow em{font-size:12px;font-style:normal;color:#886a20}.netRow em.good{color:#00805c}
+.netGrid{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.netFields{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.netFields label:first-child{grid-column:1/-1}
+#netTeam,#netList{max-height:min(280px,42dvh);overflow:auto;touch-action:pan-y}
+#netBadge,#netCountdown{position:absolute;z-index:8;border-radius:32px;top:var(--top);left:50%;transform:translateX(-50%);color:#fffceb;background:#023931dc;padding:6px 13px;font-size:13px;pointer-events:none;white-space:nowrap}
+#netCountdown{position:fixed;top:32%;font-size:clamp(20px,4.4vw,44px);color:#ffdf74;border:2px solid #fffbc994;padding:8px 24px}
+.onlineRace [data-act=build],.onlineRace [data-act=restart],.onlineRace #pause .tuning,.onlineRace #pause .practice,.onlineRace [data-act=durability],.onlineRace [data-act=ai]{display:none!important}
+.onlineRace #leaderboard{max-height:36dvh;overflow:auto}
+@media(max-width:660px) and (orientation:portrait){
+ .hero.match{grid-column:1/-1;margin-top:4px}
+ .netGrid{grid-template-columns:1fr;gap:8px}
+ #netTeam{max-height:23dvh}
+ #pitBody{padding:15px 15px 5px}
+ #netBadge{top:calc(var(--top) + 94px);bottom:auto;font-size:10px}
+}
+@media(max-height:540px){
+ #multiplayer header{min-height:52px;padding:6px 18px}
+ #multiplayer h2{font-size:19px}
+ #pitBody{padding:10px 16px 2px}
+ #multiplayer label{margin-bottom:6px;gap:2px}
+ #multiplayer select,#multiplayer input{min-height:35px;padding:4px 8px}
+ .netActions{margin-top:5px}.netActions .primary,#multiplayer button{min-height:36px}
+ .netMessage{margin:7px 10px 9px}.netGrid{gap:14px}
+ #netTeam{max-height:173px}#netBadge{font-size:10px;padding:4px 8px}
+ .netJoin{margin:11px 0}
+}
+@media(max-width:740px) and (orientation:landscape){.hero{padding:0 10px;font-size:13px}}
+
+/* Use separate meters for the tunnel and the direct data channel. */
+.latency,.peerTime{font-variant-numeric:tabular-nums;white-space:nowrap}
+.latency{display:inline-flex;align-items:center;gap:5px;font-weight:800}
+.latency:before{content:"";height:8px;width:8px;flex:none;border-radius:50%;background:currentColor}
+.latency[data-rtt=fast]{color:#85ffcc}
+.latency[data-rtt=mid]{color:#ffe26b}
+.latency[data-rtt=slow]{color:#ffab8a}
+#netServer{margin-left:auto;background:#00352ee0;border-radius:24px;padding:6px 10px;font-size:13px}
+#netOver{display:block;overflow:hidden;text-overflow:ellipsis}
+#multiplayer header>div{min-width:0}
+#multiplayer .netClose{flex:none}
+#netBadge{display:grid;grid-template-columns:auto auto;justify-items:center;align-items:center;column-gap:11px;row-gap:1px;padding:5px 12px;line-height:1.38;border-radius:16px;font-variant-numeric:tabular-nums}
+#netRoute{grid-column:1/-1;font-weight:800}
+#netDriveServer:has(+[hidden]){grid-column:1/-1}
+.netRow .peerTime{font-weight:900;display:inline;padding-left:3px}
+.peerTime[data-rtt=fast]{color:#006649}.peerTime[data-rtt=mid]{color:#805600}.peerTime[data-rtt=slow]{color:#ad361e}
+@media(max-width:980px),(max-height:540px){
+ #netBadge{font-size:11px;column-gap:7px;padding:4px 9px}
+ .latency:before{width:6px;height:6px}
+}
+@media(max-width:750px) and (orientation:landscape){
+ #netBadge{left:47%;font-size:10px;column-gap:5px;padding:4px 7px}
+}
+@media(max-width:620px) and (orientation:landscape){
+ #netBadge{top:calc(var(--top) + 43px);left:50%}
+}
+@media(max-width:500px){
+ #multiplayer header{padding:11px 13px;gap:6px}
+ #multiplayer h2{font-size:19px}
+ #multiplayer header small{font-size:11px}
+ #netServer{font-size:12px;padding:5px 8px}
+ #netBadge{top:calc(var(--top) + 96px)}
+}
+
+/* Keep alerts and the landscape tip below live measurements. */
+.onlineRace #drive #notices{top:calc(var(--top) + 56px)}
+@media(max-width:620px) and (orientation:landscape){
+ .onlineRace #drive #notices{top:calc(var(--top) + 87px);width:var(--width)}
+}
+@media(max-width:660px) and (orientation:portrait){
+ .onlineRace #drive #netBadge{top:calc(var(--top) + 94px)}
+ .onlineRace #drive #notices,.onlineRace #drive:has(#terrain:not([hidden])) #notices{top:calc(var(--top) + 144px)}
+}

@@ -4,18 +4,18 @@ $ErrorActionPreference = 'Stop'
 $mime = @{'.html'='text/html; charset=utf-8'; '.css'='text/css; charset=utf-8'; '.js'='text/javascript; charset=utf-8'; '.mjs'='text/javascript; charset=utf-8'; '.webmanifest'='application/manifest+json; charset=utf-8'}
 $root = [IO.Path]::GetFullPath($PSScriptRoot)
 # Fail early if only part of the archive was extracted.
-foreach ($asset in 'index.html','styles.css','manifest.webmanifest','.nojekyll','src/main.js','src/highland.js','src/valley.js','src/trials.js','src/gyro.js','src/climber.js','src/tower.js','src/festival.js','src/finish.js','src/interactions.js','src/physics.js','src/weapons.js','src/arena.js','src/world.js','src/parts.js','src/skyway.js','src/aero.js','src/suspension.js','src/ui.js','src/race.js','src/track.js','src/coast.js','src/presets.js','src/builder.js','src/audio.js','src/particles.js','src/ai.js','src/obstacles.js','src/randomizer.js','vendor/three.module.min.js','vendor/rapier.mjs') {
-    if (![IO.File]::Exists((Join-Path $root $asset))) { throw "缺少文件 $asset，请完整解压 V10.1 游戏包。" }
+foreach ($asset in 'index.html','styles.css','online.css','src/room.js','src/heat.js','manifest.webmanifest','.nojekyll','src/main.js','src/highland.js','src/valley.js','src/trials.js','src/gyro.js','src/climber.js','src/tower.js','src/festival.js','src/finish.js','src/interactions.js','src/physics.js','src/weapons.js','src/arena.js','src/world.js','src/parts.js','src/skyway.js','src/aero.js','src/suspension.js','src/ui.js','src/race.js','src/track.js','src/coast.js','src/presets.js','src/builder.js','src/audio.js','src/particles.js','src/ai.js','src/obstacles.js','src/randomizer.js','vendor/three.module.min.js','vendor/rapier.mjs') {
+    if (![IO.File]::Exists((Join-Path $root $asset))) { throw "缺少文件 $asset，请完整解压 V14.1 游戏包。" }
 }
 function Get-GameFile([string]$path) {
     $path = [Uri]::UnescapeDataString($path)
     if ($path -eq '/') { $path = '/index.html' }
-    if ($path -cnotmatch '^/(index\.html|styles\.css|manifest\.webmanifest|vendor/[a-zA-Z0-9._-]+\.(js|mjs)|src/[a-zA-Z0-9._-]+\.js)\z') { return }
+    if ($path -cnotmatch '^/(index\.html|styles\.css|online\.css|manifest\.webmanifest|vendor/[a-zA-Z0-9._-]+\.(js|mjs)|src/[a-zA-Z0-9._-]+\.js)\z') { return }
     $file = Join-Path $root $path.Substring(1)
     if ([IO.File]::Exists($file)) { return $file }
 }
 function Show-GameUrl([string]$url) {
-    Write-Host "左纳乌怪车工坊 V10.1 全向火控版    $url"
+    Write-Host "左纳乌怪车工坊 V14.1 好友联机版 · 本地单机入口    $url"
     Write-Host '游玩期间请保留此窗口。按 Ctrl+C 停止本地服务。'
     if (!$NoBrowser) { Start-Process -FilePath $url }
 }

@@ -9,12 +9,14 @@ import {labels} from './interactions.js';
 import {makeWorld,RivalsView} from './world.js';
 import {SUSPENSION} from './suspension.js';
 import {STEP} from './physics.js';
-import {acquire,canEngage,scanRadar} from './weapons.js';
+import {autoFireOrders,scanRadar} from './weapons.js';
 import {Race} from './race.js';
 import {AI_DIFFICULTIES} from './ai.js';
 import {Particles} from './particles.js';
 import {Sound} from './audio.js';
 import {UI} from './ui.js';
+import {Room} from './room.js';
+import {makeHeat,receiveFrame,receiveInput,snapshot,drawReplica,command,ownerStep} from './heat.js';
 
 const canvas=document.getElementById('stage'),help=document.getElementById('help'),fsTip=document.getElementById('fsTip');
 const save={difficulty:'normal',highlandTime:0,highlandScore:0,highlandAI:false,trialTime:0,trialScore:0,trialAI:false,quality:true,gyro:false,sensitivity:1,opponents:true,suspension:'balanced',touchMode:'stick',bestTime:0,parkScore:0,bestDistance:0,bestJump:0,bestScore:0,savedBlueprint:copyPlan(PRESETS[0].parts),muted:false};
@@ -75,6 +77,32 @@ function hitPunch(pos,strength){
 }
 const control={throttle:0,turn:0,drift:false,boost:false,spring:false,fire:false};
 const orders=new Map();
+let seq=0,netDelta=0,actions={},beforeOnline,manualHeld=false;
+const online=new Room({
+  blueprint(){const p=save.savedBlueprint;return validPlan(p)&&p.length<=80&&p.filter(n=>n.type==='seat').length===1?p:null},
+  load(room,seed,self){
+    beforeOnline={map,fragile};map=room.map;fragile=true;
+    clearCar();run?.free();run=null;ui.setAutoFire(false);
+    run=makeHeat(room,seed,self);world.reset();
+    seq=netDelta=0;actions={spring:0,reset:0,shot:0};manualHeld=false;
+    car=makeCar(run.car.plan);scene.add(car);
+    run.onRivalEvent=(d,type,data)=>{
+      const dist=d.pos.distanceTo(run.car.pos);
+      if(dist<110)combatEffect(type,data,d.car,Math.min(.56,14/Math.max(1,dist)));
+    };
+    state('DRIVE');run.car.sync(car,0);driveView(0,true);ui.drive(run.car,run,save);
+  },
+  input:(id,m)=>receiveInput(run,id,m),
+  frame:m=>{if(!run.finished)receiveFrame(run,m,event)},
+  go(){run.started=true;run.startAt=performance.now()+3000},
+  roster(players){
+    for(const d of run.humans)if(!players.some(p=>p.id===d.uid)){d.out=true;d.delay=1;d.car.rb.setEnabled(false);run.standings=run.standings.filter(p=>p!==d)}
+  },
+  back(){
+    if(beforeOnline){map=beforeOnline.map;fragile=beforeOnline.fragile;beforeOnline=null}
+    help.hidden=fsTip.hidden=true;title();
+  }
+});
 function titleView(){
   const wide=map==='highland'||map!=='trials'&&save.savedBlueprint.some(p=>p.type==='monster_wheel');
   const short=camera.aspect>1&&innerHeight<=540;
@@ -176,6 +204,11 @@ function state(next){
   mode=next;keys.clear();jump=false;control.float=undefined;drag=null;accumulator=0;audio.drive(null);
   audio.scene(mode,map);
   ui.settings(map,fragile,save,run);ui.state(mode,save,run);
+  if(mode==='PAUSED'||mode==='FINISHED'){
+    const exit=document.querySelector('#pause [data-act=home]');
+    exit.textContent=run?.online?(run.authority?'结束并回房':'退出比赛'):'标题页';
+    if(run?.online)document.getElementById('headline').textContent=run.finished?'本局结算 · 第 '+run.player.rank+' 名':'联机设置 · 比赛继续';
+  }
 }
 function clearCar(){
   rivals.clear();
@@ -245,6 +278,12 @@ addEventListener('fullscreenchange',()=>{ui.fullscreen(isFullscreen());resize();
 addEventListener('webkitfullscreenchange',()=>{ui.fullscreen(isFullscreen());resize();});
 if(window.visualViewport)visualViewport.addEventListener('resize',resize);
 function action(act,value){
+  if(act==='online'&&mode==='TITLE'){audio.play('ui');online.enter(map);return}
+  if(online.inRace){
+    if(act==='home'){online.exitRace();return}
+    if(['build','restart','ai','difficulty','durability','suspension','practice','map'].includes(act))return;
+    if(act==='reset'){if(!run.finished&&!run.player.out){actions.reset++;pan=tilt=0}return}
+  }
   if(act==='inspect'){if(mode==='BUILD')builder.action(act,value);return;}
   if(act==='close'){help.hidden=true;return;}
   if(act==='closeFs'){fsTip.hidden=true;return;}
@@ -338,7 +377,7 @@ function action(act,value){
 const keyActions={KeyB:'build',KeyR:'reset',KeyT:'restart',KeyP:'pause',Escape:'pause',KeyE:'spring',KeyG:'float'};
 const buildActions={KeyQ:'left',KeyE:'right',KeyF:'pitch',Escape:'home',Delete:'delete'};
 addEventListener('keydown',e=>{
-  if(e.metaKey||e.altKey)return;
+  if(e.metaKey||e.altKey||online.visible)return;
   audio.unlock();
   if(!help.hidden){if(e.code==='Escape')action('close');return;}
   if(!fsTip.hidden){if(e.code==='Escape')action('closeFs');return;}
@@ -375,7 +414,7 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>keys.delete(e.code));
 addEventListener('blur',()=>{
   keys.clear();drag=null;builder.pointers.clear();
-  if(mode==='DRIVE')state('PAUSED');
+  if(mode==='DRIVE'&&!online.inRace)state('PAUSED');else if(online.inRace)ui.resetControls();
 });
 addEventListener('pointerdown',()=>audio.unlock(),true);
 addEventListener('touchend',()=>audio.unlock(),{capture:true,passive:true});
@@ -460,11 +499,11 @@ function event(type,data){
   if(type==='duel'){ui.duel(data);return;}
   if(type==='respawn'){pan=tilt=0;driveView(0,true);return;}
   // Coast rings are collected by the existing renderer, course rings by Race.
-  if(type==='ring'&&run.map==='coast')body.recharge(.25);
+  if(type==='ring'&&!run.online&&run.map==='coast')body.recharge(.25);
   if(['cell','gate','checkpoint','ring','pad','nitro'].includes(type)||type==='item'&&data==='energy')ui.chargeFlash();
   audio.play(type==='cell'?'item':type==='gate'?'checkpoint':type);
   if(type==='land'){
-    if(run.map==='coast'&&data>save.bestJump)store('bestJump',data);
+    if(!run.online&&run.map==='coast'&&data>save.bestJump)store('bestJump',data);
     if(data>8)ui.show('飞跃 '+data.toFixed(1)+' 米！',900);
   }else if(type==='depleted'){
     ui.show('动力中断 · 可转向和刹车，回充至 25% 自动恢复',1600);
@@ -507,32 +546,33 @@ function event(type,data){
     fireworks=0;
   }
 }
-// Holding manual fire powers every sensor, even without a target. Automatic
-// orders only power the mounts with a reachable, affordable shot this tick.
-function autoFireOrders(body){
-  orders.clear();
-  if(!body.powered||body.driverDead||run.rescue)return false;
-  for(const head of body.heads){
-    if(!head.guns.length)continue;
-    const lock=acquire(body,head,body.arena.drivers,Infinity,false,true);
-    if(!lock)continue;
-    for(const gun of head.guns){
-      if(!body.infinite&&body.charge<(PARTS[gun.p.type].cost??0))continue;
-      if(!canEngage(body,gun,lock))continue;
-      // Equally aligned sensors can share a gun. Prefer a rival over scenery,
-      // then use the nearest contact as in manual tracking.
-      const prev=orders.get(gun);
-      if(prev?.car&&!lock.car)continue;
-      if(prev&&!!prev.car===!!lock.car&&prev.distance<=lock.distance)continue;
-      orders.set(gun,lock);
+function netDrive(dt,manual){
+  if(mode==='PAUSED'||run.player.time!=null){
+    control.turn=control.throttle=0;control.drift=control.boost=manual=jump=false;control.pitch=undefined;
+  }
+  if(!run.started){online.hud(run);return}
+  run.countdown=Math.max(0,(run.startAt-performance.now())/1000);
+  if(run.countdown>0&&run.lastFrame===-1){online.hud(run);return}
+  if(jump)actions.spring++;
+  if(manual&&!manualHeld)actions.shot++;
+  manualHeld=manual;jump=false;
+  if(typeof control.float==='boolean')actions.float=control.float;
+  control.float=undefined;control.fire=manual;control.auto=mode==='DRIVE'&&ui.autoFire;
+  netDelta+=dt;
+  if(run.authority||netDelta>=1/30){
+    const msg=command(control,++seq,actions);
+    if(run.authority)receiveInput(run,online.id,msg);
+    else{online.transmit(msg);netDelta=0}
+  }
+  if(run.authority){
+    accumulator=Math.min(accumulator+dt,STEP*8);
+    while(accumulator>=STEP&&!run.finished){ownerStep(run,event);accumulator-=STEP}
+    if(netDelta>=1/20||run.finished){
+      if(run.humans.length>1)online.transmit(snapshot(run));else run.netEvents.length=0;
+      netDelta=0;
     }
-  }
-  if(!orders.size)return false;
-  for(const gun of body.guns){
-    const lock=orders.get(gun);
-    if(lock)orders.set(lock.head,lock);
-  }
-  return orders;
+  }else drawReplica(run,dt,control);
+  online.hud(run);
 }
 function drive(dt){
   const body=run.car;
@@ -549,15 +589,18 @@ function drive(dt){
   else control.pitch=undefined;
   control.boost=held('Space');control.drift=key('ShiftLeft','ShiftRight')>0;
   const manual=key('KeyF','KeyJ')>0;
+  if(run.online)netDrive(dt,manual);
+  else{
   accumulator=Math.min(accumulator+dt,STEP*7);
   while(accumulator>=STEP&&!run.finished){
-    control.fire=manual||ui.autoFire&&autoFireOrders(body);
+    control.fire=manual||ui.autoFire&&autoFireOrders(body,orders,run.rescue);
     control.spring=jump;jump=false;run.tick(control,event);control.float=undefined;accumulator-=STEP;
     if(!run.rescue)world.collect(run,event);
   }
   if(run.map==='coast'){
     if(Math.floor(run.distance)>save.bestDistance)store('bestDistance',Math.floor(run.distance));
     if(run.score>save.bestScore)store('bestScore',run.score);
+  }
   }
   body.sync(car,dt);if(!run.rescue)fx.trail(body,dt);audio.drive(run.rescue?null:body,control.throttle);
   driveView(dt);
@@ -573,6 +616,10 @@ function drive(dt){
 let last=performance.now();
 function frame(now){
   const dt=Math.min(Math.max(0,(now-last)/1000),.05);last=now;
+  if(mode==='PAUSED'&&run?.online){
+    if(!run.finished)netDrive(dt,false);
+    if(run.finished){online.hud(run);run.car.sync(car,0);state('FINISHED');podiumView()}
+  }
   if(mode!=='PAUSED'){
     clock+=dt;
     if(mode==='DRIVE')drive(dt);
@@ -613,4 +660,5 @@ if(trailerMode){
   window.__TRAILER__=direct({renderer,scene,camera,world,fx});
 }else{
   resize();title();requestAnimationFrame(frame);
+  if(new URL(location.href).searchParams.has('room'))online.enter(map);
 }

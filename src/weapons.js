@@ -229,6 +229,33 @@ function aim(c,n,orders){
 
 // Reserve discrete discharges before the drivetrain and continuous emitters
 // share this tick's remaining energy. No passive charging while firing.
+// Holding manual fire powers every sensor, even without a target. Automatic
+// orders only power the mounts with a reachable, affordable shot this tick.
+export function autoFireOrders(body,orders,rescue){
+  orders.clear();
+  if(!body.powered||body.driverDead||rescue)return false;
+  for(const head of body.heads){
+    if(!head.guns.length)continue;
+    const lock=acquire(body,head,body.arena.drivers,Infinity,false,true);
+    if(!lock)continue;
+    for(const gun of head.guns){
+      if(!body.infinite&&body.charge<(PARTS[gun.p.type].cost??0))continue;
+      if(!canEngage(body,gun,lock))continue;
+      // Equally aligned sensors can share a gun. Prefer a rival over scenery,
+      // then use the nearest contact as in manual tracking.
+      const prev=orders.get(gun);
+      if(prev?.car&&!lock.car)continue;
+      if(prev&&!!prev.car===!!lock.car&&prev.distance<=lock.distance)continue;
+      orders.set(gun,lock);
+    }
+  }
+  if(!orders.size)return false;
+  for(const gun of body.guns){
+    const lock=orders.get(gun);
+    if(lock)orders.set(lock.head,lock);
+  }
+  return orders;
+}
 export function prepareWeapons(c,fire,emit){
   const old=c.lock,orders=fire instanceof Map?fire:null;
   c.firing=!!(fire&&c.powered&&(c.guns.length||c.heads.length));

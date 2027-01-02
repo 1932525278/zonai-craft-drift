@@ -470,6 +470,9 @@ function gates(scene){
   }
 }
 
+export const coastRings=[[17],[44,0,7.26],[57,0,8.55],[84],[118,-2],[153,3],[203],[226],
+    [265,0,6],[319,0,7],[354,-2],[395,-17],[448,-17],[473,2],[488],[523,0,14],[540,2,19],
+    [565],[612,-3],[660],[710,2],[738],[790,0,10],[821],[866,2],[912,0,7],[946],[977,25],[1008]];
 function props(scene){
   const rings=[],crates=[];
   const rim=new THREE.Mesh(new THREE.TorusGeometry(1.96,.182,10,40),new THREE.MeshStandardMaterial({
@@ -480,9 +483,7 @@ function props(scene){
   const shine=new THREE.Mesh(new THREE.TorusGeometry(1.96,.33,7,32),
     new THREE.MeshBasicMaterial({color:0xffcc42,transparent:true,opacity:.26,depthWrite:false}));
   rim.add(shine);
-  for(const [s,x=0,y=2.16] of [[17],[44,0,7.26],[57,0,8.55],[84],[118,-2],[153,3],[203],[226],
-    [265,0,6],[319,0,7],[354,-2],[395,-17],[448,-17],[473,2],[488],[523,0,14],[540,2,19],
-    [565],[612,-3],[660],[710,2],[738],[790,0,10],[821],[866,2],[912,0,7],[946],[977,25],[1008]]){
+  for(const [s,x=0,y=2.16] of coastRings){
     const r=rim.clone();r.position.set(roadX(s)+x,sampleWorldHeight(roadX(s)+x,-s).height+y,-s);scene.add(r);
     rings.push(r);
   }
@@ -651,7 +652,10 @@ export function makeWorld(scene){
         return;
       }
       view.update(camera,t);
-      for(const r of objects.rings)r.rotation.y=t*1.34+r.position.z*.012;
+      objects.rings.forEach((r,i)=>{
+        if(run?.online)r.visible=!run.rings.has(i);
+        r.rotation.y=t*1.34+r.position.z*.012;
+      });
       cells.visible=!!run;
       if(!run)return;
       syncCells(run,camera);
@@ -744,7 +748,7 @@ export class RivalsView{
       label.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px) translate(-50%,-100%)';
       label.style.opacity=Math.min(1,(100-d)/44);
       if(item.rank!==bot.rank){
-        item.rank=bot.rank;label.textContent='①②③④⑤⑥⑦⑧'[bot.rank-1]+' '+bot.name;
+        item.rank=bot.rank;label.textContent=(bot.human?'◆ ':'')+('①②③④⑤⑥⑦⑧'[bot.rank-1]||bot.rank||'–')+' '+bot.name;
       }
     }
   }
