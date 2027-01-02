@@ -15,6 +15,11 @@ export const clockText=seconds=>{
   return String(Math.floor(t/600)).padStart(2,'0')+':'+String(Math.floor(t/10)%60).padStart(2,'0')+'.'+t%10;
 };
 const paths={
+  gear:'M10 2h4l.6 2.5 2 .9 2.3-1.2 2.2 3.6-2 1.8v4.8l2 1.8-2.2 3.6-2.3-1.2-2 .9L14 22h-4l-.6-2.5-2-.9-2.3 1.2-2.2-3.6 2-1.8V9.6l-2-1.8 2.2-3.6 2.3 1.2 2-.9Z M12 8.5a3.5 3.5 0 1 0 .01 0Z',
+  dice:'M7 3h10q4 0 4 4v10q0 4-4 4H7q-4 0-4-4V7q0-4 4-4Z M8 8h.15 M12 12h.15 M16 16h.15 M16 8h.15 M8 16h.15',
+  chart:'M4 4v16h16 M9 16v-5 M14 16V6 M19 16V9',
+  close:'M5 5l14 14M5 19 19 5',
+  rotate:'M6 3H3v3 M3 3q6 0 8 3 M21 18v3h-3 M21 21q-6 0-8-3 M13 3l8 8-10 10-8-8Z',
   heading:'M12 21V4M5 11l7-7 7 7',
   helmet:'M3 14v-2a9 9 0 1 1 18 0v4l-5 5H8l-5-5z M6 11h12l-1 4-5 1-5-1z M10 20h4',
   target:'M12 1v6m0 10v6M1 12h6m10 0h6M12 4a8 8 0 1 1 0 16 8 8 0 1 1 0-16M12 11v2',
@@ -86,7 +91,7 @@ function aimStats(s){
 // All projected labels share the same control margins and collision rules.
 function hudRects(extra=''){
   return Array.from(document.querySelectorAll(
-    '#dials,#terrain,#actions,#drive .orient,#power,.valve,.touch-left,.touch-right,#flight,#combat,#radarPrompt,#fuel,.keytip,#utility,#toast.show'+extra
+    '#dials,#terrain,#actions,#drive .orient,#landscapeTip,#power,.valve,.touch-left,.touch-right,#flight,#combat,#radarPrompt,#fuel,.keytip,#toast.show'+extra
   ),el=>{
     const r=el.getBoundingClientRect();
     return el.id==='toast'?{left:r.left,right:r.right,top:r.top-11,bottom:r.bottom+11,width:r.width,height:r.height}:r;
@@ -133,10 +138,10 @@ class RadarHUD{
   clear(){
     for(const {el} of this.pool)el.hidden=true;
     $('radarPrompt').hidden=true;
-    $('fire').classList.remove('radarReady');
+    $('fire').classList.remove('radarReady','rear');
     $('fireLabel').textContent='开火';
   }
-  status(locks,touch){
+  status(locks,touch,auto){
     // Give a pursuing rival priority over a prop, then prefer the nearest
     // blind contact. The warning uses the normal combat readout's slot.
     const usable=locks.filter(k=>k.ready||k.activeFiring);
@@ -146,14 +151,15 @@ class RadarHUD{
     prompt.hidden=!alert;
     if(alert){
       const {directionLabel:dir,isRear,activeFiring}=alert,d=distanceText(alert);
-      const action=isRear?(touch?'点开火！':'按 F 开火反击！'):'可开火！';
+      const action=auto?'自动锁射':isRear?(touch?'点开火！':'按 F 开火反击！'):'可开火！';
       const text=activeFiring?'🔥 '+dir+'火力压制 · '+d:'🎯 '+dir+'锁定 '+d+' · '+action;
       if(prompt.textContent!==text)prompt.textContent=text;
       prompt.classList.toggle('firing',activeFiring);
     }
     const ready=usable.some(k=>k.ready);
     fire.classList.toggle('radarReady',ready);
-    const badge=ready?(alert?.isRear?'后方锁定 · 开火':'开火 · 已锁'):'开火';
+    fire.classList.toggle('rear',ready&&!!alert?.isRear);
+    const badge=ready&&alert?.isRear?'向后开火':'开火';
     if(label.textContent!==badge)label.textContent=badge;
     return !!alert;
   }
@@ -175,7 +181,9 @@ class RadarHUD{
       const text=distanceText(k)+' · '+name;
       if(label.textContent!==text)label.textContent=text;
     }
-    if(!visible.length&&$('radarPrompt').hidden)return;
+    // The portrait hint and transient messages can also obscure a nameplate.
+    if(!visible.length&&$('radarPrompt').hidden&&!$('toast').classList.contains('show')&&
+      $('terrain').hidden&&!$('landscapeTip').getClientRects().length)return;
     const occupied=hudRects(),w=innerWidth,h=innerHeight,small=h<500;
     const labels=visible.map((_,i)=>this.pool[i].label.getBoundingClientRect());
     const tags=Array.from(document.querySelectorAll('.rival:not([hidden])'),el=>[el,el.getBoundingClientRect()]);
@@ -287,7 +295,7 @@ class HitFeedback{
   }
 }
 export class UI{
-  constructor(renderer,act,keys){
+  constructor(renderer,act){
     this.feedback=new HitFeedback();
     this.radar=new RadarHUD();
     document.querySelectorAll('[data-i]').forEach(el=>el.innerHTML=icon(el.dataset.i));
@@ -322,31 +330,54 @@ export class UI{
         row.scrollLeft+=e.deltaY;e.preventDefault();
       }
     },{passive:false});
-    const stats=$('stats');
-    const narrow=matchMedia('(max-width: 760px), (max-height: 560px)');
-    stats.classList.toggle('folded',narrow.matches);
-    narrow.addEventListener('change',e=>stats.classList.toggle('folded',e.matches));
-    stats.addEventListener('click',e=>{if(e.target.closest('strong'))stats.classList.toggle('folded');});
+    this.settingsDialog=$('buildSettingsPopover');
+    this.settingsDialog.addEventListener('click',e=>{
+      if(e.target!==this.settingsDialog)return;
+      const r=this.settingsDialog.getBoundingClientRect();
+      if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)this.toggleSettings(false);
+    });
+    this.settingsDialog.addEventListener('cancel',()=>this.toggleSettings(false));
+    $('stats').addEventListener('click',e=>{if(this.compact&&e.target.closest('strong'))this.showStats(false);});
     document.addEventListener('click',e=>{
       const btn=e.target.closest('button[data-act]');
       if(btn){btn.blur();act(btn.dataset.act,btn.dataset.value);}
     });
-    this.touch=matchMedia('(pointer:coarse)').matches||matchMedia('(hover:none)').matches||innerWidth<650;
-    document.body.classList.toggle('touch',this.touch);
+    this.narrow=matchMedia('(max-width:980px), (max-height:540px)');
+    this.coarse=matchMedia('(pointer:coarse), (hover:none)');
+    this.narrow.addEventListener('change',()=>this.setTouch(this.touchOverride));
+    this.coarse.addEventListener('change',()=>this.setTouch(this.touchOverride));
+    this.autoFire=false;
     this.taps=new Map();
-    for(const btn of document.querySelectorAll('[data-code]')){
+    this.touchKeys=new Set();
+    this.pads=[...document.querySelectorAll('#touch [data-code]')];
+    this.boost=this.pads.find(btn=>btn.dataset.code==='Space');
+    this.valve=document.querySelector('.valve');
+    this.setTouch();
+    // A secondary touch may never generate a click while the first thumb
+    // holds the stick or accelerator. Keep single taps and keyboard clicks native.
+    $('touch').addEventListener('pointerdown',e=>{
+      const btn=e.target.closest('button[data-act]');
+      if(!btn||btn.disabled||e.pointerType!=='touch'||e.isPrimary)return;
+      e.preventDefault();act(btn.dataset.act);
+    });
+    for(const btn of this.pads){
       btn.addEventListener('pointerdown',e=>{
-        e.stopPropagation();
-        const code=btn.dataset.code;
-        btn.setPointerCapture(e.pointerId);this.taps.set(e.pointerId,{code,btn});
-        keys.add(code);btn.classList.add('down');
+        if(e.button!==0)return;
+        e.preventDefault();e.stopPropagation();
+        btn.setPointerCapture(e.pointerId);
+        this.taps.set(e.pointerId,{btn,boost:false});
+        this.syncPads();
+      });
+      if(btn.dataset.code==='KeyW')btn.addEventListener('pointermove',e=>{
+        const tap=this.taps.get(e.pointerId);
+        if(!tap||this.boost.hidden)return;
+        // Pointer capture keeps throttle held even over the gap between pedals.
+        const r=this.boost.getBoundingClientRect();
+        const boost=e.clientX>=r.left-6&&e.clientX<=r.right+6&&e.clientY>=r.top-6&&e.clientY<=r.bottom+4;
+        if(tap.boost!==boost){tap.boost=boost;this.syncPads();}
       });
       const release=e=>{
-        const rec=this.taps.get(e.pointerId);
-        if(!rec)return;
-        this.taps.delete(e.pointerId);
-        if(![...this.taps.values()].some(r=>r.code===rec.code))keys.delete(rec.code);
-        if(![...this.taps.values()].some(r=>r.btn===rec.btn))rec.btn.classList.remove('down');
+        if(this.taps.delete(e.pointerId))this.syncPads();
       };
       btn.addEventListener('lostpointercapture',release);
       btn.addEventListener('pointerup',release);btn.addEventListener('pointercancel',release);
@@ -356,16 +387,17 @@ export class UI{
         const rect=this.stickEl.getBoundingClientRect();
         const cx=rect.left+rect.width/2,cy=rect.top+rect.height/2;
         const maxR=rect.width*.36||46;
-        let dx=e.clientX-cx,dy=e.clientY-cy;
+        let dx=e.clientX-cx,dy=this.canPitch?e.clientY-cy:0;
         const dist=Math.hypot(dx,dy);
         if(dist>maxR){dx=dx*maxR/dist;dy=dy*maxR/dist;}
         const nx=dx/maxR,ny=-dy/maxR;
         const dead=(v,d)=>Math.abs(v)<d?0:Math.sign(v)*(Math.abs(v)-d)/(1-d);
-        this.stick.x=dead(nx,.14);
+        this.stick.x=dead(nx,this.canPitch?.14:.09);
         this.stick.y=dead(ny,.18);
         this.knobEl.style.transform='translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px)';
       };
       this.stickEl.addEventListener('pointerdown',e=>{
+        if(this.stick.id!==null||e.button!==0)return;
         e.preventDefault();e.stopPropagation();
         this.stick.id=e.pointerId;
         this.stickEl.setPointerCapture(e.pointerId);
@@ -386,6 +418,47 @@ export class UI{
       this.stickEl.addEventListener('lostpointercapture',endStick);
     }
   }
+  toggleSettings(open=!this.settingsDialog.open){
+    if(open){
+      if(this.compact)this.showStats(false);
+      this.settingsDialog.showModal();
+    }else this.settingsDialog.close();
+    $('buildSettings').setAttribute('aria-expanded',open);
+  }
+  showStats(show){
+    $('stats').hidden=!show;
+    document.querySelector('[data-act=stats]').setAttribute('aria-expanded',show);
+  }
+  setTouch(override){
+    this.touchOverride=override;
+    this.touch=override??(this.coarse.matches||this.narrow.matches);
+    this.compact=this.touch||this.narrow.matches;
+    document.body.classList.toggle('touch',this.touch);
+    document.body.classList.toggle('compact',this.compact);
+    const btn=document.querySelector('[data-act=touch]');
+    btn.setAttribute('aria-pressed',this.touch);
+    btn.textContent='触屏操控 '+(this.touch?'开':'关');
+    this.showStats(!this.compact);
+    if(!this.touch)this.setAutoFire(false);
+    this.resetControls();
+  }
+  setAutoFire(on){
+    this.autoFire=on;
+    $('autoFire').setAttribute('aria-pressed',on);
+    $('autoStatus').hidden=!on;
+  }
+  syncPads(){
+    // Union all fingers, including a second thumb holding boost independently.
+    this.touchKeys.clear();
+    for(const {btn,boost} of this.taps.values()){
+      this.touchKeys.add(btn.dataset.code);
+      if(boost)this.touchKeys.add('Space');
+    }
+    for(const btn of this.pads)btn.classList.toggle('down',this.touchKeys.has(btn.dataset.code));
+  }
+  resetControls(){
+    this.taps.clear();this.syncPads();this.resetStick();
+  }
   resetStick(){
     this.stick.x=0;this.stick.y=0;this.stick.id=null;
     if(this.stickEl)this.stickEl.classList.remove('active');
@@ -394,20 +467,19 @@ export class UI{
   setTouchMode(mode){
     const m=mode==='pad'?'pad':'stick';
     document.body.dataset.touchMode=m;
-    this.resetStick();
-    const btn=$('touchModeBtn');
-    if(btn)btn.textContent=m==='stick'?'切按键':'切摇杆';
+    this.resetControls();
     for(const b of document.querySelectorAll('.controlMode [data-act=touchMode]'))
       b.setAttribute('aria-pressed',String(b.dataset.value===m));
   }
   gyro(gyro){
+    document.querySelector('#drive .orient').hidden=!gyro.enabled;
+    for(const b of document.querySelectorAll('[data-act=calibrate],[data-act=sensitivity]'))b.hidden=!gyro.enabled;
     for(const b of document.querySelectorAll('[data-act=gyro]')){
       b.textContent='陀螺仪 '+(gyro.enabled?'开':'关');
       b.setAttribute('aria-pressed',gyro.enabled);
     }
     for(const b of document.querySelectorAll('[data-act=sensitivity]')){
-      b.textContent=sensitivities[gyro.level];
-      b.setAttribute('aria-label','灵敏度 '+b.textContent);
+      b.textContent='灵敏度 '+sensitivities[gyro.level];
     }
   }
   settings(map,fragile,save,run){
@@ -420,7 +492,7 @@ export class UI{
       document.querySelector('[data-act=quick]').innerHTML=icon('flag')+(valley?'怪兽车越野出发':climbing?'摩托直接出发':'越野车直接出发');
     }
     for(const b of document.querySelectorAll('[data-act=quality]')){
-      b.textContent='画质 · '+(save.quality?'高画质':'流畅');b.setAttribute('aria-pressed',save.quality);
+      b.textContent=save.quality?'高画质':'流畅画质';b.setAttribute('aria-pressed',save.quality);
     }
     document.body.dataset.map=map;
     for(const b of document.querySelectorAll('[data-act=suspension]'))
@@ -431,14 +503,20 @@ export class UI{
       b.innerHTML=icon(fragile?'crack':'shield')+(fragile?'真实易损':'坚固无损');
       b.title=fragile?'零件耐久耗尽后会飞脱，点击切换为坚固无损':'点击开启独立零件车损';
     }
-    const label=valley?'越野陪跑':climbing?'人机陪跑':'人机对手';
-    const count=ai?rivalCount(map)+' 台':'关闭';
+    const count=ai?rivalCount(map):0;
     for(const b of document.querySelectorAll('[data-act=ai]')){
       b.setAttribute('aria-pressed',String(ai));
-      b.textContent=label+' · '+count;
-      b.dataset.short='人机 '+count;
+      b.textContent=ai?'人机 '+count+' 台':'人机 关';
     }
     const level=AI_DIFFICULTIES[save.difficulty];
+    const name=document.querySelector('#title [data-value="'+map+'"]').lastChild.textContent;
+    const shortName={parkour:'云端',trials:'攀登',coast:'海崖',highland:'溪谷'}[map];
+    $('mapSummary').textContent=name;
+    $('mapSummary').dataset.short=shortName;
+    $('raceSummary').textContent=ai?count+'人机':'单人';
+    $('levelSummary').hidden=!ai;
+    $('levelSummary').textContent=level.name;
+    $('buildSettings').ariaLabel='赛场设置 · '+name+' · '+(ai?count+'人机 · '+level.name:'单人');
     for(const b of document.querySelectorAll('[data-act=difficulty]')){
       b.disabled=!ai;b.dataset.level=save.difficulty;
       b.textContent='难度 · '+level.name;
@@ -449,22 +527,26 @@ export class UI{
     $('best').textContent=park?(time?clockText(time):'待挑战'):Math.floor(save.bestDistance)+' 米';
     const resume=document.querySelector('[data-act=continue]');
     resume.hidden=!run||run.map!==map||run.finished;
-    resume.textContent=park?'继续当前关卡 · '+(run?.checkpoint||0)+'/'+run?.total:'继续海崖试驾';
+    if(!resume.hidden)resume.title=park?'继续当前关卡 · '+run.checkpoint+'/'+run.total:'继续海崖试驾';
     document.querySelector('[data-act=go]').classList.toggle('primary',resume.hidden);
     document.body.classList.toggle('continuing',!resume.hidden);
   }
   state(mode,save,run){
     this.feedback.clear();this.radar.clear();
+    if(this.settingsDialog.open)this.toggleSettings(false);
+    if(mode==='BUILD')this.showStats(!this.compact);
+    if(!run||run.finished)this.setAutoFire(false);
     clearTimeout(this.timer);this.toastPriority=0;$('toast').classList.remove('show');
+    const messages=mode==='DRIVE'?$('notices'):mode==='PAUSED'?$('results').parentElement:$('game');
+    messages.append($('toast'));
     for(const name of ['title','build','drive','pause']) $(name).hidden=true;
     const end=mode==='FINISHED';
     document.querySelector('[data-act=resume]').hidden=end;
     $(mode==='PAUSED'||end?'pause':mode.toLowerCase()).hidden=false;
     document.body.dataset.state=mode;
-    this.taps.clear();this.resetStick();document.querySelectorAll('.down').forEach(o=>o.classList.remove('down'));
-    $('toast').classList.remove('show');
+    this.resetControls();
     if(mode==='PAUSED'||end){
-      $('headline').textContent=end?(run.record?'云端通关 · 刷新纪录！':'云端挑战完成！'):'试驾暂停';
+      $('headline').textContent=end?(run.record?'云端通关 · 刷新纪录！':'云端挑战完成！'):'暂停 / 设置';
       if(run.practice)$('headline').textContent=end?'分段练习完成':'练习暂停';
       $('segment').value=Math.min(run.total-1,run.checkpoint);
       if(run.trials&&end&&!run.practice)$('headline').textContent=run.record?'云巅神殿 · 新纪录！':'登顶云巅神殿！';
@@ -482,7 +564,9 @@ export class UI{
         ['总用时',clockText(run.time),save.bestTime?'最快 '+clockText(save.bestTime):'首次挑战'],
         ['失误次数',run.faults,'含手动重生'],['总得分',run.score,'最佳 '+save.parkScore]
       ]:[['行驶距离',Math.floor(run.distance)+' 米','最佳 '+Math.floor(save.bestDistance)+' 米'],
-        ['最远飞跃',run.jump.toFixed(1)+' 米','最佳 '+save.bestJump.toFixed(1)+' 米'],['本次得分',run.score,'最佳 '+save.bestScore]];
+        ['最远飞跃',run.jump.toFixed(1)+' 米','最佳 '+save.bestJump.toFixed(1)+' 米'],['本次得分',run.score,'最佳 '+save.bestScore],
+        ['总用时',clockText(run.time),'失误 '+run.faults]];
+      if(run.map!=='coast')rows.push(['里程',(run.player.s/1000).toFixed(2)+' km','全程 '+(run.length/1000).toFixed(1)+' km']);
       $('leaderboard').innerHTML='<strong>'+icon('cup')+(end?'冲线排名':'实时排名')+'</strong>'+run.standings.map(d=>{
         const value=d.time!=null?clockText(d.time):Math.max(0,d.s/1000).toFixed(2)+' km';
         return '<div class="'+(d===run.player?'me':'')+'"><b>'+d.rank+'</b><span>'+d.name+
@@ -492,13 +576,17 @@ export class UI{
     }
   }
   sound(muted){
-    const btn=document.querySelector('[data-act="mute"]');
-    btn.innerHTML=icon(muted?'mute':'volume');btn.title=muted?'开启声音':'静音';btn.ariaLabel=btn.title;
+    for(const btn of document.querySelectorAll('[data-act=mute]')){
+      btn.innerHTML=icon(muted?'mute':'volume')+(btn.closest('#utility')?'':'声音 '+(muted?'关':'开'));
+      btn.title=muted?'开启声音':'静音';btn.ariaLabel=btn.title;
+      btn.setAttribute('aria-pressed',!muted);
+    }
   }
   fullscreen(on){
     for(const btn of document.querySelectorAll('[data-act="fullscreen"]')){
       const isTitle=btn.classList.contains('titleFs');
-      btn.innerHTML=icon(on?'compress':'expand')+(isTitle?(on?'退出全屏':'全屏游玩'):'');
+      btn.innerHTML=icon(on?'compress':'expand')+(on?'退出全屏':isTitle?'全屏游玩':'全屏');
+      btn.setAttribute('aria-pressed',on);
       btn.title=on?'退出全屏':'全屏显示';btn.ariaLabel=btn.title;
     }
   }
@@ -575,9 +663,11 @@ export class UI{
       $('stats').insertAdjacentHTML('beforeend','<div class="centers"><b>质心</b><b>气动中心</b></div><small class="diagnosis">'+m.aeroAdvice+'</small>');
     }
     const aiming=isAimed(b),button=$('pitch').parentElement;
+    button.hidden=!b.canPitch;
+    $('tools').classList.toggle('deleting',b.tool==='delete');
     $('pitch').textContent=aiming?AIM_PITCH[b.aimPitch]:PITCH[b.pitch];
-    button.title=aiming?'切换瞄准俯仰角 · '+facingText(b.placement()):
-      b.type==='thruster'?'切换喷射朝向':'切换到推进器并调整喷射朝向';
+    button.ariaLabel='俯仰 · '+$('pitch').textContent;
+    button.title=aiming?'切换瞄准俯仰角 · '+facingText(b.placement()):'切换喷射朝向';
     const symbol=button.querySelector('i'),key=aiming?'target':'jet';
     if(symbol.dataset.i!==key){symbol.dataset.i=key;symbol.innerHTML=icon(key);}
     $('undo').disabled=!b.history.length;
@@ -606,9 +696,9 @@ export class UI{
       this.moto=body.moto;
       this.flying=flying;
       document.querySelector('.keytip').textContent=flying?
-        'S / ↓ 抬头　·　↑ 压头增速　·　A / D 滚转　·　松开 W 滑翔':
-        body.moto?'W 油门　·　S 制动　·　A / D 压弯　·　↓ 翘头　·　↑ 前压　·　E 弹射　·　R 重生':
-        'WASD 驾驶　·　空格喷射　·　E 弹射　·　Shift 漂移　·　R 回检查点　·　B 原地改车';
+        'S / ↓ 抬头　·　↑ 压头　·　A / D 滚转　·　松开 W 滑翔':
+        body.moto?'W / S 油门与制动　·　A / D 压弯　·　↓ 翘头　·　↑ 前压':
+        'WASD 驾驶　·　空格 喷射　·　Shift 漂移　·　F 开火　·　Esc 暂停';
     }
     $('travel').hidden=!body.wheels;
     this.corners.fill(0);
@@ -626,21 +716,49 @@ export class UI{
       bar.classList.toggle('bottom',value>.78);
     });
   }
+  equipment(body){
+    const armed=!!body.guns.length&&!body.driverDead;
+    if(this.autoFire&&(!body.heads.length||!body.guns.length))this.setAutoFire(false);
+    const canPitch=!!(body.moto||body.wings||body.lift);
+    const pitchKeys=canPitch||body.air>.12;
+    const valveText=(this.compact?'':'G ')+(body.float?'收气球':'放气球');
+    if(body.lift&&this.valve.textContent!==valveText)this.valve.textContent=valveText;
+    // linkMounts replaces the guns array on assembly, damage and repair.
+    if(this.mounts===body.guns&&this.armed===armed&&this.pitchKeys===pitchKeys)return;
+    this.mounts=body.guns;this.armed=armed;this.pitchKeys=pitchKeys;
+    $('fire').hidden=$('autoFire').hidden=!armed;
+    this.boost.hidden=!body.thrust;
+    $('launchSpring').hidden=!body.springs;
+    this.valve.hidden=!body.lift;
+    if(this.canPitch!==canPitch){
+      this.canPitch=canPitch;
+      this.stickEl.classList.toggle('steering',!canPitch);
+      this.stickEl.ariaLabel=canPitch?'方向与俯仰虚拟摇杆':'转向摇杆';
+      if(!canPitch)this.stick.y=0;
+    }
+    $('dpad').classList.toggle('steering',!pitchKeys);
+    for(const [id,tap] of this.taps){
+      if(tap.btn.hidden||(!pitchKeys&&tap.btn.dataset.code.startsWith('Pitch'))){
+        this.taps.delete(id);this.syncPads();
+      }else if(tap.boost&&this.boost.hidden){
+        tap.boost=false;this.syncPads();
+      }
+    }
+  }
   drive(body,run,save){
     this.instruments(body);
+    this.equipment(body);
     const combat=$('combat'),frozen=body.frostTime>0,lock=body.lock;
-    const touch=document.body.classList.contains('touch');
-    const warning=this.radar.status(run.rescue?[]:body.radarLocks,touch);
-    $('fire').hidden=!body.weapons||body.driverDead;
-    combat.hidden=body.driverDead||(!body.weapons||warning)&&!frozen;
+    const warning=this.radar.status(run.rescue?[]:body.radarLocks,this.compact,this.autoFire);
+    combat.hidden=body.driverDead||warning||(!body.weapons&&!frozen);
     if(!combat.hidden){
       combat.dataset.status=frozen?'ice':body.depleted?'empty':lock?'lock':body.firing?'active':'ready';
       combat.textContent=frozen?'❄ 车身结霜打滑 · '+body.frostTime.toFixed(1)+' s':
         body.depleted?'武装断电 · 回充中':lock?'🎯 '+facingText(lock.head.p)+' · 锁定 '+Math.round(lock.distance)+' m':
         body.firing?(body.heads.length?'火控索敌中 · 待命':'无火控 · 固定直射'):
-        '🔫 武装就绪 · '+(touch?'按住开火':'F 开火');
+        this.autoFire?'自动锁射 · 待命':'武装就绪 · '+(this.compact?'按住开火':'F 开火');
     }
-    $('rank').textContent='第 '+run.player.rank+' / '+run.standings.length+' 名';
+    $('rank').textContent=run.player.rank+'/'+run.standings.length;
     $('mileage').textContent=(run.player.s/1000).toFixed(2)+' / '+(run.length/1000).toFixed(1)+' km';
     $('raceLine').firstElementChild.style.transform='scaleX('+Math.min(1,run.player.s/run.length)+')';
     const effects=Object.entries(body.powers).filter(([,t])=>t>run.arena.time)
@@ -657,12 +775,12 @@ export class UI{
       const route=run.highland?highland:trials;
       const height=run.highland?highland.heightAt(body.s,highland.locate(body.pos.x,body.pos.z,body.s).x):body.pos.y;
       $('mileage').textContent='海拔 '+Math.round(height)+' m / '+route.peak+' m';
-      $('cp').textContent='CP '+run.checkpoint+' / '+run.total;
+      $('cp').textContent='CP '+run.checkpoint+'/'+run.total;
       $('stageName').textContent=route.STAGES[run.checkpoint];
       $('timer').textContent=clockText(run.time);$('faults').textContent=run.faults;
     }
     if(run.park){
-      $('cp').textContent='CP '+run.checkpoint+' / '+TOTAL;
+      $('cp').textContent='CP '+run.checkpoint+'/'+TOTAL;
       const next=ROWS.find(r=>r.s>body.s&&r.s-body.s<100&&r.s>60&&
         (r.kind!=='pin'||run.arena.pins.some(o=>o.h===r.parts[0]&&!o.until)));
       let hint;
@@ -681,10 +799,9 @@ export class UI{
     $('ready').textContent='E 弹射 '+ready;
     $('ready').classList.toggle('lit',ready==='就绪');
     $('launchSpring').disabled=!body.springs||body.cooldown>0;
-    const valve=document.querySelector('.valve');
-    valve.hidden=!body.lift;valve.textContent=body.float?'G 收气球':'G 放气球';
+    $('launchSpring').textContent=body.cooldown>0?ready:'弹射';
     $('speed').textContent=Math.round(body.speed*3.6);$('distance').textContent=Math.floor(run.distance)+' 米';
-    $('personal').textContent=' / '+Math.floor(save.bestDistance)+' 米';
+    $('personal').textContent=Math.floor(save.bestDistance)+' 米';
     $('jump').textContent=run.jump.toFixed(1)+' 米';$('score').textContent=run.score;
     const {energy,integrity,worstPart:part}=body;
     const low=energy<=.25,critical=part?.percent<=45||integrity<.6;

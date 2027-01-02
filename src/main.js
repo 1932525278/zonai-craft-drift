@@ -9,7 +9,7 @@ import {labels} from './interactions.js';
 import {makeWorld,RivalsView} from './world.js';
 import {SUSPENSION} from './suspension.js';
 import {STEP} from './physics.js';
-import {scanRadar} from './weapons.js';
+import {acquire,canEngage,scanRadar} from './weapons.js';
 import {Race} from './race.js';
 import {AI_DIFFICULTIES} from './ai.js';
 import {Particles} from './particles.js';
@@ -39,7 +39,7 @@ renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(47,innerWidth/innerHeight,.12,1650);
 const reflection=environment(renderer,scene);
 const rivals=new RivalsView(scene),world=makeWorld(scene),fx=new Particles(scene),audio=new Sound(save.muted);
-const keys=new Set(),ui=new UI(renderer,action,keys);
+const keys=new Set(),ui=new UI(renderer,action);
 const gyro=new Gyro(s=>ui.show(s,2400),enabled=>{
   store('gyro',enabled);ui.gyro(gyro);
 });
@@ -74,11 +74,14 @@ function hitPunch(pos,strength){
   }
 }
 const control={throttle:0,turn:0,drift:false,boost:false,spring:false,fire:false};
+const orders=new Map();
 function titleView(){
   const wide=map==='highland'||map!=='trials'&&save.savedBlueprint.some(p=>p.type==='monster_wheel');
-  const distance=Math.max(map==='trials'?8.68:map==='highland'?12.1:wide?11.7:9.2,(map==='highland'?10.9:wide?9.5:7.8)/camera.aspect);
-  camera.position.set(-distance*Math.sin(1.06),1.28+distance*.15,distance*Math.cos(1.06));
-  camera.fov=45;camera.updateProjectionMatrix();camera.lookAt(0,wide?1.14:1.25,0);
+  const short=camera.aspect>1&&innerHeight<=540;
+  const distance=Math.max(map==='trials'?8.68:map==='highland'?12.1:wide?11.7:9.2,(map==='highland'?10.9:wide?9.5:7.8)/camera.aspect)*(short?1.31:1.12);
+  const focus=(wide?1.14:1.25)-(short?.67:camera.aspect<.85?.85:.08);
+  camera.position.set(-distance*Math.sin(1.06),focus+distance*.15,distance*Math.cos(1.06));
+  camera.fov=45;camera.updateProjectionMatrix();camera.lookAt(0,focus,0);
 }
 function driveView(dt,snap=false){
   const body=run.car,{pos,speed,up,forward}=body;
@@ -108,7 +111,10 @@ function driveView(dt,snap=false){
   const extra=Math.max(0,body.maxRadius-.6);
   const dist=(9.1+extra*4+Math.min(speed,70)*.024)*pull*Math.max(1,.85/camera.aspect)
     *(run.highland&&camera.aspect>=.95?1.32:1);
-  const rise=(run.highland?3.85:4.28)+steep*1.8+tilt+Math.max(0,dist-10)*.43;
+  // A portrait camera backs up beyond the starting arch. Raise it gradually
+  // as the car leaves the grid so the sign stays above the sight line.
+  const pullHeight=run.park&&camera.aspect<.85?Math.min(dist-10,body.s):dist-10;
+  const rise=(run.highland?3.85:4.28)+steep*1.8+tilt+Math.max(0,pullHeight)*.43;
   eye.set(body.moto?.84:0,rise,dist).applyQuaternion(view);
   // Retract the boom if a real road face would hide the driver.
   const len=eye.length(),ray=new RAPIER.Ray(pos,eye.clone().normalize());
@@ -166,6 +172,7 @@ function resize(){
 }
 addEventListener('resize',resize);
 function state(next){
+  orders.clear();control.fire=false;
   mode=next;keys.clear();jump=false;control.float=undefined;drag=null;accumulator=0;audio.drive(null);
   audio.scene(mode,map);
   ui.settings(map,fragile,save,run);ui.state(mode,save,run);
@@ -193,6 +200,7 @@ function launch(plan,continuing=false,start=0,practice=false){
   if(continuing&&run&&run.map===map&&!run.finished){
     run.rebuild(plan);
   }else{
+    ui.setAutoFire(false);
     run?.free();run=new Race(plan,map,fragile,save.suspension,map==='highland'?save.highlandAI:map==='trials'?save.trialAI:save.opponents,undefined,start,save.difficulty);
     if(practice&&run.highland)run.practice=true;
     world.reset();
@@ -241,6 +249,22 @@ function action(act,value){
   if(act==='close'){help.hidden=true;return;}
   if(act==='closeFs'){fsTip.hidden=true;return;}
   if(!help.hidden||!fsTip.hidden)return;
+  if(act==='dismissTip'){document.getElementById('landscapeTip').hidden=true;return;}
+  if(act==='buildSettings'&&mode==='BUILD'){
+    builder.hide();ui.toggleSettings();return;
+  }
+  if(act==='stats'&&mode==='BUILD'){
+    ui.showStats(document.getElementById('stats').hidden);return;
+  }
+  if(act==='autoFire'&&mode==='DRIVE'&&ui.touch){
+    if(!run.car.guns.length)return;
+    if(!run.car.heads.length){
+      ui.setAutoFire(false);
+      ui.show('需安装火控才能自动锁射，请长按开火手动射击',2500,2);
+      return;
+    }
+    ui.setAutoFire(!ui.autoFire);audio.play('ui');return;
+  }
   if(act==='gyro'){gyro.toggle();return;}
   if(act==='calibrate'){gyro.calibrate();return;}
   if(act==='sensitivity'){
@@ -253,7 +277,10 @@ function action(act,value){
   if(act==='fullscreen'){audio.play('ui');toggleFullscreen();return;}
   audio.play('ui');
   if(act==='category'&&mode==='BUILD'){ui.filter(value);return;}
-  if(act==='help'){help.hidden=false;builder.hide();return;}
+  if(act==='help'){
+    if(ui.settingsDialog.open)ui.toggleSettings(false);
+    help.hidden=false;builder.hide();return;
+  }
   if(act==='mute'){store('muted',!save.muted);audio.mute(save.muted);ui.sound(save.muted);return;}
   if(act==='suspension'&&Object.hasOwn(SUSPENSION,value)){
     store('suspension',value);
@@ -300,12 +327,11 @@ function action(act,value){
     control.float=undefined;run.reset(true);tilt=pan=0;fx.clear();ui.feedback.clear();driveView(0,true);ui.show('已修复 · 返回检查点',970);
   }else if(act==='float'&&run?.car.lift){
     control.float=!(control.float??run.car.float);
-    ui.show(control.float?(run.car.depleted?'恢复供电后自动充气':'气球充气 · 空格推进'):'气球收起 · 准备着陆',980);
-  }else if(act==='touch')document.body.classList.toggle('touch');
+    ui.show(control.float?(run.car.depleted?'恢复供电后自动充气':'气球充气'):'气球收起 · 准备着陆',980);
+  }else if(act==='touch')ui.setTouch(!ui.touch);
   else if(act==='touchMode'){
-    const next=value==='stick'||value==='pad'?value:(save.touchMode==='stick'?'pad':'stick');
-    store('touchMode',next);ui.setTouchMode(next);
-    ui.show(next==='stick'?'已切换：左手虚拟摇杆（上下控俯仰）':'已切换：独立十字俯仰按键',1250);
+    if(!ui.touch)ui.setTouch(true);
+    store('touchMode',value);ui.setTouchMode(value);
   }
   else if(mode==='BUILD')builder.action(act,value);
 }
@@ -316,6 +342,7 @@ addEventListener('keydown',e=>{
   audio.unlock();
   if(!help.hidden){if(e.code==='Escape')action('close');return;}
   if(!fsTip.hidden){if(e.code==='Escape')action('closeFs');return;}
+  if(ui.settingsDialog.open)return; // Native Escape and focus stay inside the dialog.
   if(e.target instanceof HTMLButtonElement&&(e.code==='Space'||e.code==='Enter'))return;
   if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();
   if(e.repeat)return;
@@ -327,6 +354,8 @@ addEventListener('keydown',e=>{
     if(e.code==='KeyB')action('build');
     if(e.code==='KeyT')action('restart');
   }else if(mode==='BUILD'){
+    if(e.code==='KeyF'&&!builder.canPitch)return;
+    if(e.code==='Escape'&&ui.compact&&!document.getElementById('stats').hidden){ui.showStats(false);return;}
     if(e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();action('undo');}
     else if(e.code==='Enter')action(run?.map===map?'continue':'go');
     else if(buildActions[e.code])action(buildActions[e.code]);
@@ -425,7 +454,7 @@ function event(type,data){
   }
   if(type==='battery_break'){
     fx.batteryBreak(data.pos);
-    ui.show('电池飞脱！容量降至 '+data.maxEnergy+' Wh · 按 R 修复',1650);
+    ui.show('电池飞脱！容量降至 '+data.maxEnergy+' Wh · '+(ui.compact?'重生':'按 R')+'修复',1650);
     return;
   }
   if(type==='duel'){ui.duel(data);return;}
@@ -463,7 +492,7 @@ function event(type,data){
   else if(type==='break'){
     body.nextWarning=run.time+1.3;
     if(data.part!=='battery'){
-      fx.burst('break',data.pos,63);ui.show(PARTS[data.part].name+' 飞脱！按 R 修复',1300);
+      fx.burst('break',data.pos,63);ui.show(PARTS[data.part].name+' 飞脱！'+(ui.compact?'重生':'按 R')+'修复',1300);
     }
   }else if(type==='checkpoint'){
     fx.burst('arc',body.pos,55);ui.show('检查点 '+data+'/'+run.total+' · 电量已满',1200);
@@ -478,22 +507,51 @@ function event(type,data){
     fireworks=0;
   }
 }
+// Holding manual fire powers every sensor, even without a target. Automatic
+// orders only power the mounts with a reachable, affordable shot this tick.
+function autoFireOrders(body){
+  orders.clear();
+  if(!body.powered||body.driverDead||run.rescue)return false;
+  for(const head of body.heads){
+    if(!head.guns.length)continue;
+    const lock=acquire(body,head,body.arena.drivers,Infinity,false,true);
+    if(!lock)continue;
+    for(const gun of head.guns){
+      if(!body.infinite&&body.charge<(PARTS[gun.p.type].cost??0))continue;
+      if(!canEngage(body,gun,lock))continue;
+      // Equally aligned sensors can share a gun. Prefer a rival over scenery,
+      // then use the nearest contact as in manual tracking.
+      const prev=orders.get(gun);
+      if(prev?.car&&!lock.car)continue;
+      if(prev&&!!prev.car===!!lock.car&&prev.distance<=lock.distance)continue;
+      orders.set(gun,lock);
+    }
+  }
+  if(!orders.size)return false;
+  for(const gun of body.guns){
+    const lock=orders.get(gun);
+    if(lock)orders.set(lock.head,lock);
+  }
+  return orders;
+}
 function drive(dt){
   const body=run.car;
-  const key=(a,b)=>Number(keys.has(a)||keys.has(b));
+  const held=code=>keys.has(code)||ui.touchKeys.has(code);
+  const key=(a,b)=>Number(held(a)||held(b));
   gyro.update(dt);
   control.throttle=body.moto?key('KeyW')-key('KeyS'):key('KeyW','ArrowUp')-key('KeyS','ArrowDown');
   const keyTurn=key('KeyD','ArrowRight')-key('KeyA','ArrowLeft');
   control.turn=THREE.MathUtils.clamp(keyTurn+ui.stick.x+gyro.turn,-1,1);
-  const explicitPitch=Number(keys.has('PitchUp'))-Number(keys.has('PitchDown'))+ui.stick.y+gyro.pitch+(body.moto?key('ArrowDown')-key('ArrowUp'):0);
+  const explicitPitch=key('PitchUp')-key('PitchDown')+ui.stick.y+gyro.pitch+(body.moto?key('ArrowDown')-key('ArrowUp'):0);
   if(Math.abs(explicitPitch)>.01)control.pitch=THREE.MathUtils.clamp(explicitPitch,-1,1);
   else if(!body.moto&&keys.has('ArrowUp'))control.pitch=-1;
   else if(!body.moto&&keys.has('ArrowDown'))control.pitch=1;
   else control.pitch=undefined;
-  control.boost=keys.has('Space');control.drift=key('ShiftLeft','ShiftRight')>0;
-  control.fire=key('KeyF','KeyJ')>0;
+  control.boost=held('Space');control.drift=key('ShiftLeft','ShiftRight')>0;
+  const manual=key('KeyF','KeyJ')>0;
   accumulator=Math.min(accumulator+dt,STEP*7);
   while(accumulator>=STEP&&!run.finished){
+    control.fire=manual||ui.autoFire&&autoFireOrders(body);
     control.spring=jump;jump=false;run.tick(control,event);control.float=undefined;accumulator-=STEP;
     if(!run.rescue)world.collect(run,event);
   }
@@ -504,7 +562,7 @@ function drive(dt){
   body.sync(car,dt);if(!run.rescue)fx.trail(body,dt);audio.drive(run.rescue?null:body,control.throttle);
   driveView(dt);
   const locks=scanRadar(body,camera);
-  audio.radar(locks,control.fire);
+  audio.radar(locks,body.firing);
   ui.drive(body,run,save);
   rivals.update(run,camera,fx,dt);fx.combat(run,camera,dt);
   if(locks.length)fx.diamond.visible=false;

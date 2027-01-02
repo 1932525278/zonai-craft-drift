@@ -108,6 +108,7 @@ export class Builder{
     this.dot=marker(0xffc329);this.col=marker(0x37fbff);
   }
   enter(plan=this.plan){
+    this.tool='place';
     const different=JSON.stringify(this.plan)!==JSON.stringify(plan);
     if(different){
       this.history.push(this.plan);
@@ -150,6 +151,9 @@ export class Builder{
     this.arrow.position.copy(dir).multiplyScalar(Math.abs(dir.z)>0.5?3.25:2.4);this.arrow.position.y=.07;
     this.hide();this.change(this,changed);this.cameraView();
   }
+  get canPitch(){
+    return this.tool==='place'&&(this.type==='thruster'||isAimed(this));
+  }
   placement(type=this.type){
     const pitch=type==='thruster'?this.pitch:isAimed({type})?this.aimPitch:0;
     return part(type,0,0,0,this.rot,pitch);
@@ -191,7 +195,7 @@ export class Builder{
         // the lower arc. A real grid hover always uses the actual socket.
         const aimed=isAimed(placement);
         compactFan=aimed&&!this.target&&
-          (PARTS[key].angle!==30||placement.pitch!==0||Math.cos(this.angle-yaw(placement))<=0);
+          (this.camera?.aspect<.85||PARTS[key].angle!==30||placement.pitch!==0||Math.cos(this.angle-yaw(placement))<=0);
         const angle=this.angle+(compactFan?.8:aimed?.47:0),distance=compactFan?2:aimed?2.85:1.7;
         const anchor=this.target??{x:Math.round(distance*Math.sin(angle)),y:1,z:Math.round(distance*Math.cos(angle))};
         p={...placement,x:anchor.x,y:anchor.y,z:anchor.z};
@@ -243,8 +247,9 @@ export class Builder{
     const ratio=this.camera.aspect;
     const compact=ratio>1&&innerHeight<560;
     const large=this.car.position.y>1.2;
-    const radius=(compact?(large?16.8:14):clamp((large?12.8:10.7)/Math.min(1,ratio*1.28),9,30))*this.zoom;
-    const y=this.car.position.y+(compact?.2:ratio<.85?.46:-.35);
+    const radius=(compact?(large?16.8:14):clamp((large?13.4:11.6)/Math.min(1,ratio*1.28),9,30))*this.zoom;
+    // Centre the build above the parts tray, including on short phones.
+    const y=this.car.position.y+(compact?-.85:ratio<.85?-1.1:-.55);
     const dist=radius*Math.cos(this.tilt);
     this.camera.position.set(dist*Math.sin(this.angle),y+radius*Math.sin(this.tilt),dist*Math.cos(this.angle));
     this.camera.fov=47;this.camera.updateProjectionMatrix();this.camera.lookAt(0,y,0);

@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="左纳乌怪车">
   <link rel="manifest" href="./manifest.webmanifest">
-  <title>左纳乌怪车工坊 V12.2 八车竞速版</title>
+  <title>左纳乌怪车工坊 V13.0 八车竞速版</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Ccircle cx='25' cy='25' r='25' fill='%23027064'/%3E%3Cpath d='M25 4 42 25 25 46 8 25Z' fill='%23ffcb45'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -44,7 +44,7 @@
           <use href="#star" x="49" y="74"/><use href="#star" x="817" y="152"/>
           <path fill="#ffdc64" stroke="#095444" stroke-width="4" d="M155 201 430 193 705 201 430 214Z"/>
           <path fill="#075749" stroke="#ffdc64" stroke-width="3" d="M244 188H616L603 204 608 223H252L257 204Z"/>
-          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="24" letter-spacing="2" font-weight="900">V12.2 八车竞速版</text>
+          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="24" letter-spacing="2" font-weight="900">V13.0 八车竞速版</text>
         </svg>
       </h1>
       <div class="launch"><div class="maps glass" aria-label="地图">
@@ -58,9 +58,9 @@
         <button class="hero" data-act="quick"><i data-i="flag"></i>越野车直接出发</button>
       </div>
       <div class="titleOptions">
-        <button class="durability glass" data-act="durability" aria-pressed="true"></button>
         <button data-act="ai" class="opponents"></button>
         <button data-act="difficulty" class="difficulty glass"></button>
+        <button class="durability glass" data-act="durability" aria-pressed="true"></button>
         <button class="titleFs glass" data-act="fullscreen"><i data-i="expand"></i>全屏游玩</button>
       </div>
       </div>
@@ -68,26 +68,46 @@
     <section id="build" hidden>
       <header>
         <button data-act="home" class="circle" title="回到标题页"><i data-i="home"></i></button>
-        
-        <button data-act="random" class="random">🎲 随机造车</button>
-        <div id="presets"></div>
+        <button data-act="random" class="random" title="随机造车"><i data-i="dice"></i><span>随机</span></button>
+        <div id="presets" class="glass" role="group" aria-label="预设车"></div>
+        <button id="buildSettings" class="glass" data-act="buildSettings" aria-haspopup="dialog" aria-controls="buildSettingsPopover" aria-expanded="false" title="赛场设置">
+          <i data-i="gear"></i><span id="mapSummary"></span><span id="raceSummary"></span><span id="levelSummary"></span>
+        </button>
         <div class="edits">
           <button data-act="undo" id="undo" title="撤销上一步"><i data-i="undo"></i><span>撤销</span></button>
           <button data-act="clear" title="清空并保留核心座椅"><i data-i="trash"></i><span>清空</span></button>
         </div>
-        <button data-act="go" class="primary"><i data-i="rocket"></i><span id="launchText">从起点发车</span></button>
-        <button data-act="continue" class="primary" hidden>继续当前关卡</button>
+        <button data-act="stats" aria-controls="stats" aria-expanded="false" title="车辆体检"><i data-i="chart"></i><span>体检</span></button>
+        <button data-act="go" class="primary" title="从起点发车"><i data-i="rocket"></i><span id="launchText">发车</span></button>
+        <button data-act="continue" class="primary" hidden><i data-i="rocket"></i>继续</button>
       </header>
-      <div class="setting"><div class="maps glass" aria-label="地图">
+      <dialog id="buildSettingsPopover" class="glass" aria-labelledby="settingsHeading">
+        <div class="panelHeading"><h2 id="settingsHeading"><i data-i="gear"></i>赛场设置</h2>
+          <button data-act="buildSettings" aria-label="收起赛场设置" autofocus><i data-i="close"></i></button>
+        </div>
+        <h3>赛道地图</h3>
+        <div class="maps" role="group" aria-label="赛道地图">
           <button data-act="map" data-value="parkour"><i data-i="cloud"></i>云端秋名山</button>
           <button data-act="map" data-value="trials"><i data-i="summit"></i>摩托窄路攀登</button>
           <button data-act="map" data-value="coast"><i data-i="island"></i>阳光海崖沙盒</button>
           <button data-act="map" data-value="highland"><i aria-hidden="true">🏞️</i>青山溪谷越野</button>
-        </div><button data-act="quality">画质 · 高画质</button><button data-act="durability" class="durability" aria-pressed="true"></button>
-        <button data-act="ai" class="opponents"></button>
-        <button data-act="difficulty" class="difficulty glass"></button>
-        <div class="tuning" role="group" aria-label="悬挂调校"></div>
-      </div>
+        </div>
+        <div class="settingsGroups">
+          <div><h3>对手与难度</h3><div class="switches">
+            <button data-act="ai" class="opponents"></button>
+            <button data-act="difficulty" class="difficulty"></button>
+          </div></div>
+          <div class="rules"><h3>车辆规则</h3><div class="switches">
+            <button data-act="durability" class="durability" aria-pressed="true"></button>
+            <button data-act="quality"></button>
+          </div>
+          <div class="tuning" role="group" aria-label="悬挂调校"></div></div>
+          <div><h3>声音与说明</h3><div class="switches">
+            <button data-act="mute"></button>
+            <button data-act="help"><i data-i="help"></i>工坊手册</button>
+          </div></div>
+        </div>
+      </dialog>
       <div class="glass" id="aimBanner" role="status" hidden>
         <i data-i="target"></i><span id="aimPart"></span><b id="aimFacing"></b>
       </div>
@@ -106,7 +126,7 @@
             <button data-act="direction" data-value="3"><i data-i="heading"></i>左</button>
           </div>
           <button data-act="right" title="向右旋转" aria-label="向右旋转" aria-keyshortcuts="E"><i data-i="redo"></i><kbd>E</kbd></button>
-          <button data-act="pitch" title="切换瞄准俯仰角或喷射朝向"><i data-i="jet"></i><b id="pitch"></b><kbd>F</kbd></button>
+          <button data-act="pitch" title="切换瞄准俯仰角或喷射朝向" aria-keyshortcuts="F" hidden><i data-i="jet"></i><b id="pitch"></b><kbd>F</kbd></button>
         </div>
         <div id="categories" class="glass" role="group" aria-label="零件分类">
           <button data-act="category" data-value="all" aria-pressed="true">全部</button>
@@ -125,28 +145,31 @@
       <div id="hitFeedback" aria-hidden="true"><span id="hitMarker" hidden>✕</span></div>
       <div id="rivals" aria-hidden="true"></div>
       <div id="dials" class="glass">
-        <div class="speedRow"><span><b id="speed">0</b> km/h</span>
+        <div class="speedRow"><span><b id="speed">0</b> km/h</span><b id="rank"></b>
           <span id="travel" role="img" title="悬架压缩 · 上排前轮，下排后轮" aria-label="悬架压缩，上排前轮，下排后轮"><i></i><i></i><i></i><i></i></span>
         </div>
-        <div class="position"><b id="rank"></b><span id="mileage"></span></div>
-        <div id="raceLine"><i></i></div>
-        <div class="skyOnly" id="progress"><b id="cp"></b><span id="stageName"></span></div>
-        <div class="skyOnly"><b id="timer"></b>　失误 <b id="faults">0</b></div>
-        <div class="coastOnly">距离 <b id="distance"></b><span id="personal"></span></div>
-        <div class="coastOnly">飞跃 <b id="jump"></b></div>
-        <div class="gold">得分 <b id="score"></b></div>
+        <div class="progressRow">
+          <div id="raceLine"><i></i></div>
+          <b class="skyOnly" id="cp"></b>
+          <b class="coastOnly" id="distance"></b>
+          <span class="gold"><b id="score"></b> 分</span>
+        </div>
+        <div class="detailRow skyOnly"><span id="stageName"></span><span id="mileage"></span></div>
+        <div class="detailRow skyOnly"><b id="timer"></b><span>失误 <b id="faults">0</b></span></div>
+        <div class="detailRow coastOnly"><span>最远 <b id="personal"></b></span><span>飞跃 <b id="jump"></b></span></div>
         <span id="terrain" hidden></span>
       </div>
       <nav id="actions">
         <button data-act="build"><i data-i="tools"></i>改车<kbd>B</kbd></button>
         <button data-act="reset"><i data-i="flip"></i>重生<kbd>R</kbd></button>
-        <button data-act="restart"><i data-i="undo"></i>重开<kbd>T</kbd></button>
-        <button data-act="pause" title="暂停"><i data-i="pause"></i><kbd>P</kbd></button>
-        <button data-act="touch" title="切换触屏按键"><i data-i="game"></i></button>
-        <button data-act="fullscreen" class="fsBtn" title="全屏显示" aria-label="全屏显示"><i data-i="expand"></i></button>
+        <button data-act="gyro" aria-pressed="false">陀螺仪 关</button>
+        <button data-act="pause" title="暂停 / 设置" aria-label="暂停 / 设置"><i data-i="pause"></i><kbd>P</kbd></button>
       </nav>
-      <div class="orient"><button data-act="gyro">陀螺仪 关</button><button data-act="calibrate">校准水平</button><button data-act="sensitivity" title="切换陀螺仪灵敏度">标准</button></div>
-      <div id="power" class="glass" hidden></div>
+      <div class="orient" hidden><button data-act="calibrate" hidden>校准水平</button><button data-act="sensitivity" title="切换陀螺仪灵敏度" hidden>标准</button></div>
+      <div id="notices">
+        <button id="landscapeTip" class="glass" data-act="dismissTip" aria-label="横屏驾驶视野更宽、双手更顺手，点击关闭"><i data-i="rotate"></i>横屏驾驶视野更宽、双手更顺手<i data-i="close"></i></button>
+        <div id="power" class="glass" hidden></div>
+      </div>
       <div id="readouts">
       <div id="flight" class="glass" hidden></div>
       <div id="combat" class="glass" hidden></div>
@@ -161,13 +184,12 @@
         <em id="ready">E 弹射</em>
       </div>
       </div>
-      <button class="valve" data-act="float" hidden></button>
       <div class="keytip glass">WASD 驾驶　·　空格喷射　·　E 弹射　·　Shift 漂移　·　R 回检查点　·　B 原地改车</div>
       <div id="touch">
         <div class="touch-left">
           <div class="touch-top-row">
-            <button data-act="spring" id="launchSpring">弹射</button>
-            <button data-act="touchMode" id="touchModeBtn" title="切换手机操控方式">切按键</button>
+            <button data-act="spring" id="launchSpring" hidden>弹射</button>
+            <button class="valve" data-act="float" hidden></button>
           </div>
           <div id="stick" class="stick" aria-label="方向与俯仰虚拟摇杆">
             <span class="s-up">▲抬头</span>
@@ -184,9 +206,10 @@
           </div>
         </div>
         <div class="touch-right">
+          <button id="autoFire" data-act="autoFire" aria-pressed="false" aria-label="自动锁射" title="自动锁射" hidden>自动</button>
           <button id="fire" data-code="KeyF" hidden><i data-i="target"></i><span id="fireLabel">开火</span></button>
           <button data-code="ShiftLeft">漂移</button>
-          <button data-code="Space">喷射</button>
+          <button data-code="Space" hidden>喷射</button>
           <button data-code="KeyS">倒车</button>
           <button data-code="KeyW">油门</button>
         </div>
@@ -197,33 +220,50 @@
       <button class="circle" data-act="help" title="玩法说明"><i data-i="help"></i></button>
     </div>
     <div id="toast" role="status"></div>
-    <section id="pause" class="overlay" hidden>
+    <section id="pause" class="overlay" role="dialog" aria-labelledby="headline" hidden>
       <div class="panel modal">
-        <h2 id="headline">试驾暂停</h2>
+        <div class="panelHeading">
+          <h2 id="headline">暂停 / 设置</h2>
+          <span id="autoStatus" hidden>自动锁射 开</span>
+          <div class="pauseUtilities">
+            <button data-act="mute"></button>
+            <button data-act="fullscreen" class="fsBtn"><i data-i="expand"></i>全屏</button>
+            <button data-act="help"><i data-i="help"></i>帮助</button>
+          </div>
+        </div>
         <div class="raceSummary">
           <div class="pauseSetup">
-        <div class="switches"><button data-act="durability" class="durability" aria-pressed="true"></button>
-          <button data-act="ai" class="opponents"></button></div>
-        <div class="tuning" role="group" aria-label="悬挂调校"></div>
-        <div class="controlMode glass" role="group" aria-label="触屏操控">
-          <span>触屏操控</span>
-          <button data-act="touchMode" data-value="stick">虚拟摇杆</button>
-          <button data-act="touchMode" data-value="pad">独立按键</button>
-        </div>
-        <div class="sensors"><div class="orient"><button data-act="gyro">陀螺仪 关</button><button data-act="calibrate">校准水平</button><button data-act="sensitivity" title="切换陀螺仪灵敏度">标准</button></div><button data-act="quality">画质 · 高画质</button></div>
-        <div id="results"></div>
-        <div class="practice skyOnly"><select id="segment" aria-label="选择分段练习起点"></select>
-          <button data-act="practice" title="分段练习不计通关纪录">分段练习</button></div>
+            <div id="results"></div>
+            <div class="controlMode" role="group" aria-label="触屏操控">
+              <button data-act="touch" title="切换触屏操控"></button>
+              <button data-act="touchMode" data-value="stick">虚拟摇杆</button>
+              <button data-act="touchMode" data-value="pad">独立按键</button>
+            </div>
+            <div class="orient">
+              <button data-act="gyro">陀螺仪 关</button>
+              <button data-act="calibrate" hidden>校准水平</button>
+              <button data-act="sensitivity" title="切换陀螺仪灵敏度" hidden>标准</button>
+            </div>
+            <div class="switches">
+              <button data-act="durability" class="durability" aria-pressed="true"></button>
+              <button data-act="ai" class="opponents"></button>
+              <button data-act="quality"></button>
+            </div>
+            <div class="tuning" role="group" aria-label="悬挂调校"></div>
+            <div class="practice skyOnly"><select id="segment" aria-label="选择分段练习起点"></select>
+              <button data-act="practice" title="分段练习不计通关纪录">分段练习</button></div>
           </div>
           <div id="leaderboard"></div>
         </div>
-        <button class="primary" data-act="resume"><i data-i="play"></i>继续试驾</button>
-        <div><button data-act="restart">重新发车</button><button data-act="build">回车库改车</button><button data-act="home">标题页</button></div>
+        <div class="pauseFooter"><button data-act="home">标题页</button><button data-act="build">改车</button><button data-act="restart"><i data-i="undo"></i>重开</button>
+          <button class="primary" data-act="resume"><i data-i="play"></i>继续试驾</button></div>
       </div>
     </section>
     <section id="help" class="overlay" hidden>
       <div class="panel modal">
         <h2>工坊手册</h2>
+        <div class="manual" tabindex="0">
+        <p><b>双拇指驾驶</b>　左手转向，右手按住「油门」上滑到「喷射」可同时加速，下滑回油门停喷。装有火控和武器时，点「自动」可在锁定后自动开火，目标离开射界就停火。暂停时可切换摇杆与按键。</p>
         <p><b>拼装</b>　选好零件，点网格或已有零件的任意一面。拖动环视，滚轮或双指缩放。右键拆除，触屏可选删除工具。</p>
         <p><b>方向</b>　按 1～9、0、-、=、[、] 选零件。点「前 / 右 / 后 / 左」直接选朝向，或按 Q / E 旋转，F 调整武装俯仰或推进器喷口。金色箭头指车头，青玉箭头指模块朝向或推进力方向。气球占两格高。金球标质心，青球标气动中心，建议青球略靠后。</p>
         <p><b>轮胎</b>　3 越野轮适合过坎，- 窄胎适合攀登。[ 竞速小轮省电、极速高，] 怪兽巨轮扭力强，同侧轮心至少相隔两格。轮驱极速按电机标称值估算，实际车速受载重、风阻和坡度影响。</p>
@@ -243,6 +283,7 @@
         <p><b>溪谷越野</b>　全程 2.4 公里，过 10 道驿门登顶。小轮可沿浅色碎石高坎绕开泥潭和深水。单侧陷泥时向干地一侧反打方向，进乱石坡前先减速。暂停可开启四台越野陪跑车或选择分段练习。</p>
         <p><b>体感</b>　手机用 HTTPS 打开，点「陀螺仪」授权。按平时握姿点「校准水平」，侧倾转弯，后仰抬头。点「标准」可调灵敏度。</p>
         <p><b>救援</b>　R 回检查点修复，T 从头重跑，B 改车后继续当前关卡，P 或 Esc 暂停。手机端支持「左手全向摇杆（上下控制抬头/压头）」与「独立十字俯仰按键」一键切换，横屏视野更宽。</p>
+        </div>
         <button class="primary" data-act="close">知道了</button>
       </div>
     </section>
