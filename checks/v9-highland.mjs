@@ -212,11 +212,11 @@ const race=new Race(PRESETS[2].parts,'highland',true,'balanced',true,123);
 try{
   let depleted=0;
   race.onRivalEvent=(bot,t)=>{if(t==='depleted')depleted++;assert.notEqual(t,'invalid')};
-  assert.equal(race.bots.length,2);
-  for(let i=0;i<120*170&&race.bots.some(b=>b.time==null);i++)race.tick({});
+  assert.equal(race.bots.length,4);
+  for(let i=0;i<120*280&&race.bots.some(b=>b.time==null);i++)race.tick({});
   for(const b of race.bots){
     console.log(b.name,b.model,b.cp+'/10',round(b.time),'s, restarts',b.restarts);
-    assert.ok(b.cp===10&&b.time<150&&b.restarts===0&&b.car.s>=2400);
+    assert.ok(b.cp===10&&b.time<270&&b.restarts===0&&b.car.s>=2400);
   }
   assert.equal(depleted,0);
   race.setAI(false);assert.equal(race.bots.length,0);

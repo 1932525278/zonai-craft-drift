@@ -20,6 +20,8 @@ export const bridges=[
 ];
 export const logs=Array.from({length:8},(_,i)=>({s:168+i*8,box:i>=5,height:.12+.028*i}));
 export const fungi=[473,515,557,1526,1596,2050];
+// Flat ten-metre landing platforms only. Keep the centre clear for bikes.
+export const energyCrates=[[154,3.95],[754,-3.95],[1504,3.95]];
 // Gaps have no hidden collision floor. Platforms at each end are level.
 export const extras=[
   ['item',49,0],['nitro',158,0],['item',254,0],

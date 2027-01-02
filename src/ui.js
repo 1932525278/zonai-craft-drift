@@ -7,7 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { PARTS,PART_KEYS,PITCH,AIM_PITCH,isAimed,facingText,makePart,disposeTree,wheelInfo } from './parts.js';
 import { PRESETS,part } from './presets.js';
 import { measure,GRAVITY } from './physics.js';
-import {AI_DIFFICULTIES} from './ai.js';
+import {AI_DIFFICULTIES,rivalCount} from './ai.js';
 
 import {STAGES,TOTAL,CHECKS,ROWS,opening} from './track.js';
 export const clockText=seconds=>{
@@ -75,12 +75,221 @@ function thumbnails(renderer){
     btn.dataset.category=category(key);
     btn.dataset.short=['车架','座椅','越野轮','推进器','气球','保险杠','不倒翁','弹簧','滑翔翼','尾翼','窄胎','电池','竞速轮','怪兽轮',
       '30° 火控','90° 火控','180° 火控','激光','加农炮','火焰','冰霜','追踪弹巢'][$('parts').childElementCount];
-    if(spec.weapon||spec.fcs)btn.title+=' · '+spec.range+' m · '+(spec.cost?spec.cost+' Wh / 发':spec.watts+' W');
+    if(spec.weapon||spec.fcs)btn.title+=' · '+aimStats(spec);
     $('parts').append(btn);disposeTree(o);
+  }
+}
+function aimStats(s){
+  return s.range+' m · 水平 '+(s.aimAngle??s.angle)+'° · 垂直 ±'+(s.aimVAngle??s.vAngle)+'° · '+
+    (s.cost?s.cost+' Wh/发':s.watts+' W');
+}
+// All projected labels share the same control margins and collision rules.
+function hudRects(extra=''){
+  return Array.from(document.querySelectorAll(
+    '#dials,#terrain,#actions,#drive .orient,#power,.valve,.touch-left,.touch-right,#flight,#combat,#radarPrompt,#fuel,.keytip,#utility,#toast.show'+extra
+  ),el=>{
+    const r=el.getBoundingClientRect();
+    return el.id==='toast'?{left:r.left,right:r.right,top:r.top-11,bottom:r.bottom+11,width:r.width,height:r.height}:r;
+  }).filter(r=>r.width&&r.height);
+}
+function freeSlot(occupied,cx,cy,hw,hh){
+  const w=innerWidth,h=innerHeight;
+  if(hw*2>w||hh*2>h)return null;
+  let best=Infinity,x,y;
+  const columns=[cx];
+  for(const r of occupied)if(cx+hw>r.left&&cx-hw<r.right&&cy+hh>r.top&&cy-hh<r.bottom)
+    columns.push(r.left-hw,r.right+hw);
+  for(const col of columns){
+    const px=THREE.MathUtils.clamp(col,hw,w-hw);
+    const column=occupied.filter(r=>px+hw>r.left&&px-hw<r.right);
+    for(const sign of [-1,1]){
+      let py=THREE.MathUtils.clamp(cy,hh,h-hh);
+      for(const r of column.sort((a,b)=>sign*(a.top-b.top))){
+        if(py+hh>r.top&&py-hh<r.bottom)py=sign<0?r.top-hh:r.bottom+hh;
+      }
+      const cost=(px-cx)**2+(py-cy)**2;
+      if(py>=hh&&py<=h-hh&&cost<best){x=px;y=py;best=cost;}
+    }
+    if(best===0)break;
+  }
+  if(!Number.isFinite(best))return null;
+  occupied.push({left:x-hw,right:x+hw,top:y-hh,bottom:y+hh});
+  return {x:Math.round(x),y:Math.round(y)};
+}
+
+const targetNames={boulder:'海洋球',pin:'弹柱',box:'木箱',brick:'砖墙'};
+const distanceText=k=>Math.round(k.distance)+' m';
+class RadarHUD{
+  constructor(){
+    this.pool=Array.from({length:3},()=>{
+      const el=document.createElement('div');
+      el.className='lockReticle';
+      el.innerHTML='<div class="lockBrackets"><b></b><b></b><b></b><b></b></div><span class="lockLabel"></span>';
+      $('lockReticles').append(el);
+      return {el,label:el.lastElementChild};
+    });
+    this.clear();
+  }
+  clear(){
+    for(const {el} of this.pool)el.hidden=true;
+    $('radarPrompt').hidden=true;
+    $('fire').classList.remove('radarReady');
+    $('fireLabel').textContent='开火';
+  }
+  status(locks,touch){
+    // Give a pursuing rival priority over a prop, then prefer the nearest
+    // blind contact. The warning uses the normal combat readout's slot.
+    const usable=locks.filter(k=>k.ready||k.activeFiring);
+    const alert=usable.filter(k=>k.isRear||k.isOffscreen).sort((a,b)=>
+      Number(!!b.car)-Number(!!a.car)||Number(b.isRear)-Number(a.isRear)||a.distance-b.distance)[0];
+    const prompt=$('radarPrompt'),fire=$('fire'),label=$('fireLabel');
+    prompt.hidden=!alert;
+    if(alert){
+      const {directionLabel:dir,isRear,activeFiring}=alert,d=distanceText(alert);
+      const action=isRear?(touch?'点开火！':'按 F 开火反击！'):'可开火！';
+      const text=activeFiring?'🔥 '+dir+'火力压制 · '+d:'🎯 '+dir+'锁定 '+d+' · '+action;
+      if(prompt.textContent!==text)prompt.textContent=text;
+      prompt.classList.toggle('firing',activeFiring);
+    }
+    const ready=usable.some(k=>k.ready);
+    fire.classList.toggle('radarReady',ready);
+    const badge=ready?(alert?.isRear?'后方锁定 · 开火':'开火 · 已锁'):'开火';
+    if(label.textContent!==badge)label.textContent=badge;
+    return !!alert;
+  }
+  project(locks,camera){
+    const seen=new Set(),visible=[];
+    for(const k of locks.filter(k=>!k.isOffscreen).sort((a,b)=>
+      Number(!!b.car)-Number(!!a.car)||Number(b.activeFiring)-Number(a.activeFiring)||a.distance-b.distance)){
+      const target=k.car??k.prop;
+      if(seen.has(target))continue;
+      seen.add(target);visible.push(k);
+      if(visible.length===this.pool.length)break;
+    }
+    for(const [i,{el,label}] of this.pool.entries()){
+      const k=visible[i];
+      el.hidden=!k;
+      if(!k)continue;
+      el.classList.toggle('firing',k.activeFiring);
+      const name=k.car?'敌车':targetNames[k.prop.kind];
+      const text=distanceText(k)+' · '+name;
+      if(label.textContent!==text)label.textContent=text;
+    }
+    if(!visible.length&&$('radarPrompt').hidden)return;
+    const occupied=hudRects(),w=innerWidth,h=innerHeight,small=h<500;
+    const labels=visible.map((_,i)=>this.pool[i].label.getBoundingClientRect());
+    const tags=Array.from(document.querySelectorAll('.rival:not([hidden])'),el=>[el,el.getBoundingClientRect()]);
+    // Reserve all three frames before placing their captions. A rival
+    // nameplate yields to a lock frame instead of pushing it off target.
+    const boxes=visible.map((k,i)=>{
+      const {el}=this.pool[i],d=camera.position.distanceTo(k.point);
+      const size=Math.round(THREE.MathUtils.clamp(h*(k.car?4.5:2.6)/Math.max(1,d),small?58:76,small?108:160));
+      const height=Math.round(size*(k.car?.72:.86));
+      const box=freeSlot(occupied,(k.screen.x+1)*w/2,(1-k.screen.y)*h/2,size/2+4,height/2+4);
+      if(!box){el.hidden=true;return null;}
+      el.style.width=size+'px';el.style.height=height+'px';
+      const left=Math.round(box.x-size/2),top=Math.round(box.y-height/2);
+      el.style.transform='translate3d('+left+'px,'+top+'px,0)';
+      return {...box,left,top,height};
+    });
+    boxes.forEach((box,i)=>{
+      if(!box)return;
+      const {label}=this.pool[i],{width,height}=labels[i];
+      const slot=freeSlot(occupied,box.x,box.y+box.height/2+height/2+8,width/2+3,height/2+3);
+      label.style.visibility=slot?'':'hidden';
+      if(slot)label.style.transform='translate('+Math.round(slot.x-box.left-width/2)+'px,'+Math.round(slot.y-box.top-height/2)+'px)';
+    });
+    for(const [el,r] of tags)if(occupied.some(o=>
+      r.right>o.left&&r.left<o.right&&r.bottom>o.top&&r.top<o.bottom))el.hidden=true;
+  }
+}
+const breakLabels={boulder:'碎球',pin:'碎柱',box:'碎箱',brick:'碎墙',car:'破甲'};
+class HitFeedback{
+  constructor(){
+    this.layer=$('hitFeedback');
+    this.marker=$('hitMarker');
+    this.point=new THREE.Vector3();
+    this.projected=new THREE.Vector3();
+    this.pool=Array.from({length:12},()=>{
+      const el=document.createElement('span');
+      el.className='hitText';this.layer.append(el);
+      return {el,pos:new THREE.Vector3()};
+    });
+    this.clear();
+  }
+  clear(){
+    this.cursor=this.end=this.strongUntil=0;
+    this.marker.hidden=true;
+    this.layer.style.removeProperty('--flare');
+    for(const p of this.pool){p.end=0;p.el.hidden=true;}
+  }
+  popup(label,pos,now,style,amount=0,contact){
+    // Combine continuous damage at one contact into legible numbers.
+    if(amount){
+      const p=this.pool.find(p=>p.amount&&now<p.end&&now-p.start<.24&&p.contact===contact);
+      if(p){
+        p.amount+=amount;p.el.textContent='-'+Math.max(1,Math.round(p.amount));p.pos.copy(pos);
+        return;
+      }
+    }
+    const p=this.pool[this.cursor++%this.pool.length];
+    p.pos.copy(pos);p.start=now;p.amount=amount;p.contact=contact;
+    p.end=now+(amount?.54:.79);
+    p.el.dataset.style=style;
+    p.el.textContent=amount?'-'+Math.max(1,Math.round(amount)):label;
+    p.el.hidden=false;
+  }
+  hit({pos,damage,critical,kind,broken,target,score,ko,frozen,contact},now){
+    if(critical||now>=this.strongUntil){
+      this.point.copy(pos);this.start=now;this.end=now+(critical?.21:.14);
+      if(critical)this.strongUntil=this.end;
+      this.marker.classList.toggle('critical',critical);this.marker.hidden=false;
+    }
+    if(kind!=='impact'&&damage>0){
+      if(PARTS[kind].dps)this.popup('',pos,now,'damage',damage,contact);
+      else this.popup('-'+Math.round(damage),pos,now,critical?'crit':'damage');
+    }
+    if(frozen)this.popup('急冻!',pos,now,'ice');
+    if(ko||broken){
+      const label=ko?'击倒':breakLabels[target];
+      this.popup(label+(score?' +'+score:''),pos,now,'break');
+    }
+  }
+  update(camera,now,reduced){
+    if(!this.cursor)return;
+    const marker=this.marker;
+    marker.hidden=now>=this.end;
+    const flare=reduced?0:Math.max(0,(this.strongUntil-now)/.21);
+    this.layer.style.setProperty('--flare',String(flare));
+    for(const p of this.pool)if(now>=p.end)p.el.hidden=true;
+    if(marker.hidden&&this.pool.every(p=>p.el.hidden)){this.cursor=0;return;}
+    // Reserve the real controls and nameplates, including landscape touch
+    // targets. Stack concurrent splash labels upwards in screen space.
+    const occupied=hudRects(',.rival,.lockReticle,.lockLabel');
+    const w=innerWidth,h=innerHeight;
+    camera.updateMatrixWorld();
+    const place=(el,pos,t,isMarker)=>{
+      const v=this.projected.copy(pos).project(camera);
+      const off=Math.abs(v.z)>1||Math.abs(v.x)>1||Math.abs(v.y)>1;
+      const scale=reduced?1:1+(isMarker?.3:.16)*Math.max(0,1-5*t);
+      const hw=el.offsetWidth*scale*.5+5,hh=el.offsetHeight*scale*.5+4;
+      const cx=off?w*.5:(v.x+1)*w*.5,cy=off?h*.46:(1-v.y)*h*.5;
+      const rise=isMarker?0:(h<500?24:33)+(reduced?0:t*Math.min(h*.11,68));
+      // Uphill targets can project right against the top edge. Keep the
+      // nearest free slot beside or below the contact in that case.
+      const slot=freeSlot(occupied,cx,cy-rise,hw,hh);
+      if(!slot){el.style.opacity=0;return;}
+      el.style.opacity=Math.min(1,4*(1-t));
+      el.style.transform='translate3d('+slot.x+'px,'+slot.y+'px,0) translate(-50%,-50%) scale('+scale+')';
+    };
+    if(!marker.hidden)place(marker,this.point,(now-this.start)/(this.end-this.start),true);
+    for(const p of this.pool)if(!p.el.hidden)place(p.el,p.pos,(now-p.start)/(p.end-p.start),false);
   }
 }
 export class UI{
   constructor(renderer,act,keys){
+    this.feedback=new HitFeedback();
+    this.radar=new RadarHUD();
     document.querySelectorAll('[data-i]').forEach(el=>el.innerHTML=icon(el.dataset.i));
     for(const box of document.querySelectorAll('.tuning')){
       box.innerHTML='<span>悬挂调校</span>'+Object.entries(SUSPENSION).map(([key,t])=>
@@ -222,9 +431,12 @@ export class UI{
       b.innerHTML=icon(fragile?'crack':'shield')+(fragile?'真实易损':'坚固无损');
       b.title=fragile?'零件耐久耗尽后会飞脱，点击切换为坚固无损':'点击开启独立零件车损';
     }
+    const label=valley?'越野陪跑':climbing?'人机陪跑':'人机对手';
+    const count=ai?rivalCount(map)+' 台':'关闭';
     for(const b of document.querySelectorAll('[data-act=ai]')){
       b.setAttribute('aria-pressed',String(ai));
-      b.textContent=valley?(ai?'越野陪跑 · 2 台':'越野陪跑 · 关闭'):ai?(climbing?'人机陪跑 · 2 台':'人机对手 · 5 台'):'人机对手 · 关闭';
+      b.textContent=label+' · '+count;
+      b.dataset.short='人机 '+count;
     }
     const level=AI_DIFFICULTIES[save.difficulty];
     for(const b of document.querySelectorAll('[data-act=difficulty]')){
@@ -242,6 +454,7 @@ export class UI{
     document.body.classList.toggle('continuing',!resume.hidden);
   }
   state(mode,save,run){
+    this.feedback.clear();this.radar.clear();
     clearTimeout(this.timer);this.toastPriority=0;$('toast').classList.remove('show');
     for(const name of ['title','build','drive','pause']) $(name).hidden=true;
     const end=mode==='FINISHED';
@@ -325,7 +538,7 @@ export class UI{
     if(!p)return;
     const s=PARTS[p.type];
     banner.dataset.kind=s.fcs?'fcs':'weapon';
-    $('aimPart').textContent=s.name+' · '+s.range+' m · '+(s.cost?s.cost+' Wh / 发':s.watts+' W');
+    $('aimPart').textContent=s.name+' · '+aimStats(s);
     $('aimFacing').textContent='朝向 '+facingText(p);
   }
   updateBuilder(b){
@@ -416,14 +629,16 @@ export class UI{
   drive(body,run,save){
     this.instruments(body);
     const combat=$('combat'),frozen=body.frostTime>0,lock=body.lock;
+    const touch=document.body.classList.contains('touch');
+    const warning=this.radar.status(run.rescue?[]:body.radarLocks,touch);
     $('fire').hidden=!body.weapons||body.driverDead;
-    combat.hidden=body.driverDead||!body.weapons&&!frozen;
+    combat.hidden=body.driverDead||(!body.weapons||warning)&&!frozen;
     if(!combat.hidden){
       combat.dataset.status=frozen?'ice':body.depleted?'empty':lock?'lock':body.firing?'active':'ready';
       combat.textContent=frozen?'❄ 车身结霜打滑 · '+body.frostTime.toFixed(1)+' s':
         body.depleted?'武装断电 · 回充中':lock?'🎯 '+facingText(lock.head.p)+' · 锁定 '+Math.round(lock.distance)+' m':
-        body.firing?(body.heads.length?'搜索目标 · 直射':'无火控 · 固定直射'):
-        '🔫 武装就绪 · '+(document.body.classList.contains('touch')?'按住开火':'F 开火');
+        body.firing?(body.heads.length?'火控索敌中 · 待命':'无火控 · 固定直射'):
+        '🔫 武装就绪 · '+(touch?'按住开火':'F 开火');
     }
     $('rank').textContent='第 '+run.player.rank+' / '+run.standings.length+' 名';
     $('mileage').textContent=(run.player.s/1000).toFixed(2)+' / '+(run.length/1000).toFixed(1)+' km';
@@ -448,7 +663,8 @@ export class UI{
     }
     if(run.park){
       $('cp').textContent='CP '+run.checkpoint+' / '+TOTAL;
-      const next=ROWS.find(r=>r.s>body.s&&r.s-body.s<100&&r.s>60);
+      const next=ROWS.find(r=>r.s>body.s&&r.s-body.s<100&&r.s>60&&
+        (r.kind!=='pin'||run.arena.pins.some(o=>o.h===r.parts[0]&&!o.until)));
       let hint;
       if(next){
         const {kind,sign,parts,side}=next;

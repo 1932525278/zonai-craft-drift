@@ -9,6 +9,7 @@ import {labels} from './interactions.js';
 import {makeWorld,RivalsView} from './world.js';
 import {SUSPENSION} from './suspension.js';
 import {STEP} from './physics.js';
+import {scanRadar} from './weapons.js';
 import {Race} from './race.js';
 import {AI_DIFFICULTIES} from './ai.js';
 import {Particles} from './particles.js';
@@ -58,6 +59,20 @@ let pan=0,tilt=0,drag=null,jump=false,pausedDrawn=false,fireworks=0;
 let shake=0;
 const V=THREE.Vector3,Q=THREE.Quaternion;
 const eye=new V(),look=new V(),orbit=new Q(),reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let baseFov=56;
+const punch={at:-1,dir:new V(),strength:0,hold:0};
+function hitPunch(pos,strength){
+  if(reduced)return;
+  const age=clock-punch.at;
+  if(age<.08&&strength<=punch.strength)return;
+  punch.dir.subVectors(run.car.pos,pos).normalize();
+  punch.at=clock;punch.strength=strength;
+  punch.hold=.025+.017*strength;
+  shake=Math.max(shake,.09+.13*strength);
+  if(age>.12&&/Android/i.test(navigator.userAgent)){
+    try{navigator.vibrate?.(Math.round(12+18*strength));}catch{/* Optional device capability. */}
+  }
+}
 const control={throttle:0,turn:0,drift:false,boost:false,spring:false,fire:false};
 function titleView(){
   const wide=map==='highland'||map!=='trials'&&save.savedBlueprint.some(p=>p.type==='monster_wheel');
@@ -103,7 +118,9 @@ function driveView(dt,snap=false){
   camera.up.copy(Y).applyQuaternion(view);
   // Offset the boom, never the orbit or horizon. Each frame starts from
   // the unshaken pose, including through a checkpoint camera cut.
-  if(snap)shake=0;
+  if(snap){shake=0;punch.at=-1;}
+  const pulse=Math.max(0,1-(clock-punch.at)/.15)**2;
+  if(pulse)camera.position.addScaledVector(punch.dir,pulse*(.16+.28*punch.strength));
   if(shake>.001&&!reduced){
     camera.position.addScaledVector(camera.up,shake*Math.sin(clock*69))
       .addScaledVector(body.right,.45*shake*Math.cos(clock*53));
@@ -111,7 +128,8 @@ function driveView(dt,snap=false){
   }
   look.set(0,run.highland?.98:.51-extra,run.highland?-3.7:-2.32+extra).applyQuaternion(view).add(pos);camera.lookAt(look);
   const fov=(run.highland?62:56)+Math.min(speed*.18,10)+(body.boost?3:0)+(body.padTime>0&&!reduced?7:0);
-  camera.fov=snap?fov:THREE.MathUtils.lerp(camera.fov,fov,1-Math.exp(-dt*6));
+  baseFov=snap?fov:THREE.MathUtils.lerp(baseFov,fov,1-Math.exp(-dt*6));
+  camera.fov=baseFov+pulse*(1.6+1.6*punch.strength);
   camera.updateProjectionMatrix();
 }
 function podiumView(){
@@ -279,7 +297,7 @@ function action(act,value){
   else if(act==='restart')launch(run.car.plan);
   else if(act==='reset'){
     if(run.car.driverDead)return;
-    control.float=undefined;run.reset(true);tilt=pan=0;fx.clear();driveView(0,true);ui.show('已修复 · 返回检查点',970);
+    control.float=undefined;run.reset(true);tilt=pan=0;fx.clear();ui.feedback.clear();driveView(0,true);ui.show('已修复 · 返回检查点',970);
   }else if(act==='float'&&run?.car.lift){
     control.float=!(control.float??run.car.float);
     ui.show(control.float?(run.car.depleted?'恢复供电后自动充气':'气球充气 · 空格推进'):'气球收起 · 准备着陆',980);
@@ -344,6 +362,21 @@ canvas.addEventListener('pointermove',e=>{
 canvas.addEventListener('lostpointercapture',e=>{if(e.pointerId===drag)drag=null;});
 
 function combatEffect(type,data,body,gain=1){
+  if(type==='hit'){
+    const {target,kind,broken,ko,pos,critical}=data;
+    if(broken&&target!=='car'){
+      fx.shatter(data);
+      audio.play(target==='boulder'?'pop':'shatter',gain);
+    }
+    if(body===run.car){
+      ui.feedback.hit(data,clock);
+      audio.play(PARTS[kind]?.dps?'stream_tick':'hit_tick');
+      if(target==='car'&&(broken||ko))audio.play('jade');
+      if(data.charge)ui.chargeFlash();
+      if(critical)hitPunch(pos,ko||kind==='cannon'?1:target==='box'?.18:.54);
+    }
+    return true;
+  }
   if(type==='muzzle'){
     fx.muzzle(data);
     if(body===run.car)shake=Math.max(shake,.075*PARTS[data.kind].shockwave);
@@ -351,6 +384,10 @@ function combatEffect(type,data,body,gain=1){
   }
   if(type==='explosion'){
     fx.explosion(data);
+    if(data.kind==='cannon'){
+      audio.play('breech',gain*.86);
+      if(body===run.car)hitPunch(data.pos,1);
+    }
     const strength=PARTS[data.kind].shockwave;
     const near=Math.max(0,1-data.pos.distanceTo(run.car.pos)/(data.radius*1.5));
     shake=Math.max(shake,.09*strength*near);
@@ -358,17 +395,17 @@ function combatEffect(type,data,body,gain=1){
   }
   else if(type==='driver_ko'){
     fx.burst('ember',data.pos,40);
-    if(body===run.car)ui.show('驾驶员阵亡 · 返回检查点！',1450,2);
+    if(body===run.car){hitPunch(data.pos,1);ui.show('驾驶员阵亡 · 返回检查点！',1450,2);}
   }
-  else if(type==='rival_ko')ui.show('击倒对手：'+data.name+'！+250',1450,1);
+  else if(type==='rival_ko')return true; // The credited hit already carries the KO cue.
   else if(type==='frozen')fx.burst('frost',data,28);
   else if(type==='shield_hit')fx.burst('arc',data,12);
   else if(type==='cannon'||type==='missile')fx.burst('ember',data,18);
   else if(type==='destroy'){
     fx.burst('break',data.pos,30);
-    if(body===run.car)ui.show('击落'+PARTS[data.part].name+'  +100',810);
     return true;
-  }else if(type!=='lock')return false;
+  }else if(type==='smash')return true; // Visuals and audio come from the shared hit event.
+  else if(type!=='lock')return false;
   if(type!=='lock'||body===run.car)audio.play(type,gain);
   return true;
 }
@@ -411,8 +448,6 @@ function event(type,data){
   }else if(type==='item'){
     fx.burst(data==='coins'?'ring':'sparks',body.pos,74);
     ui.show(labels[data]+(data==='energy'?' · 满电 5 秒':''),900);
-  }else if(type==='smash'){
-    fx.burst('sparks',data,32);ui.show('撞碎积木墙  +150',850);
   }else if(type==='nitro'||type==='bounce'||type==='repel'){
     fx.burst(type==='bounce'?'ring':'fire',body.pos,54,body.forward.clone().negate());
   }else if(type==='water'){
@@ -420,7 +455,6 @@ function event(type,data){
   }else if(type==='ring'){
     fx.burst('ring',data,36);ui.show('穿越金环 +200 · 电量 +25%',720);
   }else if(type==='box'){
-    fx.burst('box',data,13);
     ui.show((run.combo>1?'连撞木箱 ×'+run.combo:'撞飞木箱')+'  +'+50*Math.min(10,run.combo),920);
   }else if(type==='gate'){
     fx.burst('arc',body.pos,55);ui.show(data+' 米拱门 +300 · 电量已满',1100);
@@ -468,7 +502,14 @@ function drive(dt){
     if(run.score>save.bestScore)store('bestScore',run.score);
   }
   body.sync(car,dt);if(!run.rescue)fx.trail(body,dt);audio.drive(run.rescue?null:body,control.throttle);
-  driveView(dt);rivals.update(run,camera,fx,dt);fx.combat(run,camera,dt);ui.drive(body,run,save);
+  driveView(dt);
+  const locks=scanRadar(body,camera);
+  audio.radar(locks,control.fire);
+  ui.drive(body,run,save);
+  rivals.update(run,camera,fx,dt);fx.combat(run,camera,dt);
+  if(locks.length)fx.diamond.visible=false;
+  ui.radar.project(locks,camera);
+  ui.feedback.update(camera,clock,reduced);
   if(run.finished){state('FINISHED');podiumView();}
 }
 let last=performance.now();
@@ -502,7 +543,11 @@ function frame(now){
     }
     world.update(camera,clock,map,mode==='DRIVE'||mode==='FINISHED'?run:null,mode==='TITLE');fx.update(dt);
   }
-  if(mode!=='PAUSED'||!pausedDrawn)renderer.render(scene,camera);
+  // Present the impact frame immediately, then hold only that canvas.
+  // Input, the 120 Hz accumulator, audio and the HUD keep advancing.
+  const age=clock-punch.at;
+  const hold=mode==='DRIVE'&&age>0&&age<punch.hold;
+  if(!hold&&(mode!=='PAUSED'||!pausedDrawn))renderer.render(scene,camera);
   pausedDrawn=mode==='PAUSED';requestAnimationFrame(frame);
 }
 if(trailerMode){

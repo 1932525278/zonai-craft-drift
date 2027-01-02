@@ -222,8 +222,34 @@ export class Sound{
     this.sludge.pitch.setTargetAtTime(175+speed*280+95*Math.sin(29*t),t,.028);
     this.sludge.g.setTargetAtTime(mud*(speed+.25*Math.abs(gas))*(.4+.19*Math.sin(45*t)),t,.037);
   }
+  radar(locks,fire){
+    // Track the target across changes of hit part or sensor. A new rear
+    // threat can alert once even if it was already visible up ahead.
+    const previous=this.contacts;
+    if(!locks.length){previous?.clear();return;}
+    const contacts=new Map();
+    for(const k of locks)if(k.ready||k.activeFiring){
+      const target=k.car??k.prop;
+      contacts.set(target,k.isRear||!!contacts.get(target));
+    }
+    if(!fire)for(const [target,rear] of contacts){
+      if(!previous?.has(target)||rear&&!previous.get(target)){this.play('radar');break;}
+    }
+    this.contacts=contacts;
+  }
   play(event,gain=1){
     if(!this.ctx||this.muted) return;
+    const now=this.ctx.currentTime;
+    if(event==='stream_tick'||event==='hit_tick'){
+      if((event==='stream_tick'&&now<(this.nextTick??0))||now<(this.nextTransient??0))return;
+      this.nextTick=now+.11;this.nextTransient=now+.025;
+    }
+    if(event==='pop'||event==='shatter'||event==='jade'){
+      // A clustered explosion needs a single clear accent of each kind.
+      this.accents??={};
+      if(now<this.accents[event])return;
+      this.accents[event]=now+(event==='jade'?.12:.045);
+    }
     const tone=(type,start,end,duration,volume,delay=0)=>{
       const t=this.ctx.currentTime+delay,{src,pitch,g}=this.voice(type,start);
       pitch.setValueAtTime(start,t);pitch.exponentialRampToValueAtTime(end,t+duration);
@@ -231,15 +257,38 @@ export class Sound{
       g.exponentialRampToValueAtTime(.0001,t+duration);src.stop(t+duration+.02);
     };
     switch(event){
+      case 'stream_tick':
+      case 'hit_tick':
+        tone('noise',6800,2200,.045,.42);tone('triangle',2210,1030,.059,.24);
+        tone('sine',3160,2580,.042,.13,.012);break;
+      case 'pop':
+        tone('sine',670,155,.105,.68);tone('noise',4320,870,.079,.62);
+        tone('triangle',270,1040,.14,.32,.045);tone('sine',1020,460,.12,.24,.089);break;
+      case 'shatter':
+        tone('triangle',178,57,.24,.64);tone('noise',1190,160,.28,.92);
+        for(let i=0;i<5;i++)tone('noise',4800-i*610,350,.1+i*.02,.39,.024*i);
+        break;
+      case 'jade':
+        for(const [hz,vol,dt] of [[1210,.35,0],[2428,.13,0],[1820,.26,.064],[3655,.08,.064]])
+          tone('sine',hz,hz*.995,.54,vol,dt);
+        break;
       case 'driver_ko':tone('noise',920,90,.34,.54);tone('triangle',390,56,.42,.58);
         tone('sine',155,42,.31,.52,.09);break;
       case 'rival_ko':tone('noise',1800,450,.16,.33);tone('triangle',255,1090,.26,.47);break;
+      case 'radar':
+        if(now<(this.nextRadar??0))return;
+        this.nextRadar=now+1.8;
+        tone('sine',1120,1420,.15,.17);tone('sine',2240,2080,.094,.043);break;
       case 'lock':tone('sine',760,790,.13,.27);tone('sine',1140,1190,.32,.26,.092);break;
       case 'frozen':for(const [i,f] of [1480,970,1780,1230].entries())tone('sine',f,f*.87,.23,.13,.036*i);
         tone('noise',3100,510,.29,.51);break;
       case 'shield_hit':tone('sine',540,190,.19,.27);tone('noise',1790,260,.18,.21);break;
       case 'cannon':tone('sine',172,39,.56,.95);tone('noise',1350,83,.45,1.12);
-        tone('triangle',85,35,.51,.55,.045);break;
+        tone('triangle',85,35,.51,.55,.045);
+        // Fall through for the same short low pulse and metallic return at impact.
+      case 'breech':
+        tone('sine',110,60,.23,1.12);tone('noise',3600,620,.09,.81,.046);
+        tone('triangle',1530,360,.084,.33,.067);tone('noise',2490,1460,.063,.44,.14);break;
       case 'missile':for(const dt of [0,.086]){
         tone('noise',360,1870,.55,.53,dt);tone('triangle',104,525,.32,.195,dt);
       }break;

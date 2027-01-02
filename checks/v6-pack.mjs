@@ -8,21 +8,20 @@ const round=n=>+n.toFixed(2);
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
 const make=(cp,on=true)=>new Race(PRESETS[0].parts,'parkour',true,'balanced',on,1324,cp);
 const pace=(s,lead,far=false,v=38)=>pacing({s,park:true,id:2,pace:38,far},{car:{s:s-lead,speed:v},time:0});
-for(const lead of [-600,-300,-150,-65,0,75,130,300,600]){
-  const p=pace(4750,lead,Math.abs(lead)>=280);
+for(const lead of [-600,-300,-150,-65,0,75,130,140,300,600]){
+  const p=pace(4750,lead,lead< -130||lead>175);
   console.log('curve lead, target m/s, chase, wait',lead,round(p.speed),round(p.chase),round(p.wait));
-  if(lead>=500)assert.ok(p.speed>=8&&p.speed<=12);
-  else if(lead>=260)assert.ok(p.speed>=10&&p.speed<=19);
-  else if(lead>=120)assert.ok(p.speed<=28);
+  if(lead>=140)assert.ok(p.speed>=6&&p.speed<=9);
+  else if(lead>=75)assert.ok(p.speed>=10&&p.speed<=14);
   else if(lead<=-280)assert.ok(p.speed>=60&&p.speed<=88);
-  else if(lead<=-135)assert.ok(p.speed>=52&&p.speed<=62);
+  else if(lead<=-135)assert.ok(p.speed>=64&&p.speed<=88);
 }
 for(const b of [...LOOPS,...WALLS,...JUMPS]){
   const s=b.s??b[0],end=b.end??b[1];
   for(const far of [true,false]){
     for(const m of [s-50,s,(s+end)/2,end]){
       const p=pace(m,340,far);
-      assert.ok(p.stunt&&p.speed>=(b.s?60:b[3]));
+      assert.ok(p.stunt&&p.speed>=(b.s?64:b[3]));
     }
     // Neighboring jumps/loops can overlap their approach protection.
     const p=pace(end+20,340,far);
@@ -46,22 +45,22 @@ try{
     if(leader===idle.player)continue;
     peak=Math.max(peak,leader.s);
     const v=leader.far?leader.speed:leader.car.speed;
-    if(!leader.far&&leader.s>170&&leader.s<250&&!leader.delay)near.push(v);
+    if(leader.s>180&&leader.s<220&&!leader.delay)near.push(v);
     if(i>=20*120){late.push(v);if(leader.far)far++;}
     for(const b of idle.bots)if(!b.far&&!b.delay&&b.pacing?.lead>45&&!b.pacing.stunt&&b.car.boost)jet++;
   }
   const base=mean(idle.bots.map(b=>b.pace));
-  console.log('stationary 25s',JSON.stringify({nominal:round(base),physicalLeader170to250:round(mean(near)),
+  console.log('stationary 25s',JSON.stringify({nominal:round(base),leader180to220:round(mean(near)),
     final5sMean:round(mean(late)),final5sCruiseTicks:far,maxLead:round(peak),boostWhileWaiting:jet,
     lastSpeeds:idle.bots.map(b=>round(b.far?b.speed:b.car.speed)),slots:idle.bots.map(b=>round(b.slotOffset))}));
-  assert.ok(near.length>100&&mean(near)<base*.68&&mean(late)<19&&peak<500&&far>0&&jet===0);
+  assert.ok(near.length>100&&mean(near)<base*.45&&mean(late)<2&&peak<=260&&far>0&&jet===0);
 }finally{idle.free();}
 
-// Delayed AI switch uses the game's own staggered checkpoint grid. All five
+// Delayed AI switch uses the game's own staggered checkpoint grid. All seven
 // models accelerate from rest, behind an already boosting player.
 const chase=make(26,false);
 try{
-  const target=[],actual=[],nominal=[],tops=Array(5).fill(0),engaged=new Set();
+  const target=[],actual=[],nominal=[],tops=Array(7).fill(0),engaged=new Set();
   let gap=0,charge=1,force=0,playerTop=0;
   const driver={car:chase.car,id:2,park:true,pace:60,lane:0};
   for(let i=0;i<120*12&&!chase.finished;i++){
@@ -72,9 +71,11 @@ try{
     for(const b of chase.bots){
       const p=b.pacing;
       gap=Math.max(gap,chase.car.s-b.s);
+      // The back row now crosses into pursuit cruise during acceleration.
+      // Record the whole pursuit but only sample jet/draft on live bodies.
+      if(!b.delay&&p.lead< -30&&!p.stunt)tops[b.id]=Math.max(tops[b.id],b.far?b.speed:b.car.speed);
       if(b.far||b.delay||p.stunt||p.lead>=-30)continue;
       if(b.car.boost)engaged.add(b.id);
-      tops[b.id]=Math.max(tops[b.id],b.car.speed);
       const input=b.controls;
       charge=Math.max(charge,input.recharge);force=Math.max(force,input.draft);
       if(b.s>CHECKS[26]+75){
@@ -86,8 +87,8 @@ try{
     base:round(mean(nominal)),target:round(mean(target)),physical:round(mean(actual)),
     sampleTicks:actual.length,peakMps:tops.map(round),maxGap:round(gap),jets:engaged.size,
     recharge:round(charge),draftMS2:round(force)}));
-  assert.ok(chase.finished&&chase.player.rank===1&&engaged.size===5&&mean(target)>mean(nominal)+10);
-  assert.ok(actual.length>300&&mean(tops)>42&&mean(actual)>mean(nominal)&&charge>1.4&&charge<=1.8&&force>0&&gap<450);
+  assert.ok(chase.finished&&chase.player.rank===1&&engaged.size===7&&mean(target)>mean(nominal)+10);
+  assert.ok(actual.length>300&&mean(tops)>42&&mean(actual)>mean(nominal)&&charge>1.4&&charge<=1.8&&force>0&&gap<280);
 }finally{chase.free();}
 
 // The player has nearly completed CP25 before enabling opponents. Each
@@ -96,7 +97,7 @@ const far=make(25,false);
 try{
   const driver={car:far.car,park:true,id:2,pace:36,lane:0},wake=[],speeds=[];
   let first=0;
-  for(let i=0;i<120*18&&wake.length<5;i++){
+  for(let i=0;i<120*24&&wake.length<7;i++){
     if(!far.bots.length&&far.car.s>10685){far.setAI(true);first=mean(far.bots.map(b=>far.car.s-b.s));}
     const old=far.bots.map(b=>b.far?b.pos.clone():null);
     driver.s=far.car.s;
@@ -114,8 +115,8 @@ try{
   }
   console.log('far chase, initial mean gap, peak speed, rejoin [id,gap,step]',round(first),
     round(Math.max(...speeds)),JSON.stringify(wake));
-  assert.ok(first>360&&Math.max(...speeds)>60&&new Set(wake.map(a=>a[0])).size===5);
-  assert.ok(wake.every(a=>a[1]>220&&a[1]<=312));
+  assert.ok(first>360&&Math.max(...speeds)>60&&new Set(wake.map(a=>a[0])).size===7);
+  assert.ok(wake.every(a=>a[1]>58&&a[1]<=61));
 }finally{far.free();}
 
 // Leave the grid occupied for a full minute. Sleeping front-runners

@@ -106,7 +106,7 @@ try{
   let n=0;while(fall.rescue&&n<35){fall.tick({});n++;}
   assert.equal(n*STEP,.25);assert.equal(fall.faults,1);
   assert.ok(fall.car.pos.distanceTo(tower.gates[0].c)<2);
-  fall.setAI(true);assert.equal(fall.bots.length,2);
+  fall.setAI(true);assert.equal(fall.bots.length,4);
   for(let i=0;i<1500;i++)fall.tick(climb(fall.car));
   const dist=fall.bots.map(b=>+b.s.toFixed(2));
   console.log('rescue',n*STEP,'s, optional rivals at',dist);
@@ -119,7 +119,7 @@ try{
   escort.onRivalEvent=(_,type)=>assert.notEqual(type,'depleted');
   for(let tick=0;tick<24000&&!escort.finished;tick++)escort.tick(climb(escort.car));
   assert.ok(escort.finished&&escort.bots.every(bot=>bot.cp>=12&&Number.isFinite(bot.s)));
-  console.log('two-rival finish, CP / rescues / station',escort.bots.map(b=>[b.cp,b.restarts,Math.round(b.s)]));
+  console.log('four-rival finish, CP / rescues / station',escort.bots.map(b=>[b.cp,b.restarts,Math.round(b.s)]));
   // The results screen freezes the race. Continue the remaining riders only.
   for(let i=0;i<60/STEP&&escort.bots.some(b=>b.time==null);i++){
     const drivers=[];escort.time+=STEP;

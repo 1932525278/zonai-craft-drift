@@ -499,7 +499,7 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
 .opponents[aria-pressed=false]{background:#e8f1e1;color:#254c45}
 .rival{position:absolute;left:0;top:0;white-space:nowrap;background:#083b46df;color:#fffcdd;border:1px solid #ffe489;border-radius:15px;padding:3px 8px;font-size:12px;line-height:16px;box-shadow:0 2px 4px #00333c40}
 .position{display:flex;align-items:center;justify-content:space-between;gap:8px;line-height:1.55;margin:5px 0}
-#rank{color:#063f40;background:var(--gold);border-radius:6px;padding:1px 6px;font-size:1.08em}
+#rank{color:#063f40;background:var(--gold);border-radius:6px;padding:1px 6px;font-size:1.08em;white-space:nowrap}
 #mileage{font-size:.84em;white-space:nowrap}
 #raceLine{height:4px;border-radius:3px;overflow:hidden;background:#001f2e9c;margin:6px 0}
 #raceLine i{display:block;background:#55ffcc;width:100%;height:100%;transform-origin:left}
@@ -517,7 +517,7 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
 #leaderboard .me{color:#083e39;background:var(--gold);border-radius:9px}
 #leaderboard b{font:italic 900 19px Arial;text-align:center;min-width:14px}
 #leaderboard small{display:block;font-size:11px;font-weight:500;opacity:.85}
-#leaderboard em{margin-left:auto;font-size:13px;font-style:normal;font-variant-numeric:tabular-nums}
+#leaderboard em{margin-left:auto;font-size:13px;font-style:normal;font-variant-numeric:tabular-nums;white-space:nowrap}
 [data-state=FINISHED] #pause .modal{width:min(94vw,430px)}
 [data-state=FINISHED] .raceSummary{display:flex;flex-direction:column;gap:5px}
 [data-state=FINISHED] #pause :is(.practice,.switches){display:none}
@@ -573,7 +573,8 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
   #pause h2{font-size:20px;margin-bottom:9px}
   .raceSummary{display:flex;flex-direction:column;gap:8px}
   #pause .tuning,.controlMode{margin:7px 0}
-  #leaderboard div{padding:3px 6px;font-size:12px;gap:6px}
+  #leaderboard div{padding:1px 6px;font-size:12px;gap:6px}
+  #leaderboard b{font-size:15px;line-height:22px}
   #leaderboard small{display:inline;margin-left:7px;font-size:10px}
   #leaderboard em{font-size:11px}
   #leaderboard{padding:6px 7px}
@@ -599,9 +600,11 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
   #pause #results div{font-size:11px;line-height:1.3;padding:2px 0}
   #pause h2{font-size:17px;margin:0 0 4px}
   #leaderboard{padding:5px}
-  #leaderboard div{font-size:11px;gap:6px;padding:1px 5px}
-  #leaderboard small{display:inline;margin-left:6px;font-size:10px}
+  #leaderboard div{font-size:12px;line-height:1.35;gap:6px;padding:1px 6px}
+  #leaderboard b{font-size:15px;line-height:22px}
+  #leaderboard small{display:inline;margin-left:7px;font-size:11px}
   #leaderboard em{font-size:11px}
+  [data-state=FINISHED] #pause .pauseSetup{align-self:center}
   #pause button.primary,#pause .modal>div:last-child{margin-top:6px}
   #pause button.primary{min-height:32px;font-size:15px}
   #pause .modal>div:last-child button{min-height:30px;font-size:12px}
@@ -633,9 +636,6 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
 }
 
 @media(max-width:350px){
-  #build .setting button.opponents{font-size:0;gap:0}
-  #build .setting .opponents:after{content:"人机 5 台";font-size:10px}
-  #build .setting .opponents[aria-pressed=false]:after{content:"人机关闭"}
   .touch #fuel{width:39vw;right:8px;padding:6px 2px}
   .touch #fuel div{width:14vw}
   #dials{padding:5px 7px}
@@ -724,8 +724,7 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
 }
 @media(max-width:365px){
   #build .setting button.opponents{font-size:0;gap:0}
-  #build .setting .opponents:after{content:"人机开启";font-size:10px}
-  #build .setting .opponents[aria-pressed=false]:after{content:"人机关闭"}
+  #build .setting .opponents:after{content:attr(data-short);font-size:10px}
   #build .setting .durability{padding:0 3px}
   #build header #presets button{padding:0 1px}
   #build #stats{top:calc(var(--top) + 176px)}
@@ -1119,4 +1118,90 @@ header #presets{margin:0}header #presets button{font-size:13px;padding:0 10px}
 #drive #fuel #driverHealth{box-shadow:0 0 0 1px #bafffa4a,0 0 9px 2px rgb(255 53 42 / var(--hit,0))}
 @media(prefers-reduced-motion:reduce){
   #drive::after{opacity:calc(var(--hit,0) * .45)}
+}
+
+/* Projected hit feedback lives below the controls and never takes a tap. */
+#hitFeedback,#hitFeedback *{pointer-events:none;user-select:none}
+#hitFeedback{position:absolute;inset:0;overflow:hidden;contain:strict}
+#hitFeedback::before{content:"";position:absolute;inset:0;opacity:var(--flare,0);
+  background:radial-gradient(ellipse at center,transparent 56%,#ffc13d36 84%,#ff6329a6)}
+#hitFeedback span{position:absolute;left:0;top:0;white-space:nowrap;font-weight:1000;
+  line-height:1.12;will-change:transform,opacity;paint-order:stroke fill}
+#hitMarker{font:900 clamp(24px,3vw,39px)/1 Arial,sans-serif;color:#fffde9;
+  -webkit-text-stroke:3px #653310;text-shadow:0 0 4px #ffc22c,0 0 10px #ff8b12}
+#hitMarker.critical{font-size:clamp(34px,4.5vw,58px);color:#ff3130;
+  -webkit-text-stroke:5px #6d131e;text-shadow:0 0 5px #ffdb4d,0 0 14px #ff6817}
+#hitMarker.critical::after{content:"✕";position:absolute;inset:0;transform:scale(.68);
+  color:#fff3a4;-webkit-text-stroke:2px #ff982a}
+.hitText{font-size:clamp(16px,1.75vw,26px);color:#fffde7;-webkit-text-stroke:3px #163332;
+  text-shadow:0 2px 0 #14292c,0 4px 6px #08112f88;font-variant-numeric:tabular-nums}
+.hitText[data-style=crit],.hitText[data-style=break]{font-size:clamp(17px,2vw,30px);
+  color:#ffe372;-webkit-text-stroke:4px #733018;text-shadow:0 2px 0 #851c16,0 0 9px #ff8d21}
+.hitText[data-style=crit]{color:#fff2b2;-webkit-text-stroke:5px #ce271c;font-style:italic}
+.hitText[data-style=ice]{color:#b4faff;-webkit-text-stroke-color:#10537d}
+#aimBanner[data-kind=weapon]{background:linear-gradient(110deg,#4f2e13f7,#342b20f2);color:#fff6d3}
+#aimBanner[data-kind=weapon] #aimFacing{color:#ffda7a}
+
+/* The sight follows the camera in CSS pixels, independently of WebGL quality. */
+#lockReticles,#lockReticles *,#radarPrompt{pointer-events:none;user-select:none}
+#lockReticles{position:absolute;inset:0;overflow:hidden;contain:strict}
+.lockReticle{--sight:#6effdb;--rim:#003e42;--glow:#00ffc3;--accent:#ffdf78;
+  position:absolute;top:0;left:0;will-change:transform}
+.lockReticle.firing{--sight:#ff4334;--rim:#681627;--glow:#ff4d1f;--accent:#fff18a}
+.lockBrackets{position:absolute;inset:0;filter:drop-shadow(0 1px 1px var(--rim)) drop-shadow(0 0 3px var(--glow));
+  animation:sightBreath 1.65s ease-in-out infinite}
+.lockBrackets b{position:absolute;width:24%;height:32%;border:solid var(--sight);
+  border-width:3px 0 0 3px;border-top-left-radius:6px;
+  box-shadow:-1px -1px 0 var(--rim),inset 1px 1px 0 var(--rim)}
+.lockBrackets b:after{content:"";position:absolute;left:2px;top:2px;width:4px;height:4px;
+  background:var(--accent);transform:rotate(45deg);box-shadow:0 0 0 1px var(--rim)}
+.lockBrackets b:nth-child(1){left:0;top:0}
+.lockBrackets b:nth-child(2){right:0;top:0;transform:scaleX(-1)}
+.lockBrackets b:nth-child(3){left:0;bottom:0;transform:scaleY(-1)}
+.lockBrackets b:nth-child(4){right:0;bottom:0;transform:scale(-1)}
+.lockBrackets:before,.lockBrackets:after{content:"";position:absolute;top:50%;left:50%;
+  transform:translate(-50%,-50%);border-radius:50%}
+.lockBrackets:after{width:5px;height:5px;background:var(--accent);box-shadow:0 0 0 1px var(--rim)}
+.lockBrackets:before{width:11px;height:11px;border:1px solid var(--sight)}
+.firing .lockBrackets{transform:scale(.94);animation:sightClose .24s ease-out}
+.firing .lockBrackets:before{border:2px solid var(--accent);animation:sightRing 1s ease-out infinite}
+.lockLabel{position:absolute;top:0;left:0;white-space:nowrap;font-size:13px;line-height:18px;
+  font-variant-numeric:tabular-nums;color:#fffbe6;background:var(--rim);border:1px solid var(--sight);
+  border-radius:5px 10px;padding:1px 8px;box-shadow:0 2px 4px #00242680}
+.firing .lockLabel{border-color:var(--accent);color:var(--accent)}
+@keyframes sightBreath{50%{opacity:.83;transform:scale(.955)}}
+@keyframes sightClose{from{transform:scale(1.04)}to{transform:scale(.94)}}
+@keyframes sightRing{to{opacity:0;transform:translate(-50%,-50%) scale(2.2)}}
+
+#radarPrompt{padding:6px 16px;white-space:nowrap;font-size:15px;line-height:1.4;
+  color:#fff9d4;background:linear-gradient(110deg,#70241b,#49291a 68%,#773218);
+  font-variant-numeric:tabular-nums;border:2px solid #ffdb79;border-radius:24px;
+  text-shadow:0 1px #42150a;box-shadow:0 2px 5px #44271d80;animation:radarPulse 1.35s ease-in-out infinite}
+#radarPrompt.firing{background:linear-gradient(#ce391c,#921427);color:#fff3a7}
+#touch .touch-right #fire.radarReady{position:relative;border-color:#fff3a6;
+  background:linear-gradient(#ff6631,#c51918 80%);box-shadow:inset 0 2px #ffbe72,0 3px #831816,0 0 16px #ffc14f}
+#fire.radarReady:after{content:"";position:absolute;inset:-3px;border:2px solid #fff3a1;
+  border-radius:inherit;pointer-events:none;animation:firePulse 1.25s ease-out infinite}
+@keyframes radarPulse{50%{border-color:#fff5a9;box-shadow:0 0 0 2px #ff9b49,0 0 13px #ff9d40}}
+@keyframes firePulse{to{inset:-9px;opacity:0}}
+@media(max-width:960px),(max-height:560px){
+  #radarPrompt{padding:4px 11px;font-size:13px}
+  .lockLabel{font-size:11px;line-height:15px;padding:1px 6px}
+  #touch .touch-right #fire.radarReady{font-size:clamp(11px,1.65vw,14px);padding:0 4px;gap:4px}
+}
+@media(orientation:landscape) and (max-height:560px){
+  [data-state=DRIVE] #toast{top:calc(var(--top) + 53px);max-width:min(48vw,calc(100vw - 400px));
+    font-size:13px;padding:6px 12px;text-wrap:balance}
+}
+@media(orientation:portrait) and (max-width:760px){
+  #radarPrompt{position:absolute;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 211px);
+    left:50%;transform:translateX(-50%)}
+  #readouts:has(#radarPrompt:not([hidden])) #flight{margin-bottom:50px}
+  #readouts:has(#radarPrompt:not([hidden])) #combat{margin-bottom:42px}
+  #drive #readouts:has(#radarPrompt:not([hidden])):has(#combat:not([hidden])) #flight{margin-bottom:92px}
+  #aimPart{white-space:normal;text-wrap:balance}
+  #aimBanner{max-width:calc(100vw - 2 * var(--edge))}
+}
+@media(prefers-reduced-motion:reduce){
+  .lockBrackets,.firing .lockBrackets,.firing .lockBrackets:before,#radarPrompt,#fire.radarReady:after{animation:none}
 }

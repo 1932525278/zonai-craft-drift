@@ -7,25 +7,50 @@ import { measure } from './physics.js';
 const clamp=THREE.MathUtils.clamp;
 const v=(x,y,z)=>new THREE.Vector3(x,y,z);
 const directional=p=>isAimed(p)||PARTS[p.type].wheel||['thruster','seat','bumper','fin','wing'].includes(p.type);
-// Scaled spherical sector: the rim approaches a great circle at 180°.
-function sector({halfRad:a,range}){
-  const root=new THREE.Group(),r=2.6*range/95+.65,w=r*Math.sin(a),h=r*Math.cos(a);
-  const mat=new THREE.MeshBasicMaterial({color:0x19ffd1,transparent:true,opacity:.18,
-    depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
-  const cap=new THREE.Mesh(new THREE.SphereGeometry(r,48,20,0,Math.PI*2,0,a),mat);
-  cap.rotation.x=-Math.PI/2;root.add(cap);
-  if(h>.01){
-    const cone=new THREE.Mesh(new THREE.ConeGeometry(w,h,48,1,true),mat);
-    cone.rotation.x=Math.PI/2;cone.position.z=-h/2;root.add(cone);
+// Sample yaw and elevation on the same local -Z sphere as the gimbals.
+// The four boundary curves fan back to the socket, closing the wedge.
+function sector({weapon,aimHalfRad,aimVHalfRad,halfRad,vHalfRad,range}){
+  const h=weapon?aimHalfRad:halfRad,p=weapon?aimVHalfRad:vHalfRad;
+  const root=new THREE.Group(),r=2.6*range/95+.65,steps=40,stride=steps+1;
+  const points=[],faces=[],sides=[],lines=[];
+  const at=(i,j)=>j*stride+i;
+  for(let j=0;j<=steps;j++){
+    const el=p*(2*j/steps-1),horizontal=r*Math.cos(el);
+    for(let i=0;i<=steps;i++){
+      const az=h*(2*i/steps-1),k=at(i,j);
+      points.push(v(-horizontal*Math.sin(az),r*Math.sin(el),-horizontal*Math.cos(az)));
+      if(i&&j)faces.push(k-stride-1,k-stride,k,k-stride-1,k,k-1);
+    }
   }
-  const lines=new THREE.LineBasicMaterial({color:0xa2ffec,transparent:true,opacity:.94,depthWrite:false});
-  const path=pts=>root.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),lines));
-  path(Array.from({length:65},(_,i)=>v(w*Math.cos(i*Math.PI/32),w*Math.sin(i*Math.PI/32),-h)));
-  for(const t of [0,Math.PI/2]){
-    path([v(0,0,0),...Array.from({length:41},(_,i)=>{
-      const b=(i/20-1)*a;
-      return v(r*Math.sin(b)*Math.cos(t),r*Math.sin(b)*Math.sin(t),-r*Math.cos(b));
-    }),v(0,0,0)]);
+  const origin=points.length;
+  points.push(v(0,0,0));
+  for(const edge of [i=>at(i,0),i=>at(steps,i),i=>at(steps-i,steps),i=>at(0,steps-i)]){
+    lines.push(points[origin],points[edge(0)]);
+    for(let i=1;i<=steps;i++){
+      sides.push(origin,edge(i),edge(i-1));
+      lines.push(points[edge(i-1)],points[edge(i)]);
+    }
+  }
+  const shell=new THREE.BufferGeometry().setFromPoints(points).setIndex([...faces,...sides]);
+  // Both angular lengths are measured from the central ray to the rim.
+  shell.parameters={radius:r,thetaLength:h,hHalfRad:h,vHalfRad:p};
+  const glass={transparent:true,depthWrite:false,depthTest:false,toneMapped:false};
+  const mat=new THREE.MeshBasicMaterial({...glass,color:weapon?0xffa214:0x19ffd1,
+    opacity:weapon?.23:.19,side:THREE.DoubleSide});
+  const cap=new THREE.Mesh(shell,mat);
+  root.add(cap);
+  const outline=new THREE.LineBasicMaterial({...glass,color:weapon?0xffcc56:0x55ffdc,opacity:.95});
+  const edges=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),outline);
+  edges.renderOrder=2;root.add(edges);
+  // Solid light cores remain visible on both bright sky and dark bodywork.
+  for(const axis of [i=>at(i,steps/2),i=>at(steps/2,i)]){
+    const arc=new THREE.CatmullRomCurve3(Array.from({length:stride},(_,i)=>points[axis(i)]));
+    for(const halo of [true,false]){
+      const color=halo?(weapon?0xd86600:0x007565):(weapon?0xfff1a5:0xc2fff0);
+      const tube=new THREE.Mesh(new THREE.TubeGeometry(arc,steps,halo?.047:.022,6),
+        new THREE.MeshBasicMaterial({...glass,color,opacity:halo?.52:1}));
+      tube.renderOrder=halo?3:4;root.add(tube);
+    }
   }
   return root;
 }
@@ -155,14 +180,21 @@ export class Builder{
     if(this.cone)this.cone.visible=false;
     this.cursor.visible=false;
     const selected=this.tool==='place'&&directional(this);
-    const key=this.inspectType||(selected?this.type:null);
-    let p=null;
+    const key=this.inspectType||(selected&&(isAimed(this)||!hovered||!isAimed(hovered))?this.type:null);
+    let p=null,compactFan=false;
     if(this.root.visible&&this.car){
       if(key){
         // Touch has no hover. Preview on the near side of the grid, clear of
         // the toolbar, without actually selecting a placement for the user.
-        const anchor=this.target??{x:Math.round(1.7*Math.sin(this.angle)),y:1,z:Math.round(1.7*Math.cos(this.angle))};
-        p={...this.placement(key),x:anchor.x,y:anchor.y,z:anchor.z};
+        const placement=this.placement(key);
+        // Put the tall fan beside the car so the chassis does not obscure
+        // the lower arc. A real grid hover always uses the actual socket.
+        const aimed=isAimed(placement);
+        compactFan=aimed&&!this.target&&
+          (PARTS[key].angle!==30||placement.pitch!==0||Math.cos(this.angle-yaw(placement))<=0);
+        const angle=this.angle+(compactFan?.8:aimed?.47:0),distance=compactFan?2:aimed?2.85:1.7;
+        const anchor=this.target??{x:Math.round(distance*Math.sin(angle)),y:1,z:Math.round(distance*Math.cos(angle))};
+        p={...placement,x:anchor.x,y:anchor.y,z:anchor.z};
         if(!this.target){
           while(this.plan.some(q=>overlap(q,p)))p.y++;
           if(this.ghost){
@@ -183,16 +215,21 @@ export class Builder{
       this.cursor.setDirection(p.type==='thruster'?exhaust(p).negate():aimForward(p));
       this.cursor.visible=true;
       const s=PARTS[p.type];
-      const tint=0x63ffe3;
+      const tint=s.weapon?0xffd14b:0x63ffe3;
       this.cursor.setColor(tint);this.shaft.material.color.setHex(tint);
-      this.cursor.setLength(s.fcs?2.28:1.55,.4,.32);
-      if(!s.fcs)return;
+      if(!aimed){this.cursor.setLength(1.55,.4,.32);return;}
       if(!this.sectors.has(p.type)){
         const mesh=sector(s);this.sectors.set(p.type,mesh);this.root.add(mesh);
       }
       const cone=this.cone=this.sectors.get(p.type);
       cone.visible=true;cone.position.copy(this.cursor.position);
       cone.quaternion.copy(aimQuaternion(p));
+      // Fit broad unplaced previews between the toolbars. Only the display
+      // radius changes. Actual grid sockets retain the normal range scale.
+      const radius=cone.children[0].geometry.parameters.radius;
+      const preview=compactFan?Math.min(radius,1.1+.006*s.range):radius;
+      cone.scale.setScalar(preview/radius);
+      this.cursor.setLength(Math.min(s.fcs?2.28:1.55,.76*preview),.4,.32);
     }else if(this.target&&this.valid){
       const t=this.target;
       this.cursor.position.copy(this.ghost.position);

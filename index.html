@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="左纳乌怪车">
   <link rel="manifest" href="./manifest.webmanifest">
-  <title>左纳乌怪车工坊 V11.0 全向激战版</title>
+  <title>左纳乌怪车工坊 V12.2 八车竞速版</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'%3E%3Ccircle cx='25' cy='25' r='25' fill='%23027064'/%3E%3Cpath d='M25 4 42 25 25 46 8 25Z' fill='%23ffcb45'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
 </head>
@@ -44,7 +44,7 @@
           <use href="#star" x="49" y="74"/><use href="#star" x="817" y="152"/>
           <path fill="#ffdc64" stroke="#095444" stroke-width="4" d="M155 201 430 193 705 201 430 214Z"/>
           <path fill="#075749" stroke="#ffdc64" stroke-width="3" d="M244 188H616L603 204 608 223H252L257 204Z"/>
-          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="24" letter-spacing="2" font-weight="900">V11.0 全向激战版</text>
+          <text x="430" y="215" fill="#ffec98" text-anchor="middle" font-size="24" letter-spacing="2" font-weight="900">V12.2 八车竞速版</text>
         </svg>
       </h1>
       <div class="launch"><div class="maps glass" aria-label="地图">
@@ -121,6 +121,8 @@
       <div class="buildhint glass">单击拼接 · 右键拆除 · 拖动环视 · 滚轮缩放</div>
     </section>
     <section id="drive" hidden>
+      <div id="lockReticles" aria-hidden="true"></div>
+      <div id="hitFeedback" aria-hidden="true"><span id="hitMarker" hidden>✕</span></div>
       <div id="rivals" aria-hidden="true"></div>
       <div id="dials" class="glass">
         <div class="speedRow"><span><b id="speed">0</b> km/h</span>
@@ -148,6 +150,7 @@
       <div id="readouts">
       <div id="flight" class="glass" hidden></div>
       <div id="combat" class="glass" hidden></div>
+      <div id="radarPrompt" hidden></div>
       <div id="fuel" class="glass">
         <i data-i="bolt"></i><div id="energy" role="meter" aria-label="剩余电量" aria-valuemin="0" aria-valuemax="100"><span></span></div>
         <b id="charge">100%</b><small class="powerDraw"><strong id="watts">0 W</strong><em id="capacity"></em></small>
@@ -181,7 +184,7 @@
           </div>
         </div>
         <div class="touch-right">
-          <button id="fire" data-code="KeyF" hidden><i data-i="target"></i>开火</button>
+          <button id="fire" data-code="KeyF" hidden><i data-i="target"></i><span id="fireLabel">开火</span></button>
           <button data-code="ShiftLeft">漂移</button>
           <button data-code="Space">喷射</button>
           <button data-code="KeyS">倒车</button>
@@ -230,12 +233,14 @@
         <p><b>车损</b>　撞击会损伤碰撞位置的零件，保险杠可保护邻近零件。冒烟表示耐久低于 45%，耗尽会飞脱。按 R 回到检查点并修复，或在车库选择「坚固无损」。</p>
         <p><b>驾驶员</b>　真实易损模式下，驾驶员有 150 点生命。座椅遭到攻击或猛烈碰撞会扣血，紧邻的车架和附近的保险杠能减伤。阵亡计 1 次失误，自动从检查点满血满电出发。击倒对手额外得 250 分。</p>
         <p><b>上路</b>　W / S 前进倒车，A / D 转向，Shift 漂移，空格喷射。E 弹射，G 收放气球。装上不倒翁可平衡车身，保留足够车速才能贴墙和倒挂。</p>
-        <p><b>武装</b>　选「武装战车」或打开「武装」。U / I / O 选三档火控，J / K / L / N / M 选激光、加农炮、火焰、冰霜或导弹。青绿锥体标示索敌范围，箭头指向瞄准中心。Q / E 调整水平朝向，F 循环切换平射、斜上、垂直朝上和斜下。</p>
-        <p><b>交火</b>　驾驶时按住 F / J 或「开火」。紧贴火控的武器跟随该火控，独立武器跟随朝向最接近的火控。失去火控后按安装方向直射。松开油门、喷射与开火可回充。击落对手零件得 100 分。结霜后轮胎打滑 3 秒。重炮后坐力强，近距离爆炸会把自己也震开。</p>
+        <p><b>武装</b>　选「武装战车」或打开「武装」。U / I / O 选三档火控，J / K / L / N / M 选激光、加农炮、火焰、冰霜或导弹。青绿扇面标示火控索敌范围，金橙扇面标示武器射界。两道亮弧分别表示水平和垂直范围。Q / E 调整朝向，F 循环切换平射、斜上、垂直朝上和斜下。</p>
+        <p><b>雷达</b>　待机索敌不耗电。青玉瞄准框标出射界内的目标，开火时变为红金色。看见后方或视野外锁定提示，按住 F 或点「开火」即可反击。</p>
+        <p><b>交火</b>　按住 F / J 或「开火」。武器跟随紧贴的火控，其余武器跟随朝向最接近的火控。锁定目标进入武器射界和射程才会开火。全部火控失效后按安装方向直射。松开油门、喷射与开火可回充。击落零件得 100 分，击倒驾驶员得 250 分。结霜打滑 3 秒。近距离开炮小心爆炸冲击！</p>
+        <p><b>破障</b>　武器或冲撞都能破障。打爆彩球得 100 分、回电 4%，击碎立柱得 120 分、积木墙得 150 分。带金色加号的能量箱可得 80 分、回电 8%。</p>
         <p><b>滑翔</b>　装 9 号滑翔翼和 0 号尾翼，搭配 7 号不倒翁可启用空中飞控增稳（松手自动改平、转弯防翻滚、喷射防后空翻）。S / ↓ 抬头，↑ 压头增速，A / D 柔和压弯，失速时先压头恢复空速再轻拉抬头。</p>
         <p><b>跑酷</b>　全程 11.2 公里，依次穿过 27 道青金拱门。暂停可选分段练习，练习不计纪录。黑黄箭牌指弯，红白箭牌提示发卡，提前收油再切线，E 弹过风车。剪刀门顶灯变绿时冲，变黄时准备收油。紫色桥面会左右倾斜，沿白线压稳。金桥中央加速，侧桥有风车。贴墙和回环前自动收球。</p>
         <p><b>攀登</b>　用减号选摩托窄胎。W 控油，↓ 后仰翘头，↑ 前压防翻。三连蘑菇前稳在 70～80 km/h，窄弯提前收油。按 E 跳过扫杆，等小闸门打开再过桥。</p>
-        <p><b>溪谷越野</b>　全程 2.4 公里，过 10 道驿门登顶。小轮可沿浅色碎石高坎绕开泥潭和深水。单侧陷泥时向干地一侧反打方向，进乱石坡前先减速。暂停可开启两台越野陪跑车或选择分段练习。</p>
+        <p><b>溪谷越野</b>　全程 2.4 公里，过 10 道驿门登顶。小轮可沿浅色碎石高坎绕开泥潭和深水。单侧陷泥时向干地一侧反打方向，进乱石坡前先减速。暂停可开启四台越野陪跑车或选择分段练习。</p>
         <p><b>体感</b>　手机用 HTTPS 打开，点「陀螺仪」授权。按平时握姿点「校准水平」，侧倾转弯，后仰抬头。点「标准」可调灵敏度。</p>
         <p><b>救援</b>　R 回检查点修复，T 从头重跑，B 改车后继续当前关卡，P 或 Esc 暂停。手机端支持「左手全向摇杆（上下控制抬头/压头）」与「独立十字俯仰按键」一键切换，横屏视野更宽。</p>
         <button class="primary" data-act="close">知道了</button>

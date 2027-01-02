@@ -1,6 +1,6 @@
 import R from '../vendor/rapier.mjs';
 import {Vector3 as V,Matrix4,Quaternion,MathUtils} from '../vendor/three.module.min.js';
-import {section,EXTRAS,widthAt} from './track.js';
+import {section,EXTRAS,widthAt,energyCrates} from './track.js';
 import * as highland from './highland.js';
 import * as trials from './trials.js';
 import {roadX,roadYaw,sampleWorldHeight} from './coast.js';
@@ -9,21 +9,29 @@ const {clamp}=MathUtils;
 export const rewards=['shield','energy','turbo','coins'];
 export const labels={shield:'无敌护盾',energy:'无限电量',turbo:'超频加速',coins:'金币雨 +500'};
 export const CAR=0x0001fffd,PROTECTED=0x0001fff8,DEBRIS=0x00020002,MACHINE=0x0004ffff;
-const coastCells=[65,165,255,385,460,620,740,880].map(s=>['cell',s,0]);
+const coastExtras=[
+  ...[65,165,255,385,460,620,740,880].map(s=>['cell',s,0]),
+  ['brick',114,-10.6],['brick',368,10.7],['brick',566,-10.7],['brick',812,-10.8],['brick',957,14]
+];
+const supplies={parkour:energyCrates,trials:trials.energyCrates,highland:highland.energyCrates,
+  coast:[[82,9.7],[117,-8.5],[209,-10],[365,9.8],[571,-9.4],[694,9.6],[817,-9.5],[960,11.4]]};
+const ballColors=[0xff4347,0xff8221,0xffc122,0x14c898,0x0099d6,0x664ede,0xb24cd8];
 function coastRow(s){
   const x=roadX(s),yaw=roadYaw(s);
   return {c:new V(x,sampleWorldHeight(x,-s).height,-s),r:new V(Math.cos(yaw),0,-Math.sin(yaw))};
 }
-export function layout(map){
+export function layout(map,rows){
   const tower=map==='trials',coast=map==='coast',valley=map==='highland';
   const road=valley?highland.section:coast?coastRow:tower?trials.section:section;
-  return (valley?highland.extras:coast?coastCells:tower?trials.extras:EXTRAS).map(([kind,s,x])=>{
+  rows??=valley?highland.extras:coast?coastExtras:tower?trials.extras:EXTRAS;
+  return rows.map(([kind,s,x])=>{
     const {c,r}=road(s);
     const f=road(s+.1).c.sub(road(s-.1).c).projectOnPlane(r).normalize(),u=r.clone().cross(f);
     const q=new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(r,u,f.clone().negate()));
     const w=valley?highland.widthAt(s):coast?17:tower?trials.width(s):widthAt(s);
     const side=kind==='fan'?x:0;
     const p=valley?highland.point(s,x):c.clone().addScaledVector(r,side?side*(w/2+2):x);
+    if(coast&&x)p.y=sampleWorldHeight(p.x,p.z).height;
     return {kind,s,p,q,r,u,f,w,side,until:0,hit:-Infinity,blocks:[],cool:new WeakMap()};
   });
 }
@@ -35,11 +43,61 @@ export function installExtras(arena){
       .setCollisionGroups(MACHINE).setFriction(.35));
     arena.types.set(col.handle,o);o.col=col;
   }
+  const crates=layout(arena.map,(supplies[arena.map]??[]).map(([s,x])=>['box',s,x]));
+  for(const {kind,p,u,q,s} of crates){
+    const home=p.addScaledVector(u,.625);
+    const rb=arena.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...home.toArray())
+      .setRotation(q).setSleeping(true).setCcdEnabled(true));
+    const col=arena.world.createCollider(R.ColliderDesc.cuboid(.615,.615,.615)
+      .setMass(.86).setRestitution(.32).setFriction(.55),rb);
+    const box={kind,rb,col,home,q,s,energy:true,hit:false};
+    arena.crates.push(box);arena.types.set(col.handle,box);
+  }
+  // One list for line-of-sight queries, streams, explosions and collisions.
+  arena.destructibles=[...arena.extras.filter(o=>o.kind==='brick'),...arena.crates,...arena.pins,...arena.balls];
+  for(const o of arena.destructibles){
+    o.hp=o.maxHp=({brick:72,box:36,pin:60,boulder:42})[o.kind];o.until=0;
+    if(o.kind==='boulder')o.color=ballColors[o.i%ballColors.length];
+  }
+}
+export const intact=o=>o?.hp>0&&!o.until&&(!o.rb||o.rb.isEnabled())&&o.col.isEnabled();
+export const propCenter=o=>new V().copy((o.rb??o.col).translation());
+
+// Award the finishing hit exactly once, including multiple contacts or
+// overlapping blasts in a single physics tick. Legacy coastal stacks keep
+// their own combo event. Energy crates pay the same reward on every map.
+export function hurtProp(arena,o,car,amount,kind,pos,emit=car.listener){
+  if(!intact(o)||amount<=0)return;
+  o.hp=Math.max(0,o.hp-amount);
+  const broken=!o.hp;
+  let score=0,charge=0;
+  if(broken){
+    pos=propCenter(o);
+    if(o.kind==='brick'){
+      score=150;charge=arena.map==='highland'?.04:0;
+      smash(arena,o,car,emit,kind!=='impact');
+    }else{
+      o.col.setEnabled(false);
+      o.rb?.setEnabled(false);
+      if(o.kind==='box'){
+        o.hit=true;
+        if(o.energy){score=80;charge=.08;o.until=arena.time+20;}
+        else emit?.('box',pos);
+      }else if(o.kind==='boulder'){
+        o.active=false;o.until=arena.time+4;score=100;charge=.04;
+      }else{
+        o.until=arena.time+20;score=120;
+      }
+    }
+    if(charge)car.recharge(charge);
+  }
+  emit?.('hit',{kind,target:o.kind,contact:o.col.handle,pos:pos.clone(),damage:amount,broken,critical:broken||kind==='cannon',
+    score,charge,color:o.color});
 }
 export function brickPosition(o,i){
   return new V((i%4-1.5)*1.17,Math.floor(i/4)*.9+.45,0).applyQuaternion(o.q).add(o.p);
 }
-export function smash(arena,o,car,emit,remote=false){
+function smash(arena,o,car,emit,remote){
   o.until=arena.time+20;o.hit=arena.time;o.col.setEnabled(false);
   const v=remote?14:car.vel.dot(o.f);
   for(let i=0;i<12;i++){
@@ -53,7 +111,7 @@ export function smash(arena,o,car,emit,remote=false){
     o.blocks.push(rb);
   }
   if(!remote)car.rb.applyImpulse(o.f.clone().multiplyScalar(-.105*v*car.mass),true);
-  emit('smash',o.p);
+  emit?.('smash',o.p);
 }
 export function updateExtras(arena,cars){
   for(const o of arena.extras){
@@ -64,7 +122,17 @@ export function updateExtras(arena,cars){
       o.blocks.length=0;
     }
     if(o.until&&arena.time>=o.until&&!cars.some(c=>c.pos.distanceToSquared(o.p)<36)){
-      o.until=0;o.col.setEnabled(true);
+      o.until=0;o.hp=o.maxHp;o.col.setEnabled(true);
+    }
+  }
+  for(const group of [arena.pins,arena.crates])for(const o of group??[]){
+    if(!o.until||arena.time+1e-8<o.until)continue;
+    const p=o.home??o.col.translation();
+    if(cars.some(c=>c.pos.distanceToSquared(p)<36))continue;
+    o.until=0;o.hp=o.maxHp;o.col.setEnabled(true);
+    if(o.home){
+      o.hit=false;o.rb.setTranslation(o.home,false);o.rb.setRotation(o.q,false);
+      o.rb.setEnabled(true);o.rb.sleep();
     }
   }
 }
@@ -125,7 +193,8 @@ export function interact(car,emit){
       const strength=(arena.map==='trials'?18:47)*clamp((8-Math.abs(z))/3,0,1);
       car.wind.addScaledVector(o.r,-o.side*strength).addScaledVector(o.u,strength*.09);
     }else if(o.kind==='brick'){
-      if((Math.abs(v)>8||car.powers.shield>now)&&touches(car,o))smash(arena,o,car,emit);
+      if((Math.abs(v)>8||car.powers.shield>now)&&touches(car,o))
+        hurtProp(arena,o,car,o.hp,'impact',o.p,emit);
     }else if(o.kind==='item'||o.kind==='cell'){
       if(Math.abs(x)<1.75&&Math.abs(z)<1.65&&y>-.35&&y<3.4){
         o.until=now+20;o.hit=now;

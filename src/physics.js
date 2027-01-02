@@ -1,6 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import RAPIER from '../vendor/rapier.mjs';
-import {CAR,DEBRIS,interact} from './interactions.js';
+import {CAR,DEBRIS,interact,hurtProp} from './interactions.js';
 import * as highland from './highland.js';
 import * as trials from './trials.js';
 import { PARTS,isWheel,moveWheel,exhaust,yaw,Y,thrustOf,restoreFinish,syncFinish } from './parts.js';
@@ -560,14 +560,8 @@ export class Vehicle{
       const velocity=state?velocityAt(state,pos):rb.velocityAtPoint(pos);
       vClose=Math.abs(velocityAt(this,pos).sub(velocity).dot(normal));
     }
-    if(kind==='box'&&!other.hit){
-      other.hit=true;emit('box',new V().copy(other.rb.translation()));
-      const offset=new V().copy(other.rb.translation()).sub(this.pos).dot(this.right);
-      const impulse=this.forward.clone().multiplyScalar(this.bumpers?6:2)
-        .addScaledVector(Y,this.bumpers?5:2).addScaledVector(this.right,offset<0?-3:3);
-      other.rb.applyImpulse(impulse,true);
-      this.rb.applyImpulse(impulse.negate(),true);
-    }
+    if(other?.maxHp&&(kind==='box'||vClose>8))
+      hurtProp(arena,other,this,other.hp,'impact',pos,emit);
     if(impulse>1&&(!landing||vClose>8))emit('impact',{kind,impulse,index:n.index,pos,vClose});
     if(!this.fragile||n.hitTimer>0||kind==='box')return;
     const heavy=hazards.has(kind),cockpit=n.p.type==='seat';
@@ -654,7 +648,7 @@ export class Vehicle{
     const rb=this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...p.toArray()).setRotation(q)
       .setLinvel(...v.toArray()).setAngvel(this.omega.clone().add(new V(3,6,-5))).setCcdEnabled(true));
     this.world.createCollider(cuboid(n.p).setRestitution(.35).setCollisionGroups(DEBRIS),rb);
-    this.debris.push({rb,n});
+    this.debris.push({rb,n,at:this.arena.time});
     this.arena.types.delete(n.col.handle);
     this.world.removeCollider(n.col,true);
     this.nodes.splice(this.nodes.indexOf(n),1);
@@ -707,12 +701,12 @@ export class Vehicle{
       if(a.fan){
         a.fan.rotation.z+=dt*(this.boost?38:4);a.flame.visible=this.boost;a.flame.scale.y=.83+Math.random()*.34;
       }
-      syncFinish(o,n.damage,n.hitFlash,this.energy,this.frostTime);
+      syncFinish(o,n.damage,n.p.type==='seat'?this.driverHitFlash:n.hitFlash,this.energy,this.frostTime);
     }
     const inv=this.q.clone().invert();
-    for(const {n,rb} of this.debris){
+    for(const {n,rb,at} of this.debris){
       const o=car.children[n.index];
-      restoreFinish(o);syncFinish(o,1,0,0);
+      restoreFinish(o);syncFinish(o,1,Math.max(0,1-(this.arena.time-at)*9),0);
       o.position.copy(rb.translation()).sub(this.origin).applyQuaternion(inv);
       o.quaternion.copy(rb.rotation()).premultiply(inv);
       if(n.p.type==='balloon')o.position.addScaledVector(Y.clone().applyQuaternion(o.quaternion),-.475);

@@ -53,7 +53,7 @@ export class Arena{
     const w=this.world=new R.World({x:0,y:-GRAVITY,z:0});
     w.timestep=STEP;w.maxCcdSubsteps=4;w.numSolverIterations=6;
     this.queue=new R.EventQueue(true);
-    this.planks=[];this.hazards=[];this.balls=[];this.crates=[];
+    this.planks=[];this.hazards=[];this.balls=[];this.crates=[];this.pins=[];
     this.types=new Map();
     if(map==='highland'){
       this.mesh(highland.terrain());
@@ -69,7 +69,7 @@ export class Arena{
       for(const p of cratePositions()){
         const rb=w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(...p.toArray()).setCcdEnabled(true).setSleeping(true));
         const col=w.createCollider(R.ColliderDesc.cuboid(.615,.615,.615).setMass(.86).setFriction(.37).setRestitution(.32),rb);
-        const item={rb,kind:'box',hit:false};
+        const item={rb,col,kind:'box',hit:false};
         this.crates.push(item);this.types.set(col.handle,item);
       }
     }else if(map==='trials'){
@@ -113,7 +113,9 @@ export class Arena{
         const {pivot,q}=hazardPose(h,0);
         const col=w.createCollider(R.ColliderDesc.cuboid(...extents(h)).setTranslation(...pivot.toArray())
           .setRotation(q).setRestitution(h.kind==='pin' ? .88:.08).setFriction(.26));
-        this.types.set(col.handle,{kind:h.kind,h});
+        const item={kind:h.kind,h,col};
+        if(h.kind==='pin')this.pins.push(item);
+        this.types.set(col.handle,item);
       }
       for(const [start,end,side] of BARRIERS){
         for(let s=start;s<end;s+=2)for(const j of [-1,1]){
@@ -154,7 +156,7 @@ export class Arena{
       for(const slope of SLOPES)for(let i=0;i<slope.count;i++){
         const rb=w.createRigidBody(R.RigidBodyDesc.dynamic().setCcdEnabled(true));
         const col=w.createCollider(R.ColliderDesc.ball(BALL_RADIUS).setMass(3.85).setRestitution(.51).setFriction(.78),rb);
-        const item={rb,i,slope,center:new V(),kind:'boulder',cycle:0};
+        const item={rb,col,i,slope,center:new V(),kind:'boulder',cycle:0};
         this.balls.push(item);this.types.set(col.handle,item);
         this.roll(item,slope.end-10-i*(slope.end-slope.s-25)/slope.count);
       }
@@ -175,14 +177,15 @@ export class Arena{
   }
   roll(item,s=item.slope.end-5,cars=[]){
     const {rb,i}=item;
-    if(item.cycle)s-=((i*23+item.cycle*17)%103);
+    if(item.cycle)s-=((i*23+item.cycle*17)%(item.until?13:103));
     const row=section(s);
     let lane=lanes[(i+7*item.cycle++)%lanes.length];
     // Do not respawn on top of a driver cresting the hill.
     for(let j=0;j<lanes.length&&(cars.some(c=>c.pos.distanceToSquared(at(row,lane,2))<8**2)||
-      this.balls.some(b=>b!==item&&b.slope===item.slope&&Math.abs(s-b.station)<6&&b.center.distanceToSquared(at(row,lane,2))<5**2));j++)
+      this.balls.some(b=>b!==item&&!b.until&&b.slope===item.slope&&Math.abs(s-b.station)<6&&b.center.distanceToSquared(at(row,lane,2))<5**2));j++)
       lane=lanes[(i+7*item.cycle+j)%lanes.length];
     item.center.copy(at(row,lane,BALL_RADIUS+.25+(i%3)*.55));
+    item.hp=item.maxHp;item.until=0;
     rb.setTranslation(item.center,true);
     rb.setLinvel(row.f.clone().multiplyScalar(-(item.slope.count===22?18:13)-(i%7)*.87).addScaledVector(row.r,(i%5-2)*.94),true);
     rb.setAngvel(row.r.clone().multiplyScalar(-5-i*.2),true);
@@ -192,6 +195,11 @@ export class Arena{
     this.time+=STEP;this.drivers=cars;updateExtras(this,cars);
     for(const item of this.objects){
       const {rb,h,slope}=item;
+      if(slope&&item.until){
+        if(this.time+1e-8<item.until)continue;
+        this.roll(item,undefined,cars);
+        item.col.setEnabled(true);
+      }
       if(item.outUntil){
         if(this.time<item.outUntil)continue;
         item.outUntil=0;rb.setBodyType(R.RigidBodyType.KinematicPositionBased,true);

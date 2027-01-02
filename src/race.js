@@ -79,7 +79,7 @@ export class Race{
     for(const bot of this.bots)bot.before(this,drivers);
     if(!this.rescue)drivers.push({car,input,emit:(t,d)=>{
       if(t==='item'&&d==='coins')this.score+=500;
-      if(t==='smash')this.score+=150;
+      if(t==='hit'&&d.broken&&d.target!=='car')this.score+=d.score;
       if(t==='destroy')this.score+=100;
       if(t==='land'){
         this.jump=Math.max(this.jump,d);

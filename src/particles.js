@@ -2,6 +2,7 @@ import {PARTS,Y} from './parts.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 const schemes={
+  contact:[0x4afff6,0xc2ffff,0xffffff],pin:[0x7f4aff,0x44ffda,0xff5273],brick:[0xff5052,0x1dd1ac,0xffc32c],
   flame:[0xff5520,0xffc248,0xff8425],frost:[0x6cdbff,0xc2ffff,0xeffaff],
   mud:[0x301b0f,0xa76835,0x170e09],dust:[0xf1c48c,0xbd915e,0xe4b87b],spray:[0x9be9ff,0xd6fff9,0xffffff],
   sparks:[0x25fff2,0xffca32,0xff3b38],break:[0x0cffa7,0xafff55,0x38fffb],celebrate:[0xff5555,0xffce19,0x55ffef],
@@ -42,6 +43,8 @@ export class Particles{
       aura:batch(new THREE.CylinderGeometry(.139,.139,1,8),0x13ffc7,.35),
       cannon:batch(new THREE.IcosahedronGeometry(.215,1),0xffce47),
       missile:batch(new THREE.ConeGeometry(.15,.69,7),0x65ffde),
+      flash:batch(new THREE.IcosahedronGeometry(1,2),0xfffbe1,.98),
+      fireball:batch(new THREE.IcosahedronGeometry(1,1),0xff6819,.68),
       wave:batch(new THREE.TorusGeometry(1,.029,6,56).rotateX(-Math.PI/2),0xffffff,.94)
     };
     const diamond=this.diamond=new THREE.Group();
@@ -50,12 +53,12 @@ export class Particles{
         color,transparent:true,opacity,depthWrite:false,depthTest:false,toneMapped:false}));
       ring.renderOrder=opacity===1?11:10;diamond.add(ring);
     }
-    diamond.visible=false;scene.add(diamond);this.waves=[];this.waveColor=new THREE.Color();
+    diamond.visible=false;scene.add(diamond);this.waves=[];this.flashes=[];this.waveColor=new THREE.Color();
   }
   clear(){
     this.pool.forEach(a=>a.life=0);this.lines.forEach(l=>l.life=0);
     this.mesh.count=this.vapor.count=this.crystals.count=0;
-    this.diamond.visible=false;this.waves.length=0;
+    this.diamond.visible=false;this.waves.length=this.flashes.length=0;
     for(const m of Object.values(this.combatMeshes))m.count=0;
   }
   ring(pos,axis,radius,color,life,drift=0){
@@ -65,13 +68,33 @@ export class Particles{
   muzzle({kind,pos,dir}){
     const power=PARTS[kind].shockwave;
     this.ring(pos,dir,power,kind==='cannon'?0xffb632:0x70ffed,.17+.04*power,3);
+    this.flashes.push({pos:pos.clone().addScaledVector(dir,.26),radius:power*.3,life:.105,age:0,dir});
+    this.burst('ember',pos,17,dir);
+  }
+  shatter({pos,target,color}){
+    const ball=target==='boulder',small=target==='box',radius=small?1.6:3.25;
+    this.ring(pos,Y,radius,color??0xffd343,.29);
+    if(ball)this.ring(pos,new THREE.Vector3(.5,.2,1),radius*.85,0xffffed,.23);
+    this.burst('sparks',pos,small?12:24);
+    const palette=ball?[color,color,0xfffbec,color,0x78ffeb,0xffca46]:schemes[target];
+    const total=Math.round((ball?64:small?26:40)*this.density);
+    for(let i=0;i<total;i++){
+      const a=this.pool[this.index++%this.pool.length];
+      a.kind=small?'box':'shard';a.c.setHex(palette[i%palette.length]);
+      a.v.randomDirection();
+      a.p.copy(pos).addScaledVector(a.v,radius*(.12+.33*Math.random()));
+      a.v.multiplyScalar(5+Math.random()*10);a.v.y+=5;
+      a.size=(small?.075:.17)*(.7+Math.random());
+      a.life=a.max=.4+Math.random()*.54;
+    }
   }
   explosion({pos,radius,kind}){
     const heavy=kind==='cannon',power=PARTS[kind].shockwave;
+    this.flashes.push({pos:pos.clone(),radius:radius*.61,life:heavy?.33:.26,age:0});
     this.ring(pos,Y,radius,0xffbc30,.29+.09*power);
     this.ring(pos,new THREE.Vector3(1,.38,.45),radius*.91,heavy?0xffd867:0xff8b27,.34);
     if(heavy)this.ring(pos,new THREE.Vector3(-.28,.5,1),radius*.82,0xff8f24,.43);
-    this.burst('ember',pos,Math.round(power*28));this.burst('sparks',pos,25);this.burst('soot',pos,9);
+    this.burst('ember',pos,Math.round(power*37));this.burst('sparks',pos,38);this.burst('soot',pos,22);
   }
   jet(ray,dt){
     const {kind,dir,p,end}=ray,s=PARTS[kind],r=Math.random;
@@ -113,7 +136,7 @@ export class Particles{
         if(ray.kind==='beam'){
           const mid=this.tip.lerpVectors(ray.p,ray.end,.5),length=ray.p.distanceTo(ray.end);
           draw(meshes.beam,mid,ray.dir,1,length);draw(meshes.aura,mid,ray.dir,1,length);
-          if(ray.hit)this.burst('arc',ray.end,3);
+          if(ray.hit)this.burst('contact',ray.end,6);
         }else this.jet(ray,dt);
       }
     }
@@ -122,6 +145,16 @@ export class Particles{
       draw(meshes[shot.kind],shot.p,dir,1);
       this.burst(shot.kind==='missile'?'fire':'ember',shot.p,3,dir.negate());
     }
+    for(const f of this.flashes){
+      f.age+=dt;
+      const t=f.age/f.life;
+      if(t>=1)continue;
+      const axis=f.dir??Y,r=f.radius,stretch=f.dir?1.85:1;
+      const core=r*Math.max(0,1-2.2*t),shell=r*Math.sin(Math.PI*Math.sqrt(t));
+      if(core>0)draw(meshes.flash,f.pos,axis,core,core*stretch);
+      draw(meshes.fireball,f.pos,axis,shell,shell*stretch);
+    }
+    this.flashes=this.flashes.filter(f=>f.age<f.life);
     for(const w of this.waves){
       w.age+=dt;
       const t=w.age/w.life,m=meshes.wave;
@@ -171,6 +204,10 @@ export class Particles{
       a.p.copy(p);a.v.set((r()-.5)*speed,(r()+.14)*speed,(r()-.5)*speed);
       if(kind==='soot'){a.p.y+=.32;a.v.y+=1.6;a.size=.15+r()*.14;}
       if(kind==='ember'){a.size=.037;a.life=a.max=.18+r()*.32;}
+      if(kind==='contact'){
+        a.size=.026+r()*.036;a.life=a.max=.075+r()*.16;
+        a.v.randomDirection().multiplyScalar(5+r()*9);
+      }
       if(dir){a.p.addScaledVector(dir,.7);a.v.addScaledVector(dir,9+r()*11);}
       a.c.setHex(schemes[kind][i%3]);
     }
@@ -261,11 +298,12 @@ export class Particles{
       if(!bolt)a.p.addScaledVector(a.v,dt);
       o.position.copy(a.p);
       o.rotation.set(a.life*8,i,a.life*4);
-      const streak=a.kind==='star'||a.kind==='ember'||a.kind==='arc'||a.kind==='spray';
+      const streak=a.kind==='star'||a.kind==='ember'||a.kind==='arc'||a.kind==='spray'||a.kind==='contact';
       if(streak||bolt)o.quaternion.setFromUnitVectors(Y,this.dir.copy(a.v).normalize());
       o.scale.set(s,bolt?a.v.length()*.61:s*(a.kind==='spray'?2.65:streak?4:a.kind==='ring'||a.kind==='box'||a.kind==='frost'?2.44:1),s);
       o.updateMatrix();
-      if(a.kind==='frost'){
+      if(a.kind==='shard'){o.scale.set(s*1.2,s*1.58,s*.37);o.updateMatrix();}
+      if(a.kind==='frost'||a.kind==='shard'){
         this.crystals.setMatrixAt(ice,o.matrix);this.crystals.setColorAt(ice++,a.c);
       }else{
         this.mesh.setMatrixAt(i,o.matrix);this.mesh.setColorAt(i++,a.c);

@@ -505,6 +505,61 @@ function props(scene){
   return {rings,crates};
 }
 
+// Skyway owns the original art and updates ball transforms. Bind a mesh by
+// its physics pose on the first break, then reuse it across race resets.
+function slopeVisibility(park){
+  const meshes={boulder:[],pin:[]};
+  return arena=>{
+    for(const group of [arena.balls,arena.pins])group.forEach((o,i)=>{
+      const slots=meshes[o.kind];
+      if(!slots[i]&&o.until){
+        const p=(o.rb??o.col).translation();
+        park.traverseVisible(m=>{
+          if(m.isMesh&&m.position.distanceToSquared(p)<1e-6)slots[i]=m;
+        });
+      }
+      if(slots[i])slots[i].visible=!o.until;
+    });
+  };
+}
+
+function supplyView(scene){
+  const b=batch(),pose=new THREE.Object3D();
+  b.box(0x925023,0,0,0,1.18,1.18,1.18);
+  for(const j of [-1,1]){
+    for(const k of [-1,1]){
+      b.box(0xf5ac4e,j*.53,k*.53,0,.17,.17,1.24);
+      b.box(0xe48a3b,0,j*.53,k*.53,1.24,.17,.17);
+      b.box(0xffc466,j*.53,0,k*.53,.17,1.24,.17);
+    }
+    b.box(0x086358,j*.24,0,0,.12,1.21,1.21);
+    b.box(0x22e8b8,j*.24,0,0,.047,1.23,1.23);
+    b.box(0x174746,0,0,j*.62,.61,.61,.046,0,0,PI/4);
+    b.box(0xffdf69,0,0,j*.65,.49,.12,.045);
+    b.box(0xffdf69,0,0,j*.65,.12,.49,.045);
+  }
+  const base=b.mesh(null,finish('wood'));
+  let boxes;
+  return (run,camera)=>{
+    if(boxes)boxes.count=0;
+    if(!run)return;
+    const {crates}=run.arena;
+    if(!boxes||boxes.instanceMatrix.count<crates.length){
+      if(boxes){boxes.removeFromParent();boxes.dispose();}
+      boxes=new THREE.InstancedMesh(base.geometry,base.material,crates.length);
+      boxes.count=0;boxes.frustumCulled=false;boxes.castShadow=boxes.receiveShadow=true;
+      scene.add(boxes);
+    }
+    for(const o of crates)if(o.energy&&!o.hit){
+      pose.position.copy(o.rb.translation());
+      if(camera.position.distanceToSquared(pose.position)>220**2)continue;
+      pose.quaternion.copy(o.rb.rotation());pose.updateMatrix();
+      boxes.setMatrixAt(boxes.count++,pose.matrix);
+    }
+    if(boxes.count)boxes.instanceMatrix.needsUpdate=true;
+  };
+}
+
 export function makeWorld(scene){
   const mist=new THREE.Fog(0xc6f0ff,62,258);
   const horizon=new THREE.Fog(0xdbefff,285,1280);
@@ -537,6 +592,7 @@ export function makeWorld(scene){
   const atmosphere=skySea(scene),view=scenery(coast),pad=platform(scene);
   course(coast);gates(coast);showroom(display);
   const objects=props(coast),sync=skyway(park);
+  const syncSlope=slopeVisibility(park),syncSupplies=supplyView(scene);
   const cells=new THREE.Group();coast.add(cells);
   const syncCells=festival(cells,'coast');
   scene.add(view.decor);
@@ -550,6 +606,7 @@ export function makeWorld(scene){
       scene.environmentIntensity=high?.82:.44;
     },reset(){objects.rings.forEach(r=>r.visible=true);},
     update(camera,t,map,run,title){
+      syncSupplies(run,camera);
       const sky=map!=='coast',driving=!!run;
       const alt=run?run.car.pos.y:24;
       mountain.visible=driving&&map==='trials';
@@ -589,7 +646,10 @@ export function makeWorld(scene){
       if(mountain.visible){
         ascent??=tower(mountain);ascent(run,camera,t);return;
       }
-      if(sky){if(driving)sync(run,t,camera);return;}
+      if(sky){
+        if(driving){sync(run,t,camera);syncSlope(run.arena);}
+        return;
+      }
       view.update(camera,t);
       for(const r of objects.rings)r.rotation.y=t*1.34+r.position.z*.012;
       cells.visible=!!run;
@@ -647,6 +707,12 @@ export class RivalsView{
       });
     }
     camera.updateMatrixWorld();
+    // Reserve the actual HUD and thumb controls before placing name tags.
+    // Batch layout reads before any per-label text or visibility changes.
+    if(!this.items.length)return;
+    this.hud??=Array.from(document.querySelectorAll(
+      '#dials,#actions,#drive .orient,#power,.valve,.touch-left,.touch-right,#flight,#combat,#fuel,.keytip,#utility'));
+    const hud=this.hud.map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height);
     const placed=[];
     for(const item of this.items){
       const {bot,rig,low,label,height}=item,{car,pos}=bot;
@@ -669,14 +735,16 @@ export class RivalsView{
       const pin=pos.clone().addScaledVector(car.up,height).project(camera);
       if(Math.abs(pin.z)>1||Math.abs(pin.x)>.92||pin.y>.93||pin.y<-.68)continue;
       const x=(pin.x+1)*.5*innerWidth,y=(1-pin.y)*.5*innerHeight;
-      if(x<Math.min(310,innerWidth*.35)&&y<(innerHeight<560?166:256))continue;
-      if(placed.some(p=>Math.abs(p.x-x)<91&&Math.abs(p.y-y)<26))continue;
-      placed.push({x,y});
+      const half=22+6*bot.name.length;
+      if(x<half||x>innerWidth-half||y<28)continue;
+      if(hud.some(r=>x+half>r.left&&x-half<r.right&&y>r.top-3&&y-28<r.bottom))continue;
+      if(placed.some(p=>Math.abs(p.x-x)<p.half+half&&Math.abs(p.y-y)<28))continue;
+      placed.push({x,y,half});
       label.hidden=false;
       label.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px) translate(-50%,-100%)';
       label.style.opacity=Math.min(1,(100-d)/44);
       if(item.rank!==bot.rank){
-        item.rank=bot.rank;label.textContent='①②③④⑤⑥'[bot.rank-1]+' '+bot.name;
+        item.rank=bot.rank;label.textContent='①②③④⑤⑥⑦⑧'[bot.rank-1]+' '+bot.name;
       }
     }
   }

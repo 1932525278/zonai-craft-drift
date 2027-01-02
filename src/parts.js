@@ -28,23 +28,28 @@ export const PARTS = {
     peak:335, brake:410, maxSpeed:28, watts:3.35, rolling:.014,
     portal:{inset:1.36,drop:.35,radius:.31} },
   fire_30:  { name:'窄角精准火控', desc:'30° 低耗索敌', mass:3, hp:150, size:[.88,.86,.88],
-    fcs:true, angle:30, halfRad:Math.PI/12, range:95, turnRate:7.5, watts:12 },
+    fcs:true, angle:30, halfRad:Math.PI/12, vAngle:45, vHalfRad:Math.PI/4, range:95, turnRate:7.5, watts:12 },
   fire_90:  { name:'广角战术火控', desc:'90° 中耗索敌', mass:4, hp:165, size:[.92,.90,.92],
-    fcs:true, angle:90, halfRad:Math.PI/4, range:80, turnRate:6.2, watts:28 },
+    fcs:true, angle:90, halfRad:Math.PI/4, vAngle:70, vHalfRad:70*Math.PI/180, range:80, turnRate:6.2, watts:28 },
   fire_180: { name:'全向半球火控', desc:'180° 半球索敌', mass:5.2, hp:185, size:[.96,.94,.96],
-    fcs:true, angle:180, halfRad:Math.PI/2, range:70, turnRate:5.4, watts:52 },
+    fcs:true, angle:180, halfRad:Math.PI/2, vAngle:85, vHalfRad:85*Math.PI/180, range:70, turnRate:5.4, watts:52 },
   beam:     { name:'激光龙头', desc:'超远低伤无溅射', mass:3.2, hp:130, size:[.8,.8,.96],
-    weapon:true, range:120, dps:34, watts:36, recoil:12, shockwave:.25, muzzle:.57 },
+    weapon:true, aimAngle:90, aimHalfRad:Math.PI/4, aimVAngle:65, aimVHalfRad:65*Math.PI/180,
+    range:120, dps:34, watts:36, recoil:12, shockwave:.25, muzzle:.57 },
   cannon:   { name:'加农炮', desc:'慢弹巨爆强后坐', mass:4.8, hp:175, size:[.88,.86,1],
-    weapon:true, range:92, speed:54, damage:195, radius:5.8, splash:110, cooldown:1.75, cost:52,
+    weapon:true, aimAngle:120, aimHalfRad:Math.PI/3, aimVAngle:72, aimVHalfRad:72*Math.PI/180,
+    range:92, speed:54, damage:195, radius:5.8, splash:110, cooldown:1.75, cost:34,
     recoil:460, shockwave:2.40, blast:540, muzzle:.72 },
   flame:    { name:'火焰龙头', desc:'近战灼烧三件', mass:2.8, hp:125, size:[.86,.78,.96],
-    weapon:true, range:24, halfRad:20*Math.PI/180, dps:64, watts:34, recoil:48, shockwave:.70, muzzle:.55 },
+    weapon:true, aimAngle:150, aimHalfRad:5*Math.PI/12, aimVAngle:75, aimVHalfRad:75*Math.PI/180,
+    range:24, halfRad:20*Math.PI/180, dps:64, watts:34, recoil:48, shockwave:.70, muzzle:.55 },
   frost:    { name:'冰霜龙头', desc:'急冻打滑 3 秒', mass:2.8, hp:125, size:[.84,.88,.96],
-    weapon:true, range:34, halfRad:18*Math.PI/180, dps:16, watts:28, freeze:3, grip:.36,
+    weapon:true, aimAngle:150, aimHalfRad:5*Math.PI/12, aimVAngle:75, aimVHalfRad:75*Math.PI/180,
+    range:34, halfRad:18*Math.PI/180, dps:16, watts:28, freeze:3, grip:.36,
     recoil:18, shockwave:.45, muzzle:.55 },
   missile:  { name:'追踪弹巢', desc:'远距追踪爆破', mass:4.4, hp:155, size:[.98,.75,1],
-    weapon:true, range:110, speed:52, turnRate:2.5, damage:105, radius:3.6, splash:62, cooldown:1.8, cost:54,
+    weapon:true, aimAngle:180, aimHalfRad:Math.PI/2, aimVAngle:85, aimVHalfRad:85*Math.PI/180,
+    range:110, speed:52, turnRate:2.5, damage:105, radius:3.6, splash:62, cooldown:1.8, cost:54,
     recoil:210, shockwave:1.35, blast:260, muzzle:.61 }
 };
 export const isWheel=p=>Boolean(PARTS[p.type]?.wheel);
@@ -626,7 +631,7 @@ function ordnance({type,pitch},root,b){
     const breech=batch(true);
     breech.cyl(jade,0,0,.316,.326,.091,.326,12,H);
     breech.cyl(brass,0,0,.38,.305,.052,.305,12,H);
-    a.breech=breech.mesh(barrel);
+    breech.mesh(barrel);
     for(const z of [.37,.23,.149])light.cyl(lens,0,0,z,.31,.035,.31,16,H);
     tube(slate,-.267,.232,.773,.258);
     for(const z of [-.62,-.51,-.21,-.052])tube(z===-.62?gold:brass,z,.271,.062);
@@ -665,8 +670,11 @@ function ordnance({type,pitch},root,b){
     for(let i=-1;i<=1;i++)head.cyl(cold?ice:green,i*.127,.277,-.05,.079,cold?.365:.19,.006,4,.43,0,-i*.47);
     head.box(gold,0,.24,-.278,.123,.054,.123,0,.785);
   }
-  cradle.mesh(turret);head.mesh(barrel);
-  a.core=light.mesh(barrel,{emissive:lens,emissiveIntensity:.74,toneMapped:false});
+  // Recoil moves the barrel assembly along its own axis. The launch socket
+  // stays at the exact pre-recoil transform used by the ballistic solver.
+  const slide=s.speed?(a.breech=sub(barrel)):barrel;
+  cradle.mesh(turret);head.mesh(slide);
+  a.core=light.mesh(slide,{emissive:lens,emissiveIntensity:.74,toneMapped:false});
 }
 
 // Each batch owns its material, including the custom paint shader. Cache
@@ -700,10 +708,12 @@ export function syncFinish(root,damage,flash,energy,frost=0){
   const burn=Math.max(0,(damage-.25)/.75);
   for(const {material:m} of saved){
     m.color.r*=1-.74*burn;m.color.g*=1-.92*burn;m.color.b*=1-.95*burn;
-    m.color.r+=flash*.65;
+    const white=flash**3;
+    m.color.addScalar(white*.88);
     if(m.emissive){
       m.emissive.multiplyScalar(1-.85*burn);
-      m.emissive.r+=1.8*flash+.033*burn;
+      m.emissive.addScalar(white*2.4);
+      m.emissive.r+=.65*flash+.033*burn;
       if(frost){
         const r=Math.min(1,frost*3);
         m.color.r*=1-.54*r;m.emissive.g+=.22*r;m.emissive.b+=.56*r;

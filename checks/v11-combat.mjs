@@ -45,7 +45,7 @@ const expected={
   frost:{dps:16,range:34,halfRad:18*Math.PI/180,freeze:3,grip:.36,recoil:18,shockwave:.45,watts:28},
   flame:{dps:64,range:24,halfRad:20*Math.PI/180,recoil:48,shockwave:.7,watts:34},
   missile:{damage:105,splash:62,radius:3.6,range:110,speed:52,turnRate:2.5,recoil:210,shockwave:1.35,blast:260,cost:54,cooldown:1.8},
-  cannon:{damage:195,splash:110,radius:5.8,range:92,speed:54,recoil:460,shockwave:2.4,blast:540,cost:52,cooldown:1.75}
+  cannon:{damage:195,splash:110,radius:5.8,range:92,speed:54,recoil:460,shockwave:2.4,blast:540,cost:34,cooldown:1.75}
 };
 for(const [type,stats] of Object.entries(expected))
   for(const [key,value] of Object.entries(stats))assert.equal(PARTS[type][key],value,type+'.'+key);
@@ -160,9 +160,9 @@ try{
   const levels=Object.keys(AI_DIFFICULTIES);
   assert.deepEqual(levels,['easy','normal','hard']);
   assert.deepEqual(Object.values(AI_DIFFICULTIES).map(l=>[l.name,l.speed,l.chase,l.range,l.reserve,...l.burst,...l.cooldown]),[
-    ['休闲',.88,.82,72,.35,.9,1.35,1.5,2.2],
-    ['标准',1,1,88,.26,1.25,1.85,.85,1.45],
-    ['狂暴',1.12,1.2,108,.16,1.7,2.5,.35,.75]
+    ['休闲',.86,.85,72,.35,.9,1.35,1.5,2.2],
+    ['标准',.95,1,88,.26,1.25,1.85,.85,1.45],
+    ['狂暴',1.03,1.18,108,.16,1.7,2.5,.35,.75]
   ]);
   const pace=difficulty=>pacing({s:4750,park:true,pace:38,id:2},{car:{s:4820},time:0,difficulty});
   assert.deepEqual(pace(),pace('normal'));
@@ -233,6 +233,8 @@ try{
         step(15,true);
         assert.ok(inFront.driverHp<150&&c.guns[0].direction.dot(dir)>.99);
         inFront.rb.setEnabled(false);assert.equal(acquire(c,c.heads[0]),null);
+      }else if(PARTS[type].weapon){
+        assert.ok(b.cone.visible);near(look(b.cone).distanceTo(dir),0);
       }else assert.ok(!b.cone?.visible);
     }
     b.action('left');assert.equal(b.rot,0);b.action('right');assert.equal(b.rot,1);

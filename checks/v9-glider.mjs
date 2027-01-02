@@ -254,7 +254,7 @@ fly(jet, c => {
   assert.ok(lightProf.draftScale > heavyProf.draftScale * 1.8);
   const r = new Race(PRESETS[0].parts, 'coast', false, 'balanced', true, 42);
   try {
-    const sum = Array(5).fill(0), cnt = Array(5).fill(0);
+    const sum = Array(r.bots.length).fill(0), cnt = Array(r.bots.length).fill(0);
     const pDriver = {car: r.car, id: 2, park: false, pace: 32, lane: 0};
     for (let i = 0; i < 120 * 14; i++) {
       pDriver.s = r.car.s;

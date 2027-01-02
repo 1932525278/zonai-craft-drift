@@ -51,7 +51,7 @@ const fired=(count=1)=>step(count,{fire:true});
 const seen=(type,car)=>events.filter(e=>e.kind===type&&(!car||car===e.car));
 try{
   // Roll and pitch the entire fixture: world-up projections give wrong
-  // answers here, including at the diagonal just outside the circular rim.
+  // answers here. The diagonal reaches the yaw stop at tan(a) / √2 = tan(yaw).
   const bank=new Q().setFromAxisAngle(new V(1,1,1).normalize(),.65);
   for(const [i,key] of heads.entries()){
     const half=[15,45,90][i],range=[95,80,70][i];
@@ -65,9 +65,10 @@ try{
       assert.equal(!!c.lock,expected,`${key} ${angle}° d=${d} axis=${axis.toArray()}`);
       if(expected)assert.equal(c.lock.node,t.nodes[1]);
     };
-    for(const axis of [Y,new V(1,0,0),new V(1,1,0).normalize()])for(const sign of [-1,1]){
-      check(sign*(half-.05),axis,34,true);
-      check(sign*(half+.05),axis,34,false);
+    const diagonal=Math.atan(Math.SQRT2*Math.tan(half*Math.PI/180))*180/Math.PI;
+    for(const [axis,limit] of [[Y,half],[new V(1,0,0),[45,70,85][i]],[new V(1,1,0).normalize(),diagonal]])for(const sign of [-1,1]){
+      check(sign*(limit-.05),axis,34,true);
+      check(sign*(limit+.05),axis,34,false);
     }
     check(0,Y,range-.02,true);check(0,Y,range+.02,false);check(0,Y,2,false);
     check(half*.7,Y,30,true);
@@ -109,10 +110,8 @@ try{
         along(aimForward(p),dir);along(look(workshop.ghost.userData.barrel),dir);
         along(Y.clone().applyQuaternion(workshop.cursor.quaternion),dir);
         assert.ok(workshop.cursor.visible);
-        if(PARTS[type].fcs){
-          assert.ok(workshop.cone.visible);
-          along(look(workshop.cone),dir);
-        }else assert.ok(!workshop.cone.visible);
+        assert.ok(workshop.cone.visible);
+        along(look(workshop.cone),dir);
         workshop.action('pitch');
       }
       workshop.action('right');
@@ -198,13 +197,17 @@ try{
   assert.ok(bow.lock?.car===fore&&stern.lock?.car===aft&&dual.lock.car===aft);
   assert.ok(bowGun.mount===bow&&sternGun.mount===stern&&!leftGun.mount&&!rightGun.mount);
   assert.ok(fore.integrity<1&&aft.integrity<1);
-  for(const n of [bowGun,leftGun])assert.ok(n.lock===bow.lock&&n.stream.hit&&n.direction.z<-.9);
+  assert.ok(!bowGun.lock&&!bowGun.firing&&!bowGun.stream); // mounted sideways, outside ±45°
+  assert.ok(leftGun.lock===bow.lock&&leftGun.stream.hit&&leftGun.direction.z<-.9);
   for(const n of [sternGun,rightGun])assert.ok(n.lock===stern.lock&&n.stream.hit&&n.direction.z>.9);
   fore.far=true;fired(40);
   assert.ok(!bow.lock&&!bowGun.lock&&!leftGun.lock&&rightGun.lock?.car===aft);
   along(bowGun.direction,axis(1,0));along(leftGun.direction,axis(0,0));
   dual.applyWeaponDamage(bow,bow.hp,null,null,'beam');fired();
-  assert.ok(leftGun.lock===stern.lock&&bowGun.lock===stern.lock);
+  for(const n of [leftGun,bowGun]){
+    assert.deepEqual(n.controllers,[stern]);
+    assert.ok(!n.lock&&!n.firing&&!n.stream);
+  }
   dual.applyWeaponDamage(stern,stern.hp,null,null,'beam');fired();
   for(const n of dual.guns){assert.ok(!n.lock);along(n.direction,axis(n.p.rot,n.p.pitch));}
 
@@ -212,10 +215,11 @@ try{
   const reversed=add([seat,part('fire_30',0,0,0,2),part('missile',1,0,0)]);
   const behind=add(target,new V(0,0,22));
   step();fired();
-  assert.ok(reversed.guns[0].lock?.car===behind&&!reversed.guns[0].firing);
+  assert.ok(reversed.heads[0].lock?.car===behind&&!reversed.guns[0].lock&&!reversed.guns[0].firing);
   fired(55);
-  assert.equal(seen('missile',reversed).length,1);
-  assert.ok(arena.projectiles.some(s=>s.owner===reversed&&s.v.z>PARTS.missile.speed*.94));
+  assert.equal(seen('missile',reversed).length,0);
+  assert.ok(!arena.projectiles.some(s=>s.owner===reversed));
+  along(reversed.guns[0].direction,axis(0,0));
 
   clear();
   const vertical=add([seat,part('fire_30',0,0,-1,0,1),part('fire_30',0,0,1,0,3),
@@ -230,12 +234,15 @@ try{
     clear();
     const c=add([seat,part(key,0,0,0)]);
     step(120);near(c.charge,120);assert.equal(c.powerW,0);assert.equal(c.weaponW,0);
-    const watts=[12,28,52,36,0,34,28,0][i],cost=[0,0,0,0,52,0,0,54][i];
+    const watts=[12,28,52,36,0,34,28,0][i],cost=[0,0,0,0,34,0,0,54][i];
     fired(60);near(c.charge,120-watts*.5-cost);near(c.powerW,-watts);
     if(cost){
       const ticks=Math.round(PARTS[key].cooldown/STEP);
       fired(ticks-60);assert.equal(seen(key).length,1);
       fired();assert.equal(seen(key).length,2);near(c.charge,120-2*cost);
+      if(key==='cannon'){
+        fired(ticks);assert.equal(seen(key).length,3);near(c.charge,120-3*cost);
+      }
       fired(ticks+120);assert.equal(seen('low_energy').length,1);
     }
     step();near(c.weaponW,0);near(c.powerW,0);
@@ -244,6 +251,8 @@ try{
   const packs=[part('battery',0,0,1),part('battery',0,0,2)];
   for(const extra of [[],packs]){
     clear();const car=add([...twin,...extra]);
+    // An enduring contact keeps both gated beams at their rated draw.
+    add(target,new V(0,0,-18)).fragile=false;step();
     const seconds=car.maxEnergy/100;
     near(car.fireSeconds,seconds);
     fired(Math.ceil(seconds/STEP)-1);assert.ok(car.powered);
@@ -254,6 +263,7 @@ try{
   }
   clear();
   const infinite=add([...gun('cannon','fire_180'),part('beam',1,0,0),part('missile',-1,0,0)]);
+  add(target,new V(0,0,-18)).fragile=false;step();
   infinite.powers.energy=arena.time+10;
   fired(600);near(infinite.charge,120);near(infinite.powerW,0);
   assert.equal(seen('cannon').length,3);assert.equal(seen('missile').length,3);
@@ -416,7 +426,7 @@ try{
   assert.equal(model.name,'左纳乌武装战车');
   assert.ok(validPlan(model.parts)&&connected(model.parts)&&roadworthy(model.parts));
   assert.ok(Math.abs(m.frontWeightRatio-.5)<.05&&Math.abs(m.center.x)<.05&&m.cruiseSeconds>30);
-  assert.deepEqual([m.fireWatts,m.pulseCost,m.maxEnergy,m.weapons],[116,106,600,3]);near(m.fireSeconds,3.41,.02);
+  assert.deepEqual([m.fireWatts,m.pulseCost,m.maxEnergy,m.weapons],[116,88,600,3]);near(m.fireSeconds,3.63,.02);
   clear();
   const tank=add(model.parts);
   const dummy=add([...target,part('frame',1,0,0)],new V(0,1,-15));
